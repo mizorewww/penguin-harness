@@ -47,7 +47,7 @@ import { readsSession } from "./session-page";
 import { toastApiError } from "./toast-api-error";
 import {
   FullScreenContext,
-  OpenPagesContext,
+  OpenAppsContext,
   PageWorkspaceContext as Context,
   setLatestPageWorkspace,
   type SessionLocation,
@@ -755,17 +755,27 @@ export function PageWorkspace({ children, dock }: { children?: ReactNode; dock: 
     }),
     [path, layout, scope, accountScope, page, canExit],
   );
-  const { pages } = layout;
-  const pageId = page?.id ?? null;
-  const open = useMemo(() => ({ pages, currentId: pageId }), [pages, pageId]);
+  const openApps = layout.pages.filter(isApp);
+  const listed = useRef(openApps);
+  if (
+    openApps.length !== listed.current.length ||
+    openApps.some((item, i) => item.id !== listed.current[i]?.id)
+  )
+    listed.current = openApps;
+  const pages = listed.current;
+  const appId = page && isApp(page) ? page.id : null;
+  const open = useMemo(() => ({ pages, currentId: appId }), [pages, appId]);
   return (
     <Context.Provider value={value}>
-      <OpenPagesContext.Provider value={open}>
+      <OpenAppsContext.Provider value={open}>
         <FullScreenContext.Provider value={canExit}>{children}</FullScreenContext.Provider>
-      </OpenPagesContext.Provider>
+      </OpenAppsContext.Provider>
     </Context.Provider>
   );
 }
+
+/** Whether the sidebar's Apps list may hold the page (use-sidebar-apps.ts). */
+const isApp = (page: OpenPage) => page.kind === "window" || page.kind === "system";
 
 /** The workspace's actions, each one calling the latest render's. */
 function actionsOf(latest: RefObject<Workspace>) {
