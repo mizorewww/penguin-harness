@@ -8,6 +8,7 @@ import { createElement as h } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mount, unmountAll } from "@prismshadow/penguin-web/test-helpers/dom";
 import { DockLauncher } from "@prismshadow/penguin-library-session/web/dock/dock-launcher";
+import { LAUNCHER_COLUMN_CLEARANCE } from "@prismshadow/penguin-library-session/web/dock/launcher-geometry";
 
 let textEnds: number;
 beforeEach(() => {
@@ -42,10 +43,10 @@ afterEach(async () => {
 });
 
 it.each([
-  [840, false],
-  [880, true],
-])("text that ends at %i px of 900 leaves the ball tucked: %s", async (end, crowded) => {
-  textEnds = end;
+  [LAUNCHER_COLUMN_CLEARANCE, false],
+  [LAUNCHER_COLUMN_CLEARANCE - 1, true],
+])("a margin of %i px beside the text leaves the ball tucked: %s", async (margin, crowded) => {
+  textEnds = 900 - margin;
   const { container } = await mount(
     h(
       "div",
