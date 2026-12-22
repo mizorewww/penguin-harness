@@ -14,34 +14,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [web2]
+        what: [whole]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: 8449ee479982839490d4755483133ad7693a5d6c
+          ref: c56dedd33aa0f3c924d8c05a802a14684a25c3ea
           path: tree
-      - uses: actions/checkout@v5
-        with:
-          path: lab
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: tree/package.json
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: cd tree && time pnpm install --frozen-lockfile --reporter=append-only | tail -3
-      - name: Build, as Kit Checks does, and without declarations
+      - run: cd tree && pnpm install --frozen-lockfile --reporter=append-only | tail -3
+      - name: The whole workspace, as a release builds it
         run: |
-          set -f; cd tree; F='--filter @prismshadow/penguin-server... --filter ./plugins/**'
-          if [ ${{ matrix.what }} = web ]; then time pnpm $F --reporter=ndjson build > $HOME/full.ndjson; node ../lab/.github/fast-build/table.mjs $HOME/full.ndjson | tail -50; git status --short | head; fi
-          export PENGUIN_BUILD_JS_ONLY=1; time pnpm $F --reporter=ndjson build > $HOME/js.ndjson; node ../lab/.github/fast-build/table.mjs $HOME/js.ndjson | tail -50
-      - if: matrix.what == 'web2'
-        run: lab/.github/lab/web2.sh "$PWD/tree"
-      - if: matrix.what == 'web'
-        run: lab/.github/lab/web.sh "$PWD/tree"
-      - if: matrix.what == 'gallery'
-        run: |
-          cd tree; time pnpm --filter @prismshadow/penguin-ui-gallery build | tail -3; time pnpm --filter @prismshadow/penguin-ui-gallery exec playwright install chromium; time pnpm --filter @prismshadow/penguin-ui-gallery exec playwright install-deps chromium | tail -3; google-chrome --version; ls ~/.cache/ms-playwright
-          ../lab/.github/lab/gallery.sh "$PWD"
+          cd tree; set -o pipefail; t0=$(date +%s)
+          pnpm build 2>&1 | while IFS= read -r l; do echo "$(( $(date +%s) - t0 )) $l"; done > $HOME/whole.log || { tail -60 $HOME/whole.log; exit 1; }
+          grep -E "Building|Build:" $HOME/whole.log; tail -3 $HOME/whole.log
+          echo "starts of each plugin's build:"; grep -oE "plugins/[a-z0-9-]+ build\\$ .*" $HOME/whole.log | sort | uniq -c
+          grep -nE "built and kept|kept|build-app|packed" $HOME/whole.log | head -40
+          ls -la packages/kit-site/dist/app | head -5; ls packages/desktop/dist | head; git status --short | head
