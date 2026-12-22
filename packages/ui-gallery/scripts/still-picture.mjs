@@ -106,3 +106,8 @@ export async function openSurface(page, base, surface, { mode, lang, quiet } = {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await settled(page, { quiet });
 }
+
+/** The picture itself, with what loops for ever (a spinner, a shimmer) at the start of its loop. */
+export function takePicture(page) {
+  return page.screenshot({ animations: "disabled" });
+}

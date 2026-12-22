@@ -10,7 +10,7 @@ import { test, expect } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { comparePictures, pictureFails } from "../scripts/compare-pictures.mjs";
 import { PICTURE_BREAKS, breakPage, mendPage } from "../scripts/picture-breaks.mjs";
-import { LAUNCH, VIEWS, fixDate, openSurface } from "../scripts/still-picture.mjs";
+import { LAUNCH, VIEWS, fixDate, openSurface, takePicture } from "../scripts/still-picture.mjs";
 import { CAPTURE_CLOCK, SURFACES } from "../src/app/surfaces.ts";
 
 test.use({ launchOptions: LAUNCH });
@@ -50,7 +50,7 @@ for (const [view, { width, height, scale }] of Object.entries(VIEWS)) {
               expect(drift, "the picture and the page are of one size").not.toBeNull();
               return drift;
             };
-            const actual = await page.screenshot();
+            const actual = await takePicture(page);
             const drift = await compare(actual);
             const told = [`${view} ${mode} ${lang} ${surface.id}: ${tell(drift)}`];
             if (pictureFails(drift)) {
@@ -74,7 +74,7 @@ for (const [view, { width, height, scale }] of Object.entries(VIEWS)) {
                 .soft(parts > 0, `${fault.name}: its parts are on screen`)
                 .toBe(fault.shows(surface, view));
               if (parts > 0) {
-                const seen = await compare(await page.screenshot());
+                const seen = await compare(await takePicture(page));
                 expect
                   .soft(pictureFails(seen), `the check sees ${fault.name}: ${tell(seen)}`)
                   .toBe(true);

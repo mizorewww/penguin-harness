@@ -18,8 +18,8 @@ const REGION = { cols: 6, rows: 3 };
 
 /**
  * Measured on 22 December 2026 over 32 surfaces, two windows, light and dark, two languages.
- * CI's Linux against the pictures taken on macOS: region 16.4 at most (a word that wraps
- * elsewhere), 9.4 for nine in ten; mean 2.0 at most. The faults of picture-breaks.mjs: region 29
+ * CI's Linux against the pictures taken on macOS: region 16.6 at most (a word that wraps
+ * elsewhere), 9.5 for nine in ten; mean 2.0 at most. The faults of picture-breaks.mjs: region 29
  * at least (a short title gone), 36 where sidebar rows overlap, 67 without a composer.
  */
 export const LIMITS = { region: 24, mean: 3 };

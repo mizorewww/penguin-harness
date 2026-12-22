@@ -61,7 +61,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { comparePictures, pictureMoved } from "../../ui-gallery/scripts/compare-pictures.mjs";
-import { LAUNCH, VIEWS, fixDate, openSurface } from "../../ui-gallery/scripts/still-picture.mjs";
+import {
+  LAUNCH,
+  VIEWS,
+  fixDate,
+  openSurface,
+  takePicture,
+} from "../../ui-gallery/scripts/still-picture.mjs";
 // Pure data, read by Node's type stripping (the module documents that it carries no value import).
 import { CAPTURE_CLOCK, SURFACE_IDS, surfaceById } from "../../ui-gallery/src/app/surfaces.ts";
 
@@ -259,7 +265,7 @@ async function photograph() {
     const page = await context.newPage();
     await fixDate(page, CAPTURE_CLOCK.time);
     await openSurface(page, source.base, surfaceById(id), { mode, lang, quiet: settle });
-    const png = await page.screenshot();
+    const png = await takePicture(page);
     await context.close();
     const file = path.join(site, "public/gallery", set, view, `${mode}-${lang}`, `${id}.webp`);
     if (given("changed") && (await matches(file, png, scale))) continue;
