@@ -9,24 +9,31 @@
  */
 import { createElement as h } from "react";
 import { SquareTerminalIcon } from "lucide-react";
-import { afterEach, expect, it, vi } from "vitest";
-import { closeAllApps, launchApp } from "@prismshadow/penguin-web/internal";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  AuthProvider,
+  LocaleProvider,
+  PagesContext,
+  closeAllApps,
+  launchApp,
+} from "@prismshadow/penguin-web/internal";
 import { mount, unmountAll } from "@prismshadow/penguin-web/test-helpers/dom";
 import { DockTabIcon } from "../dock/dock-tab-icon";
 
-// The installed system apps, which need a signed-in user: none here.
-vi.mock("@prismshadow/penguin-web/internal", async (original) => ({
-  ...(await original<typeof import("@prismshadow/penguin-web/internal")>()),
-  useSystemApps: () => [],
-}));
+// The shell a tab is drawn in, with no system app installed and nobody signed in yet.
+const pages = { pages: [], quickStarts: [], pending: false, refresh: async () => null };
+
+beforeEach(() => void vi.stubGlobal("fetch", () => new Promise<Response>(() => {})));
 
 afterEach(async () => {
   await unmountAll();
   closeAllApps();
+  vi.unstubAllGlobals();
 });
 
 async function tab(props: Parameters<typeof DockTabIcon>[0]) {
-  const { container } = await mount(h(DockTabIcon, props));
+  const icon = h(PagesContext.Provider, { value: pages }, h(DockTabIcon, props));
+  const { container } = await mount(h(AuthProvider, null, h(LocaleProvider, null, icon)));
   return container.querySelector<HTMLElement>(".pk-app-icon")!;
 }
 const src = (icon: Element) => icon.querySelector("img")?.getAttribute("src");
