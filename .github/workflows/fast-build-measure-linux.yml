@@ -11,7 +11,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  BASE: 7c53d19ff35b32c3b3f7f2ae5492f24a6279f547
+  BASE: 30b0f3d3e
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 jobs:
   trees:
@@ -40,10 +40,17 @@ jobs:
       - name: Two trees without Git, so neither build is stamped with its commit
         shell: bash
         run: |
-          for t in "a ${{ matrix.what == 'app' && env.BASE || '16de175a2de3db57ca74c56097155e2a5a3f292a' }}" "c $(cat .github/fast-build/pack)"; do
-            set -- $t; mkdir -p "$HOME/m/$1"; git archive "$2" | tar -x -C "$HOME/m/$1"
-            (cd "$HOME/m/$1" && pnpm install --frozen-lockfile --reporter=append-only | tail -3)
+          # The same sources twice, but for scripts/: "a" has the scripts of $BASE.
+          PACK=$(cat .github/fast-build/pack)
+          for t in a c; do
+            mkdir -p "$HOME/m/$t"; git archive "$PACK" | tar -x -C "$HOME/m/$t"
+            if [ $t = a ]; then rm -rf "$HOME/m/a/scripts"; git archive "$BASE" scripts tsconfig.ifaces.json | tar -x -C "$HOME/m/a"; fi
+            (cd "$HOME/m/$t" && pnpm install --frozen-lockfile --reporter=append-only | tail -3)
           done
+      - name: The scripts' own tests
+        if: matrix.what == 'packs'
+        shell: bash
+        run: cd "$HOME/m/c" && node --test scripts/test/{table-runs,plugin-packs,declarations,build-plugins,offline-archives}.test.mjs
       - name: The builtin prefix after each change, by both scripts
         if: matrix.what == 'packs'
         shell: bash
@@ -62,4 +69,5 @@ jobs:
         run: |
           app() { ls -d "$HOME/m/$1"/packages/desktop/out/linux-unpacked; }
           node .github/fast-build/cmpapp.mjs "$(app a)" "$(app c)" "$HOME/m/dump" | tee "$HOME/m/compare.txt"
+          node .github/fast-build/why.mjs "$HOME/m/dump"
           cat "$HOME"/m/out-*/summary.txt | tee -a "$GITHUB_STEP_SUMMARY"
