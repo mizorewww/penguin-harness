@@ -28,6 +28,7 @@ import { terminalUrlProvider } from "./terminal-url-provider";
 import {
   writeClipboard,
   useCoarsePointer,
+  useOverMaterial,
   useTheme,
   currentPlatform,
   keymap,
@@ -226,6 +227,7 @@ export function TerminalView({
   // (the view pool exists to keep exactly those alive). The ref is what lets the
   // once-per-mount effect below read the current appearance without depending on it.
   const appearance = useTheme();
+  const overMaterial = useOverMaterial();
   const { terminalDark } = appearance;
   const userId = useAuth().user?.userId ?? "";
   const darkRef = useRef(terminalDark);
@@ -240,7 +242,8 @@ export function TerminalView({
   const modifiersRef = useRef(modifiers);
   modifiersRef.current = modifiers;
   const [focused, setFocused] = useState(false);
-  // The app's own mode and pack are in the deps too: they move the surface the screen reads.
+  // The app's own mode and pack, and the window's material, are in the deps too: they move the
+  // surface the screen reads.
   // Read a frame later: the provider writes the mode and the pack onto the root in its own
   // effect, which runs after this one.
   useEffect(() => {
@@ -251,7 +254,7 @@ export function TerminalView({
     apply();
     const frame = requestAnimationFrame(apply);
     return () => cancelAnimationFrame(frame);
-  }, [terminalDark, appearance.dark, appearance.themeId]);
+  }, [terminalDark, appearance.dark, appearance.themeId, overMaterial]);
   // Kept in refs so the (intentionally once-per-mount) effect always calls the latest
   // callbacks without re-running when a parent re-renders with a new closure.
   const callbacks = useRef({ ensure, onStatus, onInfo, onTitle, onCloseRequest });

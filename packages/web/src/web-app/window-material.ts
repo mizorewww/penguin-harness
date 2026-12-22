@@ -15,6 +15,7 @@
  * dark sidebar would sit on a light material.
  */
 import { useEffect, useLayoutEffect, useState } from "react";
+import { OVER_MATERIAL_ATTR } from "../lib/over-material";
 import { useWindowVibrant, windowBridge } from "../lib/window-bridge";
 
 const SYSTEM_DARK = "(prefers-color-scheme: dark)";
@@ -80,7 +81,7 @@ export function useWindowMaterial(allowed: boolean): void {
   useLayoutEffect(() => {
     if (!on) return;
     const root = document.documentElement;
-    root.setAttribute("data-vibrancy", "");
-    return () => root.removeAttribute("data-vibrancy");
+    root.setAttribute(OVER_MATERIAL_ATTR, "");
+    return () => root.removeAttribute(OVER_MATERIAL_ATTR);
   }, [on]);
 }

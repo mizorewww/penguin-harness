@@ -139,7 +139,7 @@ function useFrameTheme(ref: React.RefObject<HTMLElement | null>) {
     }
     read()
     const observer = new MutationObserver(read)
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-vibrancy"] })
     observer.observe(document.body, { attributes: true, attributeFilter: ["class", "style", "data-theme"] })
     return () => observer.disconnect()
   }, [ref])

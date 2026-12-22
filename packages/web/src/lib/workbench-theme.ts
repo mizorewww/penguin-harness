@@ -33,6 +33,7 @@
  * A contributed page uses the same frame contract (web-app/frame-page.tsx).
  */
 import { INITIAL_THEME_ID, TOKEN_NAMES, isThemeId, resolveAccent } from "@prismshadow/penguin-ui";
+import { OVER_MATERIAL_ATTR } from "./over-material";
 import { THEME_PACK_ATTR } from "./theme-pack-links";
 
 /**
@@ -242,13 +243,14 @@ function packHrefOf(doc: Document): string | null {
 
 /**
  * What the resolved tokens depend on. Every token value is a function of the root's mode class,
- * its theme attributes and its font size (the theme files key on nothing else), so two reads
- * with one key resolve to the same theme.
+ * its theme attributes, whether the app lies over the desktop window's material, and its font
+ * size (the theme files key on nothing else), so two reads with one key resolve to the same theme.
  */
 function appearanceKey(root: AppRoot): string {
   return [
     root.classList.contains("dark") ? "dark" : "light",
     ...WORKBENCH_THEME_ATTRS.map((name) => root.getAttribute(name) ?? ""),
+    root.getAttribute(OVER_MATERIAL_ATTR) === null ? "" : "material",
     root.style.fontSize,
   ].join("|");
 }
