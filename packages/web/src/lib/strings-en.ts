@@ -2067,7 +2067,7 @@ export const en: Strings = {
       "This ends your session here and returns to the login page. Running conversations keep going on the server.",
     admin: "Admin",
     /** Login footer: the offline rescue for a forgotten admin password (other users ask the admin instead); `{command}` is drawn in code type. */
-    forgotAdminNote: "Forgot the admin password? Stop the server, then run {command}.",
+    forgotAdminNote: "Forgot the admin password? Stop the server, then run:",
     /** Login footer: the link to the docs' first sign-in steps (the first-login link the server prints). */
     firstLoginHelp: "Signing in for the first time",
     /** The same footer in the desktop shell's window: it prints no link, and a relaunch signs the window in again. */
