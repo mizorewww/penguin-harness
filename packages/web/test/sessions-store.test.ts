@@ -1255,6 +1255,85 @@ describe("a Session that becomes active", () => {
     expect(ids(store)).toEqual([]);
   });
 
+  it("the person's own archived conversation joins the rows once it waits for an approval", async () => {
+    const waits = (sessionId: string): ServerEvent => ({
+      type: "session_approvals",
+      sessionId,
+      count: 1,
+    });
+    const mine = session("mine", { source: "user", archived: true, lastActiveAt: NOW });
+    const scheduled = session("scheduled", { source: "schedule", archived: true });
+    served.set(key(null, "a1"), [mine, scheduled]);
+    const store = boot();
+    applyUserEvent(store, [], sessionState("mine", NOW), () => undefined);
+    applyUserEvent(store, [], sessionState("scheduled", NOW), () => undefined);
+    await Promise.all(["mine", "scheduled"].map((id) => adopted(store, id, null, NOW)));
+    expect(ids(store)).toEqual([]);
+
+    mine.pendingApprovalCount = scheduled.pendingApprovalCount = 1;
+    applyUserEvent(store, [], waits("mine"), () => undefined);
+    applyUserEvent(store, [], waits("scheduled"), () => undefined);
+    await vi.waitFor(() => expect(ids(store)).toEqual(["mine"]));
+    expect(sessionLookups().filter((r) => r.path.endsWith("/scheduled"))).toHaveLength(1);
+  });
+
+  it("one that starts to wait while its row is on its way is listed as waiting", async () => {
+    // What is read here was read before the ask: no wait in it.
+    served.set(key(null, "a1"), [
+      session("fresh", { lastActiveAt: NOW }),
+      session("mine", { source: "user", archived: true, lastActiveAt: NOW }),
+    ]);
+    const store = boot();
+    for (const sessionId of ["fresh", "mine"]) {
+      applyUserEvent(store, [], sessionState(sessionId, NOW), () => undefined);
+      applyUserEvent(
+        store,
+        [],
+        { type: "session_approvals", sessionId, count: 2, since: NOW },
+        () => undefined,
+      );
+    }
+    await vi.waitFor(() => expect(ids(store)).toHaveLength(2));
+    for (const row of store.getState().sessions)
+      expect(row).toMatchObject({ pendingApprovalCount: 2, waitingSince: NOW });
+    expect(sessionLookups()).toHaveLength(2);
+  });
+
+  it("a list read before one started to wait does not take the wait back", async () => {
+    served.set(key(null, "a1"), [session("a"), session("b", { pendingApprovalCount: 1 })]);
+    const store = boot();
+    await store.getState().reload();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    fetch.answer(async (request) => {
+      const page = await serve(request);
+      await gate;
+      return page;
+    });
+    const reloading = store.getState().reload();
+    const says = (sessionId: string, count: number) =>
+      applyUserEvent(store, [], { type: "session_approvals", sessionId, count }, () => undefined);
+    says("a", 1);
+    says("b", 0);
+    release();
+    await reloading;
+    const counts = () =>
+      store
+        .getState()
+        .sessions.map((s) => [s.sessionId, s.pendingApprovalCount])
+        .sort();
+    expect(counts()).toEqual([
+      ["a", 1],
+      ["b", 0],
+    ]);
+    // Asked for after them, a list has the last word.
+    await store.getState().reload();
+    expect(counts()).toEqual([
+      ["a", 0],
+      ["b", 1],
+    ]);
+  });
+
   it("a reload already running when it was fetched keeps it", async () => {
     const rows = activeRun("r", 3);
     served.set(key(null, "a1"), rows);

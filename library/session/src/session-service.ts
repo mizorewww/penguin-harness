@@ -434,6 +434,7 @@ export class SessionService {
       source === "subagent" && (row.parentSessionId ?? null) === null
         ? stricterMode(row.approvalMode, "always-ask")
         : row.approvalMode;
+    const waitingSince = this.deps.manager.waitingSince(row.sessionId);
     const messagingChannel = this.deps.messagingChannel?.(row.sessionId) ?? null;
     const orgId = orgIds ? orgIds.get(row.sessionId) : this.deps.orgIdOfSession?.(row.sessionId);
     const backgroundTasks = this.deps.manager.backgroundTasksOf(row.sessionId);
@@ -455,6 +456,7 @@ export class SessionService {
       lastActiveAt: row.lastActiveAt,
       status: this.deps.manager.statusOf(row.sessionId),
       pendingApprovalCount: this.deps.manager.pendingApprovalCount(row.sessionId),
+      ...(waitingSince !== undefined ? { waitingSince } : {}),
       pendingFollowUpCount: this.deps.manager.pendingFollowUpCount(row.sessionId),
       hasTrace,
       archived: listCategory(source, listingMarksOf(row)) === "archived",

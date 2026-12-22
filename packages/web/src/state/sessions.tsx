@@ -117,6 +117,7 @@ import {
   matchesSessionQuery,
   sessionCategory,
   splitPage,
+  waitsForPerson,
   workspaceGroupKey,
   workspaceGroupMachine,
   workspaceGroupQuery,
@@ -496,13 +497,15 @@ interface SessionsStoreState {
    * of the list's own — an active conversation of a listed Agent, not deleted here (an archived
    * or subagent Session running stays where it is listed: nowhere in the sidebar). Flips that
    * arrive while the lookup runs share it, and the newest of them is applied to the row it
-   * returns. Settles once the lookup has; never rejects.
+   * returns. Without a status it is asked for because it started to wait for an approval: an
+   * archived conversation then joins the rows too (`waitsForPerson`), for the line that says who
+   * waits. Settles once the lookup has; never rejects.
    */
   adoptLiveSession: (
     sessionId: string,
     source: string | null,
-    status: SessionStatus,
-    row: LiveRowFields,
+    status?: SessionStatus,
+    row?: LiveRowFields,
   ) => Promise<void>;
   /**
    * Live background-task counts of one row, from the user channel's `session_background`;
@@ -511,11 +514,12 @@ interface SessionsStoreState {
    */
   setBackgroundTasks: (sessionId: string, tasks: SessionBackgroundTasks | undefined) => void;
   /**
-   * Live count of tool calls waiting for approval on one row, from the user channel's
-   * `session_approvals`. The row's approvals mark reads it, so a Session that starts waiting
-   * while another one is open is marked at once instead of at the next list fetch.
+   * Live count of tool calls waiting for approval on one row, and since when the oldest waits,
+   * from the user channel's `session_approvals`. The row's approvals mark reads it, so a Session
+   * that starts waiting while another one is open is marked at once instead of at the next list
+   * fetch.
    */
-  setPendingApprovals: (sessionId: string, count: number) => void;
+  setPendingApprovals: (sessionId: string, count: number, since?: string) => void;
 }
 
 /**
@@ -669,7 +673,7 @@ export function createSessionsStore() {
   /** Ids being looked up for adoption → the lookup, and the newest flip the channel reported meanwhile. */
   const adopting = new Map<
     string,
-    { done: Promise<void>; latest: { status: SessionStatus; row: LiveRowFields } }
+    { done: Promise<void>; latest: { status: SessionStatus; row: LiveRowFields } | null }
   >();
   /** Ids looked up and found not to be this list's — never asked about again (DECLINED_IDS_MAX). */
   const declined = new Set<string>();
@@ -701,6 +705,20 @@ export function createSessionsStore() {
   let opened: string | null = null;
   /** Per search under way, the ids whose listing changed since it asked: its answer is out of date about them. */
   const searching = new Set<Set<string>>();
+  /**
+   * The last word of `session_approvals` on each Session, listed or not, in the order they came. A
+   * page or a lookup asked for before that word may have been read before it too, and does not undo
+   * it (`withWaits`). Bounded like `declined`.
+   */
+  let waitSeq = 0;
+  const waitsHeard = new Map<string, { at: number; count: number; since: string | undefined }>();
+  /** `session`, read by a request that started at `askedAt`, with what was heard since. */
+  const withWaits = (session: SessionInfo, askedAt: number): SessionInfo => {
+    const heard = waitsHeard.get(session.sessionId);
+    return heard === undefined || heard.at <= askedAt
+      ? session
+      : { ...session, pendingApprovalCount: heard.count, waitingSince: heard.since };
+  };
   /** Listing changes gathered for the next flush, by Session id: the last word on an id wins. */
   const pendingListing = new Map<string, ListingChange>();
   let listingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1082,6 +1100,7 @@ export function createSessionsStore() {
         if (!projectId || agentIds.length === 0) return;
         const g = ++gen;
         const adoptMark = adoptSeq;
+        const waitMark = waitSeq;
         // `loading` is not raised here. It means "no list of this context yet": it starts
         // raised, the Provider raises it again when the context (the Project, its Agent set)
         // changes, and the first applied list clears it. A re-read keeps what is shown — rows,
@@ -1402,7 +1421,7 @@ export function createSessionsStore() {
             (s) => !seen.has(s.sessionId) && (isOrgSession(s) || sessionCategory(s) !== "active"),
           );
           set({
-            sessions: [...nextSessions, ...held],
+            sessions: [...nextSessions, ...held].map((s) => withWaits(s, waitMark)),
             // Who could not say whether they hold a Session: the chat page must not take this
             // server's "no such Session" for the answer while one of them is silent or asked.
             // A resting machine being probed again stays silent until it answers: a page that
@@ -1629,9 +1648,10 @@ export function createSessionsStore() {
       },
 
       adoptLiveSession: (sessionId, source, status, row) => {
+        const flip = status !== undefined && row !== undefined ? { status, row } : null;
         const running = adopting.get(sessionId);
         if (running !== undefined) {
-          running.latest = { status, row };
+          if (flip !== null) running.latest = flip;
           return running.done;
         }
         const state = get();
@@ -1644,13 +1664,17 @@ export function createSessionsStore() {
         ) {
           return Promise.resolve();
         }
-        const entry = { done: Promise.resolve(), latest: { status, row } };
+        const entry: { done: Promise<void>; latest: typeof flip } = {
+          done: Promise.resolve(),
+          latest: flip,
+        };
         adopting.set(sessionId, entry);
+        const waitMark = waitSeq;
         entry.done = (async () => {
           let fetched: SessionInfo | null = null;
           let gone = false;
           try {
-            fetched = (await api.getSession(sessionId, source)).session;
+            fetched = withWaits((await api.getSession(sessionId, source)).session, waitMark);
           } catch (err) {
             // A 404 is an answer (the Session is gone, or was never this server's), and so is a
             // 403 (an admin refused it: asking again on the next flip changes nothing); anything
@@ -1664,13 +1688,16 @@ export function createSessionsStore() {
           if (now.projectId !== projectId) return;
           // Only the sidebar's own rows join it: an archived Session that runs (a schedule, an
           // API caller, a kept Session archived again) and a subagent stay where they are listed.
+          // The person's own archived one joins while it waits, so it is not declined for good.
           if (
             fetched === null ||
-            isOrgSession(fetched) ||
             fetched.projectId !== projectId ||
-            sessionCategory(fetched) !== "active"
+            !(isSidebarRow(fetched) || waitsForPerson(fetched))
           ) {
-            if (fetched !== null || gone) decline(sessionId);
+            const mayWait =
+              fetched?.projectId === projectId &&
+              waitsForPerson({ ...fetched, pendingApprovalCount: 1 });
+            if ((fetched !== null && !mayWait) || gone) decline(sessionId);
             return;
           }
           // An Agent no page of this list is asked about (reload's jobs) has no group to show
@@ -1689,7 +1716,7 @@ export function createSessionsStore() {
           insert(fetched);
           adoptedAt.set(sessionId, ++adoptSeq);
           // The row is as the lookup read it; a flip reported after that read is newer.
-          if (latest.row.lastActiveAt >= fetched.lastActiveAt) {
+          if (latest !== null && latest.row.lastActiveAt >= fetched.lastActiveAt) {
             get().setStatus(sessionId, latest.status, latest.row);
           }
         })();
@@ -1862,16 +1889,20 @@ export function createSessionsStore() {
         });
       },
 
-      /** Same drop rule as `setBackgroundTasks`: an unlisted id is ignored, an equal count is a no-op. */
-      setPendingApprovals: (sessionId, count) => {
+      /**
+       * Same drop rule as `setBackgroundTasks`: an unlisted id adds no row, an equal count is a
+       * no-op. The count is remembered either way, for an answer already on its way (`withWaits`).
+       */
+      setPendingApprovals: (sessionId, count, since) => {
+        waitsHeard.delete(sessionId);
+        waitsHeard.set(sessionId, { at: ++waitSeq, count, since });
+        if (waitsHeard.size > DECLINED_IDS_MAX) waitsHeard.delete(waitsHeard.keys().next().value!);
         const prev = get().sessions;
         const target = prev.find((s) => s.sessionId === sessionId);
-        if (!target || target.pendingApprovalCount === count) return;
-        set({
-          sessions: prev.map((s) =>
-            s.sessionId === sessionId ? { ...s, pendingApprovalCount: count } : s,
-          ),
-        });
+        if (!target || (target.pendingApprovalCount === count && target.waitingSince === since))
+          return;
+        const next = { ...target, pendingApprovalCount: count, waitingSince: since };
+        set({ sessions: prev.map((s) => (s === target ? next : s)) });
       },
     };
   });
@@ -1995,9 +2026,14 @@ export function applyUserEvent(
     return;
   }
   // A Session's count of tool calls waiting for approval changed. Like the background counts,
-  // the event carries the count as it now stands, so the row's mark follows without a fetch.
+  // the event carries the count as it now stands, so the row's mark follows without a fetch. One
+  // that starts to wait and has no row here may be a conversation archived while it worked.
   if (ev.type === "session_approvals") {
-    store.getState().setPendingApprovals(ev.sessionId, ev.count);
+    const state = store.getState();
+    state.setPendingApprovals(ev.sessionId, ev.count, ev.since);
+    if (ev.count > 0 && !state.sessions.some((s) => s.sessionId === ev.sessionId)) {
+      void state.adoptLiveSession(ev.sessionId, source);
+    }
     return;
   }
   // The reconnect landed outside the channel's replay buffer, so an unknown number of the flips

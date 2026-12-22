@@ -35,6 +35,8 @@ import type {
 export type { Approvals, PendingApproval };
 
 interface PendingEntry extends PendingApproval {
+  /** When it asked (ISO). */
+  askedAt: string;
   resolve: (decision: ApprovalDecision) => void;
 }
 
@@ -52,6 +54,11 @@ export class ApprovalRegistry implements Approvals {
 
   get size(): number {
     return this.pending.size;
+  }
+
+  get waitingSince(): string | undefined {
+    // The registry keeps the order the calls asked in.
+    return this.pending.values().next().value?.askedAt;
   }
 
   /** All currently pending approvals (for subscription replay). */
@@ -72,6 +79,7 @@ export class ApprovalRegistry implements Approvals {
           this.pending.get(id)?.resolve("deny");
           const entry: PendingEntry = {
             toolCall,
+            askedAt: new Date().toISOString(),
             ...(toolCall.origin !== undefined ? { origin: toolCall.origin } : {}),
             ...(reason !== undefined ? { reason } : {}),
             resolve: (decision) => {

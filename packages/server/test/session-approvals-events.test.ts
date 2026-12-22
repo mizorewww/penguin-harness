@@ -4,13 +4,16 @@
  * Session of a Project) sees which Session waits without subscribing to each one's stream.
  *
  * - Given an always-ask Session whose Task calls a tool, when the call is escalated, the
- *   owner's channel hears the count 1; when the person answers it, the count 0.
+ *   owner's channel hears the count 1 and since when it waits; when the person answers it, the
+ *   count 0.
+ * - Given two calls waiting, the Session waits since the first asked, on the channel and on its
+ *   row alike; once that one is answered, since the second.
  * - Given a Task waiting on two approvals, when it is interrupted, one event brings the count
  *   to 0 (the interrupt denies both).
  * - Given an allow-all Session, a call that nobody is asked about publishes nothing.
  * - A stranger with a live channel and no access to the Project hears nothing.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalDecision,
   assistantText,
@@ -29,14 +32,23 @@ import type { TestApp } from "./helpers.js";
 const PROJECT = "owner-default_project";
 
 /** A runtime whose Task asks to approve one call per id, in parallel, then answers. */
-function approvingSession(sessionId: string, toolCallIds: string[]): RuntimeSession {
+function approvingSession(
+  sessionId: string,
+  toolCallIds: string[],
+  beforeEachAsk: () => void = () => undefined,
+): RuntimeSession {
   return fakeSession(sessionId, {
     async *run(_input: AmspRecord[], opts: { approve: ApproveFn; signal: AbortSignal }) {
       const calls = toolCallIds.map((id) =>
         toolCall({ name: "exec_command", arguments: "{}", toolCallId: id }),
       );
       for (const tc of calls) yield tc;
-      const decisions = await Promise.all(calls.map((tc) => opts.approve(tc)));
+      const decisions = await Promise.all(
+        calls.map((tc) => {
+          beforeEachAsk();
+          return opts.approve(tc);
+        }),
+      );
       for (const [i, decision] of decisions.entries()) {
         yield approvalDecision(decision, toolCallIds[i]!);
       }
@@ -87,7 +99,9 @@ describe("session_approvals on the user channel", () => {
     });
     await t.deps.manager.startTask(SID, [userText("go")]);
     await waitFor(() => owner.approvals().length === 1);
-    expect(owner.approvals()).toEqual([{ type: "session_approvals", sessionId: SID, count: 1 }]);
+    expect(owner.approvals()).toEqual([
+      { type: "session_approvals", sessionId: SID, count: 1, since: expect.any(String) },
+    ]);
 
     const res = await api.post(`/api/sessions/${SID}/approvals/tc-1`, { decision: "allow" });
     expect(res.status).toBe(204);
@@ -99,6 +113,34 @@ describe("session_approvals on the user channel", () => {
     await waitFor(() => t.deps.manager.statusOf(SID) === "idle");
     expect(owner.approvals()).toHaveLength(2);
     expect(stranger.events).toEqual([]);
+  });
+
+  it("waits since its oldest open call asked, however late it runs or is read", async () => {
+    const start = Date.now();
+    const [first, second] = [1, 2].map((n) => new Date(start + n * 60_000).toISOString());
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      adoptSession(
+        t.deps,
+        approvingSession(SID, ["tc-1", "tc-2"], () => {
+          vi.setSystemTime(Date.now() + 60_000);
+        }),
+        { projectId: PROJECT, approvalMode: "always-ask" },
+      );
+      await t.deps.manager.startTask(SID, [userText("go")]);
+      await waitFor(() => owner.approvals().length === 2);
+      const row = async () => (await api.get(`/api/sessions/${SID}`)).json();
+      expect(owner.approvals().map((e) => e.since)).toEqual([first, first]);
+      expect((await row()).session).toMatchObject({ pendingApprovalCount: 2, waitingSince: first });
+
+      await api.post(`/api/sessions/${SID}/approvals/tc-1`, { decision: "allow" });
+      expect(owner.approvals().at(-1)).toMatchObject({ count: 1, since: second });
+      await api.post(`/api/sessions/${SID}/approvals/tc-2`, { decision: "allow" });
+      await waitFor(() => t.deps.manager.statusOf(SID) === "idle");
+      expect((await row()).session).not.toHaveProperty("waitingSince");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an interrupt that denies two waiting calls publishes one event, with the count 0", async () => {

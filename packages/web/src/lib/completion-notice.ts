@@ -1,5 +1,6 @@
 /**
- * The system notification for a conversation that has finished, from the page's side.
+ * The system notification for a conversation that has finished, or that starts to wait for an
+ * approval, from the page's side.
  *
  * In the desktop app every window has a page that sees the conversation finish. Each tells the
  * shell, which knows all the windows: it makes one notification of it, none while the App is in
@@ -14,6 +15,8 @@ export interface FinishedNotice {
   sessionId: string;
   title: string;
   body: string;
+  /** Without the system's sound. */
+  silent?: boolean;
 }
 
 /** What the shell's preload hands the page (packages/desktop/src/notice-bridge.ts). */
@@ -40,6 +43,7 @@ export function announceFinished(notice: FinishedNotice, open: () => void): void
   try {
     const notification = new Notification(notice.title, {
       body: notice.body,
+      silent: notice.silent ?? null,
       // One notification per Session: a newer completion replaces the stale one.
       tag: `penguin-task-${notice.sessionId}`,
       icon: PENGUIN_LOGO_URL,

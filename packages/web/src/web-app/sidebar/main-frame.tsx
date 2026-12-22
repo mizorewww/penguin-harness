@@ -251,7 +251,7 @@ export function renderMainSidebarFrame(scope: MainSidebarView) {
           </MainSidebarFragments.Provider>
         )}
       </SidebarContent>
-      <SidebarAccountFooter {...footer} groups={menuGroups} />
+      <SidebarAccountFooter {...footer} groups={menuGroups} onNavigate={onNavigate} />
       {dialogs}
       {sections.map(({ id, section: { Overlays } }) => (Overlays ? <Overlays key={id} /> : null))}
     </ModeFrame>

@@ -6,6 +6,7 @@
  *   finish of that conversation makes the next one, in place of the first.
  * - Given a window of the App in front, there is none, and a late report from another window makes
  *   none either once the person has looked away.
+ * - Given one that waits for the person, it comes without a sound, and the finish after it with one.
  * - Given a click, the window that shows the conversation comes forward; with none, the main window
  *   does and is told to go there. No other window hears of it.
  * - Given a message from a page that is not the App's, or one that is no notice, nothing happens.
@@ -21,7 +22,7 @@ function shell(...paths: string[]) {
   const seen = {
     now: 0,
     front: false,
-    raised: [] as Array<{ body: string; click: () => void; up: boolean }>,
+    raised: [] as Array<{ body: string; silent: boolean; click: () => void; up: boolean }>,
     forward: [] as string[],
     opened: [] as string[],
   };
@@ -34,8 +35,8 @@ function shell(...paths: string[]) {
       watched: () => seen.front,
       windows: () => windows,
       pathOf: (window) => window.path,
-      raise: ({ body }, click) => {
-        const notification = { body, click, up: true };
+      raise: ({ body, silent = false }, click) => {
+        const notification = { body, silent, click, up: true };
         seen.raised.push(notification);
         return () => void (notification.up = false);
       },
@@ -63,6 +64,16 @@ describe("a conversation that finishes", () => {
     const { seen, pages, finished } = shell("/", "/agents", "/chat/new");
     for (const page of pages) page.finished(finished());
     expect(seen.raised).toHaveLength(1);
+  });
+
+  it("makes no sound while it only waits, and one when it has finished", () => {
+    const { seen, pages, finished } = shell("/", "/agents");
+    for (const page of pages) page.finished({ ...finished("waits"), silent: true });
+    for (const page of pages) page.finished(finished());
+    expect(seen.raised.map(({ body, silent }) => [body, silent])).toEqual([
+      ["waits", true],
+      ["done", false],
+    ]);
   });
 
   it("is told again the next time, in place of the first", () => {

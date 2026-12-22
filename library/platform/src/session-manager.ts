@@ -847,6 +847,10 @@ export class SessionManager {
     return this.pendingApprovals(sessionId).length;
   }
 
+  waitingSince(sessionId: string): string | undefined {
+    return this.entries.get(sessionId)?.approvals.waitingSince;
+  }
+
   pendingApprovals(sessionId: string): PendingApproval[] {
     const direct = this.entries.get(sessionId)?.approvals.list() ?? [];
     if (direct.length > 0) return direct;
@@ -3921,11 +3925,13 @@ export class SessionManager {
    * Sent for an entry that is being disposed too, so a mark it had is cleared.
    */
   private publishApprovals(entry: RuntimeEntry): void {
+    const since = entry.approvals.waitingSince;
     try {
       this.deps.notifyProjectUsers?.(entry.projectId, {
         type: "session_approvals",
         sessionId: entry.sessionId,
         count: entry.approvals.size,
+        ...(since !== undefined ? { since } : {}),
       });
     } catch (err) {
       // The notifier reads the Project's audience from the database, which shutdown can close
@@ -3965,6 +3971,7 @@ export abstract class Sessions {
   abstract withParent(row: SessionRow): Promise<SessionRow>;
   abstract statusOf(sessionId: string): SessionStatus;
   abstract pendingApprovalCount(sessionId: string): number;
+  abstract waitingSince(sessionId: string): string | undefined;
   abstract pendingApprovals(sessionId: string): PendingApproval[];
   /** Number of queued follow-up tasks (`queueIfBusy`) awaiting auto-start. */
   abstract pendingFollowUpCount(sessionId: string): number;

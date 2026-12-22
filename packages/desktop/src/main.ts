@@ -822,11 +822,14 @@ function ownAppPage(event: IpcMainEvent, what: string): WebContents | null {
 // --- notifications -------------------------------------------------------
 
 /** Shows a system notification; returns what takes it away. */
-function raiseNotification(text: { title: string; body: string }, clicked: () => void): () => void {
+function raiseNotification(
+  notice: { title: string; body: string; silent?: boolean },
+  clicked: () => void,
+): () => void {
   // macOS shows the app's own icon, and would add this one as a picture.
   const icon =
     process.platform === "darwin" ? null : resolveWindowIcon(app.getAppPath(), process.platform);
-  const notification = new Notification({ ...text, ...(icon !== null ? { icon } : {}) });
+  const notification = new Notification({ ...notice, ...(icon !== null ? { icon } : {}) });
   notification.on("click", () => {
     notification.close();
     clicked();

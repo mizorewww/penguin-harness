@@ -2,8 +2,8 @@
  * The page's end of the notifications for a finished conversation, as the preload hands it over:
  * `window.penguinNotices`.
  *
- * - `finished(notice)`: a conversation has finished. Every window's page sees it finish and says
- *   so; the shell makes one notification of it (notices.ts).
+ * - `finished(notice)`: a conversation has finished, or starts to wait for the person. Every
+ *   window's page sees it and says so; the shell makes one notification of it (notices.ts).
  * - `onOpen(listener)`: a notification was clicked, and this window is to show the conversation.
  *   Returns its own unsubscribe.
  *
@@ -22,6 +22,8 @@ export interface FinishedNotice {
   /** The notification's two lines, in the page's language. */
   title: string;
   body: string;
+  /** Without the system's sound. */
+  silent?: boolean;
 }
 
 export interface NoticeBridgeIpc {
