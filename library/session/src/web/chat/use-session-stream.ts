@@ -210,6 +210,10 @@ interface StreamSink {
   onGoalEvent: (ev: GoalServerEvent) => void;
 }
 
+/** None before and none now: the same nothing, whichever empty list says so. */
+const isNone = (held: readonly unknown[], next: readonly unknown[]) =>
+  held.length === 0 && next.length === 0;
+
 const NOOP_SINK: StreamSink = {
   onTransfer: () => {},
   onTaskState: () => {},
@@ -761,9 +765,12 @@ export function useSessionStream(
       },
       onTaskState: setTaskState,
       onQueuedFollowUps: setQueuedFollowUps,
-      onReturnedSteering: setReturnedSteering,
-      onPendingFollowUps: setPendingFollowUps,
-      onSubagents: setSubagents,
+      // The stream says each of these on every subscribe, mostly to say there are none.
+      onReturnedSteering: (next) =>
+        setReturnedSteering((prev) => (isNone(prev, next) ? prev : next)),
+      onPendingFollowUps: (next) =>
+        setPendingFollowUps((prev) => (isNone(prev, next) ? prev : next)),
+      onSubagents: (next) => setSubagents((prev) => (isNone(prev, next) ? prev : next)),
       onLoading: (value) => {
         loadingRef.current = value;
         setLoading(value);

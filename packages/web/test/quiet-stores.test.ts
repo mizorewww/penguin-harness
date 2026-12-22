@@ -5,7 +5,8 @@
  * had, and each write used to render everything that listens:
  * - the read marks (lib/session-seen.ts) when a conversation already read is read again;
  * - the page's Agent (lib/page-agent.ts) when a page takes over from another under the same one;
- * - the dock's panel kinds (lib/dock-panel-registry.ts) when a feed speaks and no offer moved.
+ * - the dock's panel kinds (lib/dock-panel-registry.ts) when a feed speaks and no offer moved;
+ * - an answer read again (lib/same-answer.ts).
  */
 import { act, createElement as h, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -17,6 +18,7 @@ import {
   type DockPanelDefinition,
 } from "../src/lib/dock-panel-registry";
 import { publishPageAgent, usePageAgent, type PublishedAgent } from "../src/lib/page-agent";
+import { sameAnswer } from "../src/lib/same-answer";
 import {
   isSessionUnread,
   noteSessionSeen,
@@ -124,5 +126,14 @@ describe("the dock's panel kinds", () => {
     expect(heard).toHaveBeenCalledTimes(1);
     stop();
     remove();
+  });
+});
+
+describe("an answer read again", () => {
+  it("is the one held when it says the same", () => {
+    const held = [{ id: "a", n: 1 }];
+    expect(sameAnswer(held, [{ id: "a", n: 1 }])).toBe(held);
+    const next = [{ id: "a", n: 2 }];
+    expect(sameAnswer(held, next)).toBe(next);
   });
 });

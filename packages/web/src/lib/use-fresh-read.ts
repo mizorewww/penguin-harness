@@ -8,6 +8,7 @@
  * nothing about what it showed. It reports failure only when there is no answer at all.
  */
 import { useEffect, useState } from "react";
+import { sameAnswer } from "./same-answer";
 
 export interface FreshRead<T> {
   /** The latest answer; null until the first one arrives. */
@@ -36,7 +37,13 @@ export function useFreshRead<T>(
     read().then(
       (value) => {
         cache.set(key, value);
-        if (!cancelled) setState({ key, value, failed: false });
+        if (cancelled) return;
+        setState((prev) => {
+          const same = prev.key === key && prev.value !== null && !prev.failed;
+          return same && sameAnswer(prev.value, value) === prev.value
+            ? prev
+            : { key, value, failed: false };
+        });
       },
       () => {
         if (cancelled) return;

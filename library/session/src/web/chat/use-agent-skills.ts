@@ -6,14 +6,15 @@
  *
  * On a change of Agent or machine the list is cleared first, then read again. Clearing keeps the
  * same array when it is already empty: a new reference on the first render would fire the
- * composer's pruning effect and drop a skill preselected by a quick invoke. An answer to a
+ * composer's pruning effect and drop a skill preselected by a quick invoke. A page that comes
+ * back on screen reads again under the list it has. An answer to a
  * previous question is dropped, and a read that fails reads as no Skills. `loaded` says the read
  * for the current Agent settled, either way, for a caller that must wait for it (the draft's
  * example task pins `[use_skills]` only once it knows).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SkillMetadataItem } from "@prismshadow/penguin-library-plugin/types";
-import { api } from "@prismshadow/penguin-web/internal";
+import { api, sameAnswer } from "@prismshadow/penguin-web/internal";
 
 export function useAgentSkills(
   projectId: string | null,
@@ -22,15 +23,20 @@ export function useAgentSkills(
 ): { skills: SkillMetadataItem[]; loaded: boolean } {
   const [skills, setSkills] = useState<SkillMetadataItem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const held = useRef<string | null>(null);
   useEffect(() => {
-    setSkills((prev) => (prev.length > 0 ? [] : prev));
-    setLoaded(false);
+    const asked = projectId && agentId ? `${projectId}/${agentId}@${machineId ?? ""}` : null;
+    if (held.current !== asked) {
+      held.current = asked;
+      setSkills((prev) => (prev.length > 0 ? [] : prev));
+      setLoaded(false);
+    }
     if (!projectId || !agentId) return;
     let cancelled = false;
     api
       .getAgentSkills(projectId, agentId, machineId)
       .then((res) => {
-        if (!cancelled) setSkills(res.skills);
+        if (!cancelled) setSkills((prev) => sameAnswer(prev, res.skills));
       })
       .catch(() => undefined)
       .finally(() => {

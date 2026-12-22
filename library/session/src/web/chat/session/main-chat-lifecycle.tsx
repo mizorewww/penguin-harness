@@ -7,6 +7,7 @@ import {
   latestConversation,
   machineForSession,
   noteSessionSeen,
+  sameAnswer,
   scoped,
   toastApiError,
   usePageWorkspace,
@@ -21,7 +22,7 @@ import {
 import { handOverSession } from "../session-handover";
 import { moveSessionUiSnapshot } from "../session-ui-state";
 import { readSessionUsage } from "./session-usage-read";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionInfo, SessionStatus } from "@prismshadow/penguin-server/api";
 import { toastSuccess } from "@prismshadow/penguin-ui";
 
@@ -689,7 +690,8 @@ export function useMainChatLifecycle(scope: ReturnType<typeof useMainChatTranscr
             ? prev
             : nextParts,
         );
-        if (!alreadyApplied || row !== null) bumpUsageStamp((n) => n + 1);
+        // The figure in the header, read again on every return: it draws between frames.
+        if (!alreadyApplied || row !== null) startTransition(() => bumpUsageStamp((n) => n + 1));
       })
       .catch(() => undefined);
     return () => {
@@ -829,7 +831,8 @@ export function useMainChatLifecycle(scope: ReturnType<typeof useMainChatTranscr
       try {
         const res = await api.getModels(projectId, null);
         if (cancelled) return;
-        setModels(scoped(projectId, res));
+        const read = scoped(projectId, res);
+        setModels((prev) => (prev === null ? read : sameAnswer(prev, read)));
         const { prefs } = await api.getPrefs();
         if (cancelled || prefs.credentialGuideSeen) return;
         const def = res.models.find((m) => sameModelRef(m, res.defaultModel));
