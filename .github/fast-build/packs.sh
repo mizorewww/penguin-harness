@@ -40,6 +40,10 @@ if [ "${3:-sources}" = sources ]; then
   round "core built after that"
 else
   round "clean tree"
+  both perl -0pi -e 's/(    format: \["esm"\],\n)/$1    minify: true,\n/' packages/core/tsup.config.ts; both grep -c "minify: true" packages/core/tsup.config.ts; build @prismshadow/penguin-core
+  round "core built another way from the same sources (minify)"
+  both sh -c 'echo "one more line" >> LICENSE'
+  round "the root LICENSE, which pnpm packs into plugins without their own"
   both python3 "$HERE/relock.py" library/http fflate 0.8.4; build @prismshadow/penguin-library-http
   round "a package a library bundles for some plugins (library/http, fflate 0.8.4)"
   both python3 "$HERE/relock.py" plugins/sandbox-dsh @deepseek-ai/cordis 4.0.2
