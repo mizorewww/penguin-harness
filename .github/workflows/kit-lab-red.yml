@@ -23,30 +23,18 @@ jobs:
           - suite: Types and app
             build: full
             broken: css
-          # The type checks read the declarations of the packages; no other job's step does.
-          - suite: Types and app
-            build: full
-          - suite: Gallery
-            build: javascript
-            chromium: true
-          - suite: Web 1
-            shard: 1/2
-            build: javascript
-          - suite: Web 2
-            shard: 2/2
-            build: javascript
     env:
       PENGUIN_BUILD_JS_ONLY: ${{ matrix.build == 'javascript' && '1' || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: 14f3aa7f1831a62e2bc4a4cb4a1adeab91e4bf94
+          ref: e9f70681688624801e6c6010d84527c4c40ab61d
       - name: Break one thing
         run: |
           case "${{ matrix.suite }} ${{ matrix.broken }}" in
             Web*) printf 'import { expect, it } from "vitest";\nit("lab: broken on purpose", () => expect(1).toBe(2));\n' > packages/web/test/lab-broken.test.ts ;;
             Gallery*) echo 'export const = ;' >> plugins/storage/src/index.ts ;;
-            *css) echo '@import "./lab-missing.css";' | cat - packages/web/src/styles.css > x && mv x packages/web/src/styles.css ;;
+            *css) git fetch -q --depth=2 origin d11e0ca1612ab4239b132212c3b69a3b410d4fe7; git show d11e0ca1612ab4239b132212c3b69a3b410d4fe7 -- packages/web/scripts/optimize-web-css.mjs | git apply -R ;;
             Types*) echo 'export const lab: number = "broken on purpose";' >> packages/web/src/lib/file-path.ts ;;
           esac
           git status --short
