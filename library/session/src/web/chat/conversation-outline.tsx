@@ -36,6 +36,7 @@
  */
 import {
   memo,
+  startTransition,
   useEffect,
   useMemo,
   useState,
@@ -203,7 +204,10 @@ export function useOutlineRailFit(
         : el.clientWidth - padLeft - (parseFloat(style.paddingRight) || 0);
       if (inner <= 0 && tall === 0) return;
       height.set(tall);
-      setGutterOk(padLeft + Math.max(0, inner - COLUMN_MAX_REM * rem) / 2 >= GUTTER_MIN_PX);
+      const ok = padLeft + Math.max(0, inner - COLUMN_MAX_REM * rem) / 2 >= GUTTER_MIN_PX;
+      // The whole page renders for it, while a panel is opening beside the conversation or the
+      // window is being sized: in slices that let those frames through.
+      startTransition(() => setGutterOk(ok));
     };
     const hasNativeRO =
       typeof ResizeObserver !== "undefined" && String(ResizeObserver).includes("[native code]");
