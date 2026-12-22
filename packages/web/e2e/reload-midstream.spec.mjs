@@ -11,6 +11,8 @@
  * The LLM is mock-llm.mjs: "slow stream test" makes it call exec_command with a command
  * that prints one line every 200ms for ~8s (real tool execution, really streamed);
  * "slow text test" streams a 40-chunk text one delta every 200ms.
+ *
+ * And leaving the conversation mid-stream, which stays mounted off screen, and coming back.
  */
 import { test, expect } from "@playwright/test";
 import { provisionAndLogin } from "./auth.mjs";
@@ -159,4 +161,41 @@ test("in-progress assistant TEXT survives a reload and keeps streaming", async (
   const text = await reloaded.textContent();
   expect(text.match(/chunk-5 /g)).toHaveLength(1);
   expect(text.match(/chunk-1 /g)).toHaveLength(1);
+});
+
+test("a reply keeps streaming while another conversation is on screen, and is whole on return", async ({
+  page,
+}) => {
+  await provisionAndLogin(page.request, U, P);
+  const other = await createSession(page, "allow-all");
+  const sessionId = await createSession(page, "allow-all");
+  const pane = (id) => page.locator(`[data-workspace-page="chat:${id}"][data-pane]`);
+
+  await page.goto(`${BASE}/chat/${sessionId}`);
+  const ta = pane(sessionId).getByPlaceholder(/输入消息/);
+  await ta.fill("slow text test");
+  await pane(sessionId).getByRole("button", { name: "发送" }).click();
+  const reply = pane(sessionId)
+    .locator("[data-slot=markdown]", { hasText: /chunk-1\s/ })
+    .first();
+  await expect(reply).toContainText("chunk-3 ");
+
+  // Away: the other conversation shows nothing of it, and what is typed there is its own.
+  await page.locator(`[data-session-id="${other}"]:visible`).first().click();
+  await expect(pane(other)).toBeVisible();
+  await expect(pane(sessionId)).toHaveCount(0);
+  await expect(pane(other)).not.toContainText("chunk-");
+  await pane(other)
+    .getByPlaceholder(/输入消息/)
+    .fill("a draft of its own");
+  await page.waitForTimeout(1500);
+  await expect(pane(other)).not.toContainText("chunk-");
+
+  // Back: what came meanwhile is there, it still grows, and every chunk is there once.
+  await page.locator(`[data-session-id="${sessionId}"]:visible`).first().click();
+  await expect(reply).toContainText("chunk-8 ", { timeout: 4000 });
+  await expect(pane(sessionId).getByPlaceholder(/输入消息/)).toHaveValue("");
+  await expect(reply).toContainText("chunk-40", { timeout: 20_000 });
+  const chunks = (await reply.textContent()).match(/chunk-\d+/g);
+  expect(chunks).toEqual(Array.from({ length: 40 }, (_, n) => `chunk-${n + 1}`));
 });
