@@ -9,6 +9,8 @@
 import type { Contributed } from "@prismshadow/penguin-core/kernel";
 import type { SessionInfo } from "@prismshadow/penguin-server/api";
 import type { RowActionItem, RowAction } from "@prismshadow/penguin-web/internal";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   composeMarks,
@@ -66,11 +68,18 @@ describe("withEntries", () => {
 
 describe("composeMarks", () => {
   it("each kind says the first non-null label of its contributions", () => {
-    const marksOf = composeMarks([
+    const useRowMarks = composeMarks([
       { kind: "scheduled", useLabel: () => (s) => (s.sessionId === "a" ? "alarm" : null) },
       { kind: "relay", useLabel: () => () => null },
       { kind: "relay", useLabel: () => (s) => `via ${s.sessionId}` },
-    ])();
+    ]);
+    let marksOf!: ReturnType<typeof useRowMarks>;
+    renderToStaticMarkup(
+      createElement(() => {
+        marksOf = useRowMarks();
+        return null;
+      }),
+    );
     expect(marksOf(session("a"))).toEqual({ scheduled: "alarm", relay: "via a" });
     expect(marksOf(session("b"))).toEqual({ relay: "via b" });
   });
