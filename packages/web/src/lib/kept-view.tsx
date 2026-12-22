@@ -187,7 +187,11 @@ export function KeptView({
   return (
     <div
       ref={ref}
-      className={cn(className, !shown && "absolute inset-0 -z-1 opacity-0", !shown && VIEW_AT_REST)}
+      className={cn(
+        className,
+        !shown && "absolute inset-0 z-behind opacity-0",
+        !shown && VIEW_AT_REST,
+      )}
       data-page-away={shown ? undefined : ""}
       aria-hidden={shown ? undefined : true}
     >

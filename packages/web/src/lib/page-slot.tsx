@@ -74,7 +74,7 @@ const SLOT_FADE =
  * back is not restyled element by element in the frame that answers the click. What asks whether an
  * element is anyone's to use looks for the slot's `data-page-away` beside `[inert]`.
  */
-const SLOT_AWAY = "-z-1 opacity-0";
+const SLOT_AWAY = "z-behind opacity-0";
 
 /** Positioned siblings keep their React and iframe instances when they change sides. */
 export function PageSlot({
