@@ -1,20 +1,29 @@
 // @vitest-environment jsdom
 /**
- * A session's stream while the page is hidden (another app in front, the window hidden or
- * minimized): events are stored, nothing is drawn, and the return draws them in one render.
+ * A session's stream while the page is hidden (the window hidden or minimized; a window that is
+ * only covered stays visible to the page): events are stored, nothing is drawn, and the return
+ * draws them in one render right after the first frame.
  *
  * - Given a session streaming on screen, when the page is hidden and events arrive, then every
  *   event is in the model and the session draws nothing — not even when timers and frames run.
  * - Given a flush armed just before the page hid, when its timer fires while hidden, then it
  *   draws nothing.
+ * - Given a frame armed just before the page hid, when the page is shown again, then what
+ *   arrived is drawn in exactly one render, not two.
  * - Given events arrived while hidden, when the page is shown again, then they are drawn in one
- *   render, and later events draw as before.
+ *   render after the first frame, and later events draw as before.
+ * - Given the session keeps streaming after the return, when an event arrives before the
+ *   catch-up has run, then the catch-up draws it and no flush draws it again.
+ * - Given a navigation started as a transition (the router renders them so) right after the
+ *   return, then the catch-up commits on its own, not inside the navigation's render.
+ * - Given a key press right after the return, before the catch-up has run, then the catch-up is
+ *   drawn first, and what reads the model on `version` is current when the press is handled.
  * - Given nothing arrived while hidden, when the page is shown again, then nothing re-renders.
  * - Given a running session parked behind a hidden page, when events arrive, then the parked
  *   controller keeps them, and re-opening it after the return draws them without a reload or a
  *   reconnect.
  */
-import { createElement as h } from "react";
+import { Profiler, createElement as h, startTransition, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assistantText } from "@prismshadow/amsp";
 import type { SessionStatus } from "@prismshadow/penguin-server/api";
@@ -102,10 +111,65 @@ async function runFrames() {
 
 let latest: SessionStreamState | null = null;
 let renders = 0;
+/** The version the last `version` effect saw (what a model watcher such as the held thinking switch reads). */
+let effectVersion = -1;
+/** What that effect had seen when a key press reached the page's own handler. */
+let versionAtPress: number | null = null;
 
 function Probe({ sessionId, status = "running" }: { sessionId: string; status?: SessionStatus }) {
   renders += 1;
-  latest = useSessionStream(sessionId, status, () => {}, "src-hidden", false, 1000);
+  const stream = useSessionStream(sessionId, status, () => {}, "src-hidden", false, 1000);
+  latest = stream;
+  useEffect(() => {
+    effectVersion = stream.version;
+  }, [stream.version]);
+  return h("button", {
+    "data-testid": "press",
+    onKeyDown: () => {
+      versionAtPress = effectVersion;
+    },
+  });
+}
+
+let navigate: (() => void) | null = null;
+/** What each commit drew: the catch-up (a new version) and/or the navigation. */
+let commits: Array<{ caughtUp: boolean; navigated: boolean }> = [];
+let drawing = { caughtUp: false, navigated: false };
+
+/** Stands in for the router: a navigation rendered as a transition. */
+function Navigation() {
+  const [going, setGoing] = useState(false);
+  navigate = () => startTransition(() => setGoing(true));
+  if (going) drawing.navigated = true;
+  return null;
+}
+
+/** Probe and the navigation side by side, each commit logged with what it drew. */
+function Page({ sessionId, sinceVersion }: { sessionId: string; sinceVersion: () => number }) {
+  return h(
+    Profiler,
+    {
+      id: "page",
+      onRender: () => {
+        commits.push(drawing);
+        drawing = { caughtUp: false, navigated: false };
+      },
+    },
+    h(VersionWatch, { sessionId, sinceVersion }),
+    h(Navigation),
+  );
+}
+
+function VersionWatch({
+  sessionId,
+  sinceVersion,
+}: {
+  sessionId: string;
+  sinceVersion: () => number;
+}) {
+  const stream = useSessionStream(sessionId, "running", () => {}, "src-hidden", false, 1000);
+  latest = stream;
+  if (stream.version > sinceVersion()) drawing.caughtUp = true;
   return null;
 }
 
@@ -130,9 +194,20 @@ afterEach(async () => {
   mocks.historyCalls.length = 0;
   latest = null;
   renders = 0;
+  effectVersion = -1;
+  versionAtPress = null;
+  navigate = null;
+  commits = [];
+  drawing = { caughtUp: false, navigated: false };
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+/** Shows the page again and lets its first frame, and the catch-up behind it, run. */
+async function returnToFront() {
+  await run(() => setVisibility("visible"));
+  await runFrames();
+}
 
 /** A session open on screen with its history loaded and a run going. */
 async function openStreaming(sessionId: string) {
@@ -181,7 +256,7 @@ describe("useSessionStream behind a hidden page", () => {
     expect(latest!.version).toBe(version);
   });
 
-  it("draws what arrived while hidden in one render on return, and later events as before", async () => {
+  it("draws what arrived while hidden in one render after the first frame, and later events as before", async () => {
     await openStreaming("sess-hidden-return");
     setVisibility("hidden");
     await run(() => {
@@ -193,7 +268,10 @@ describe("useSessionStream behind a hidden page", () => {
     const before = renders;
 
     await run(() => setVisibility("visible"));
+    // The first frame goes first: nothing is drawn by the return itself.
+    expect(renders).toBe(before);
 
+    await runFrames();
     expect(latest!.version).toBe(version + 1);
     expect(renders).toBe(before + 1);
     expect(texts(latest)).toContain("away 9");
@@ -203,6 +281,92 @@ describe("useSessionStream behind a hidden page", () => {
     await run(() => mocks.liveCalls[0]!.handlers.onRecord(assistantText("after"), "e-20"));
     await runFrames();
     expect(latest!.version).toBe(version + 2);
+  });
+
+  it("draws once on return when a frame was armed just before the page hid", async () => {
+    await openStreaming("sess-hidden-armed-frame");
+    // Outside the spacing window, a change arms the next frame; the page hides before it runs.
+    await run(() => new Promise((resolve) => setTimeout(resolve, 130)));
+    await run(() => mocks.liveCalls[0]!.handlers.onRecord(assistantText("armed"), "e-2"));
+    setVisibility("hidden");
+    await run(() => mocks.liveCalls[0]!.handlers.onRecord(assistantText("away"), "e-3"));
+    const version = latest!.version;
+    const before = renders;
+
+    await returnToFront();
+    await runFrames();
+
+    expect(renders).toBe(before + 1);
+    expect(latest!.version).toBe(version + 1);
+  });
+
+  it("does not draw again from a flush when the session streams on during the catch-up", async () => {
+    await openStreaming("sess-hidden-streaming-on");
+    setVisibility("hidden");
+    await run(() => mocks.liveCalls[0]!.handlers.onRecord(assistantText("away"), "e-2"));
+    const version = latest!.version;
+    const before = renders;
+
+    await run(() => setVisibility("visible"));
+    await run(() => mocks.liveCalls[0]!.handlers.onRecord(assistantText("on return"), "e-3"));
+    await runFrames();
+    expect(renders).toBe(before + 1);
+    expect(texts(latest)).toContain("on return");
+
+    // Past the spacing window, with nothing new: no second render of the same model.
+    await run(() => new Promise((resolve) => setTimeout(resolve, 160)));
+    await runFrames();
+    expect(renders).toBe(before + 1);
+    expect(latest!.version).toBe(version + 1);
+  });
+
+  it("commits the catch-up on its own, not in the render of a navigation transition", async () => {
+    let since = Number.POSITIVE_INFINITY;
+    await mount(h(Page, { sessionId: "sess-hidden-priority", sinceVersion: () => since }));
+    await run(() => finishHistory(0));
+    await run(() => mocks.liveCalls[0]!.handlers.onServerEvent(taskState("running"), "e-1"));
+    await runFrames();
+    setVisibility("hidden");
+    await run(() => mocks.liveCalls[0]!.handlers.onRecord(assistantText("away"), "e-2"));
+    since = latest!.version;
+    commits = [];
+
+    // The page returns and, before anything has rendered, a click navigates.
+    await run(async () => {
+      setVisibility("visible");
+      vi.advanceTimersToNextFrame();
+      navigate!();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    await runFrames();
+
+    expect(latest!.version).toBe(since + 1);
+    expect(commits.some((c) => c.caughtUp)).toBe(true);
+    expect(commits.some((c) => c.navigated)).toBe(true);
+    expect(commits.filter((c) => c.caughtUp && c.navigated)).toEqual([]);
+  });
+
+  it("draws the catch-up before handling a key pressed right after the return", async () => {
+    const { container } = await mount(h(Probe, { sessionId: "sess-hidden-press" }));
+    await run(() => finishHistory(0));
+    await run(() => mocks.liveCalls[0]!.handlers.onServerEvent(taskState("running"), "e-1"));
+    await runFrames();
+    setVisibility("hidden");
+    await run(() => mocks.liveCalls[0]!.handlers.onRecord(assistantText("away"), "e-2"));
+    const version = latest!.version;
+
+    await run(() => {
+      setVisibility("visible");
+      container
+        .querySelector("[data-testid=press]")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+
+    expect(versionAtPress).toBe(version + 1);
+    // And it is not drawn a second time when its frame comes.
+    const after = renders;
+    await runFrames();
+    expect(renders).toBe(after);
   });
 
   it("does not re-render on return when nothing arrived while hidden", async () => {
