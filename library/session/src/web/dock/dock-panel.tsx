@@ -577,7 +577,7 @@ export function DockPanel({
     return {
       key: tabKey(tab),
       label: page?.title ?? panelLabel(tab.panel),
-      icon: { tool: panel, glyph: panelIcon(panel), appKey },
+      icon: { tool: panel, glyph: panelIcon(panel), appKey, page: page?.kind },
       badge: panelBadges?.[tab.panel] === true,
       ...(appKey !== null &&
         audio !== null &&

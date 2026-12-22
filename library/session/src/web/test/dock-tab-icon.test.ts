@@ -3,6 +3,7 @@
  * The icon on a dock tab (dock-tab-icon.tsx).
  *
  * - A tool's tab, and the tab of a docked page of that tool, wear the tool's drawing.
+ * - The docked App Center, and its directory of one Agent's workbenches, wear the App Center's.
  * - A docked app's tab wears the icon its App Center tile has, read from its running window.
  * - A tab nothing is known of yet wears the default app icon, never a puzzle piece.
  */
@@ -36,6 +37,13 @@ it("is the tool's drawing for a tool, docked as a page or not", async () => {
   expect(src(await tab({ ...props, appKey: "session-tool/terminal/p/s" }))).toMatch(
     /terminal\.\w+\.flat\.svg/,
   );
+});
+
+it("is the App Center's drawing for the App Center and for an Agent's directory in it", async () => {
+  for (const page of ["catalog", "workbenches"] as const) {
+    const icon = await tab({ tool: ":catalog", glyph: undefined, appKey: null, page });
+    expect(src(icon)).toMatch(/\/app-center\.\w+\.flat\.svg/);
+  }
 });
 
 it("is the app's own icon for a docked app that runs", async () => {

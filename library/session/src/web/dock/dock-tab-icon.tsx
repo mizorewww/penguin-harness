@@ -1,6 +1,7 @@
 /**
  * The icon that leads a dock tab: what the tab holds, as every other place draws it. A tool's tab
- * wears the tool's icon (`ToolIcon`), a docked Session tool's page its tool's. A docked app's tab
+ * wears the tool's icon (`ToolIcon`), a docked Session tool's page its tool's, and the App Center,
+ * whole or at one Agent's workbenches, the App Center's. A docked app's tab
  * wears the app's own, as its sidebar row and the App Center do (`TileIcon`), read from the app's
  * running window or, for a system app, from the installed ones; an app that is neither, as before
  * its record arrives, wears the default app icon.
@@ -11,6 +12,7 @@ import {
   useProjectIfAny,
   useRunningAppRecords,
   useSystemApps,
+  type OpenPage,
 } from "@prismshadow/penguin-web/internal";
 import { TileIcon, systemShortcutsOf } from "@prismshadow/penguin-web/internal-hub";
 import { ToolIcon } from "./tool-icon";
@@ -25,9 +27,13 @@ export interface DockTabIconProps {
   glyph: ComponentType | undefined;
   /** The docked app's key (`<agent>/<workbench>`), when the tab holds an app. */
   appKey: string | null;
+  /** The kind of the page the tab holds, when it holds one. */
+  page?: OpenPage["kind"] | undefined;
 }
 
-export function DockTabIcon({ tool, glyph, appKey }: DockTabIconProps) {
+export function DockTabIcon({ tool, glyph, appKey, page }: DockTabIconProps) {
+  if (page === "catalog" || page === "workbenches")
+    return <ToolIcon id="app-center" size={TAB_ICON_PX} />;
   return appKey === null || glyph !== undefined ? (
     <ToolIcon id={tool} icon={glyph} size={TAB_ICON_PX} />
   ) : (
