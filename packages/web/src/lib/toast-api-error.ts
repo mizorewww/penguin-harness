@@ -6,6 +6,9 @@
  *
  * The two refusals a message can meet for want of a setting carry the press that sets it: a model
  * without a key, and a Project without a default model.
+ *
+ * A request that found no server at all while the shell's banner says so raises no toast: the
+ * banner is the one place that says it, for as long as it lasts (lib/server-reach.ts).
  */
 import { toastError } from "@prismshadow/penguin-ui";
 import type { Failure, ToastAction } from "@prismshadow/penguin-ui";
@@ -14,12 +17,14 @@ import type { FailureContext } from "./failure";
 import { ApiError } from "../api/client";
 import { requestDefaultModels } from "./default-models-request";
 import { requestModelSettings } from "./model-settings-request";
+import { unlessServerAway } from "./server-reach";
 import { S } from "./strings";
 
 export function toastApiError(err: unknown, ctx?: FailureContext): void {
   const help = helpWith(err, ctx);
   if (help !== null) return toastError(help.text, { action: help.action });
-  toastFailure(failureOf(err, ctx));
+  const failure = failureOf(err, ctx);
+  unlessServerAway(err, () => toastFailure(failure));
 }
 
 /** What sets the thing the refusal was for; null for every other failure. */

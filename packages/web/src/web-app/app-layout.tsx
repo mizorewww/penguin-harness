@@ -36,6 +36,7 @@ import { AppInfoDialog } from "../components/account/app-info-dialog";
 import { UpdateDialog } from "../components/account/update-dialog";
 import { UpdateNotice } from "../components/account/update-notice";
 import { HostCommandNotice } from "./host-command-notice";
+import { ServerAwayNotice } from "./server-away-notice";
 
 import { FindBar } from "../components/find/find-bar";
 import { useDownloadsPalette } from "../components/downloads/downloads-panel";
@@ -232,6 +233,9 @@ function ShellLayout({ renderRoute }: LayoutProps) {
           onMenu={() => setDrawerOpen(true)}
         />
       )}
+
+      {/* PenguinHarness itself out of reach: said here, over every page, while it lasts. */}
+      <ServerAwayNotice />
 
       {/* Initial-password notice banner (seed/admin-set password): disappears once passwordIsInitial clears after a successful change.
           Hidden in the desktop shell's own window — the seed password there is random and never shown, so "change it" is meaningless nagging.
