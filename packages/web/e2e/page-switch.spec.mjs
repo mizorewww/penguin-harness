@@ -12,6 +12,8 @@
  * - Given a first message sent from New chat, its message box stays where it is, to the pixel, until
  *   the conversation's own takes over: it moves at most once.
  * - Given pages of different kinds, one page is on screen in every frame, visible from the first.
+ * - Given a page outside the workspace (Agents) opened a second time, it is a new one: these read
+ *   what they show as they open, so one that was kept would show its old contents first.
  *
  * The probe reads from a ResizeObserver made in the frame's own animation callback: its first
  * report comes after that frame's layout and right before its paint. An animation callback alone
@@ -274,6 +276,24 @@ test("another kind of page is visible from its first frame, and alone", async ({
     }
     expect(frames.at(-1).pages[0].strength).toBe(1);
   }
+});
+
+test("a page that reads what it shows as it opens is built again, never shown as it was left", async ({
+  page,
+}) => {
+  const [a] = await seed(page, "switchagain");
+  await page.goto(`/chat/${a}`);
+  await expect(lastRow(page, a)).toBeVisible();
+  const route = page.locator("[data-page-viewport] [data-page-route]");
+  await nav(page, "/agents").click();
+  await expect(route).toBeVisible();
+  await route.evaluate((el) => (el.dataset.left = ""));
+  await row(page, a).click();
+  await expect(lastRow(page, a)).toBeVisible();
+  // It is gone, not waiting behind the conversation.
+  await expect(route).toHaveCount(0);
+  await framesOf(page, nav(page, "/agents"), route);
+  await expect(page.locator("[data-left]")).toHaveCount(0);
 });
 
 test("New chat's message box stays in its place until the conversation's own takes over", async ({
