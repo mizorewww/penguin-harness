@@ -13,6 +13,8 @@
  * - Given the rows were drawn while the page was still hidden (the run's state changed), then the
  *   return mounts the rest although nothing else renders.
  * - Given a page in front, then a row mounts with the render that brings it.
+ * - Given every missed row is in, then none counts as missed any more: a reply that scrolls out of
+ *   the window and back mounts whole.
  */
 import { act, createElement as h } from "react";
 import { MemoryRouter } from "react-router";
@@ -23,7 +25,10 @@ import {
   approvalKey,
   type ChatItem,
 } from "@prismshadow/penguin-web/internal";
-import { CATCH_UP_ROWS } from "@prismshadow/penguin-library-session/web/chat/catch-up-rows";
+import {
+  CATCH_UP_ROWS,
+  useCatchUpRows,
+} from "@prismshadow/penguin-library-session/web/chat/catch-up-rows";
 import {
   MessageStream,
   type StreamRenderContext,
@@ -190,5 +195,24 @@ describe("the rows missed behind a hidden window", () => {
     const { rerender } = await mount(page(upTo(5)));
     await rerender(page(upTo(30)));
     expect(rows()).toEqual(range(2, 30));
+  });
+
+  it("counts a row as missed only until every row is in", async () => {
+    let missed: number[] = [];
+    function Watch({ last }: { last: number }) {
+      const rows = range(1, last).map((id) => ({ id }));
+      const catchUp = useCatchUpRows(rows);
+      missed = rows.map((row) => row.id).filter((id) => catchUp.missed(id));
+      return null;
+    }
+    const { rerender } = await mount(h(Watch, { last: 5 }));
+    expect(missed).toEqual([]);
+    await show("hidden");
+    await show("visible");
+    await rerender(h(Watch, { last: 30 }));
+    expect(missed).toEqual(range(6, 30));
+    for (let i = 0; i < 3; i += 1) await frame();
+    await rerender(h(Watch, { last: 30 }));
+    expect(missed).toEqual([]);
   });
 });

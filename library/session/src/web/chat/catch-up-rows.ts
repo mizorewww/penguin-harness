@@ -35,14 +35,14 @@ interface CatchUp {
   seen: number;
   /** The rows still to mount. */
   held: Between | null;
-  /** The rows that came while the page was hidden. */
+  /** The rows that came while the page was hidden, until every one of them is mounted. */
   missed: Between | null;
 }
 
 export interface CatchUpRows {
   /** Whether the row is mounted in a later step. */
   waits: (id: number) => boolean;
-  /** Whether the row came while the page was hidden: a long reply that did catches up in steps too. */
+  /** Whether the row is one of them mounting now: a long reply among them catches up in steps too. */
   missed: (id: number) => boolean;
 }
 
@@ -84,6 +84,8 @@ export function useCatchUpRows(rows: readonly Row[]): CatchUpRows {
     now.away = false;
     if (held === null) {
       now.seen = newest;
+      // A row that mounts again later (scrolled out of the window and back) is not catching up.
+      now.missed = null;
       return;
     }
     const frame = requestAnimationFrame(() => {
