@@ -404,6 +404,7 @@ export * from "./lib/web-app-pages";
 export * from "./lib/work-mode";
 export * from "./lib/workbench-actions";
 export * from "./lib/workbench-load-failure";
+export * from "./lib/over-material";
 export * from "./lib/workbench-theme";
 export * from "./state/user-events";
 

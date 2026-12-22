@@ -38,6 +38,7 @@ import {
   type FrameLocation,
   locatedAppKey,
   useFrameAudio,
+  useOverMaterial,
 } from "@prismshadow/penguin-web/internal";
 import { WorkbenchModelPicker } from "./workbench-model-picker";
 
@@ -54,6 +55,7 @@ interface FrameProps extends FrameLocation {
 
 export function WorkbenchFrame({ projectId, agentId, tab, onFillApp, ...location }: FrameProps) {
   const { dark, appliedTheme, accent, textSize, fontLatin, fontCjk } = useTheme();
+  const overMaterial = useOverMaterial();
   const lang = documentLangFor(useLocale().locale);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const src = useFrameLocation(frameRef, workbenchUiUrl(tab), location);
@@ -77,6 +79,7 @@ export function WorkbenchFrame({ projectId, agentId, tab, onFillApp, ...location
     applyTheme,
     dark,
     appliedTheme,
+    overMaterial,
     accent,
     textSize,
     fontLatin,

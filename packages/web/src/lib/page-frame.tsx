@@ -18,6 +18,7 @@ import { useTheme } from "../state/theme";
 import { useFrameAudio } from "./frame-audio";
 import { stampFrameContext } from "./frame-context";
 import { useFrameLocation, type FrameLocation } from "./frame-location";
+import { useOverMaterial } from "./over-material";
 import {
   forwardFrameKeys,
   PAGE_FRAME_SANDBOX,
@@ -36,6 +37,7 @@ export interface PageFrameProps extends FrameLocation {
 
 export function PageFrame({ src, title, projectId, appKey, ...location }: PageFrameProps) {
   const { dark, appliedTheme, accent, textSize, fontLatin, fontCjk } = useTheme();
+  const overMaterial = useOverMaterial();
   const lang = documentLangFor(useLocale().locale);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const loaded = useFrameLocation(frameRef, src, location);
@@ -52,7 +54,18 @@ export function PageFrame({ src, title, projectId, appKey, ...location }: PageFr
   useEffect(() => {
     const id = requestAnimationFrame(stamp);
     return () => cancelAnimationFrame(id);
-  }, [stamp, dark, appliedTheme, accent, textSize, fontLatin, fontCjk, lang, projectId]);
+  }, [
+    stamp,
+    dark,
+    appliedTheme,
+    overMaterial,
+    accent,
+    textSize,
+    fontLatin,
+    fontCjk,
+    lang,
+    projectId,
+  ]);
 
   const detachKeys = useRef<() => void>(() => undefined);
   useEffect(() => () => detachKeys.current(), []);

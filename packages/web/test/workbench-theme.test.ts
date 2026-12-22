@@ -101,8 +101,9 @@ describe("workbench theme", () => {
   it("resolves the app's styles once per appearance", () => {
     const classes: string[] = [];
     let resolutions = 0;
+    const attrs: Record<string, string> = {};
     const doc = {
-      documentElement: appRoot(classes, "16px"),
+      documentElement: appRoot(classes, "16px", attrs),
       defaultView: {
         getComputedStyle: () => {
           resolutions++;
@@ -120,6 +121,10 @@ describe("workbench theme", () => {
     expect(dark).not.toBe(first);
     expect(dark.dark).toBe(true);
     expect(resolutions).toBe(2);
+    // Over the desktop window's material the app's page and its muted ink are other colours.
+    attrs["data-vibrancy"] = "";
+    expect(readDocumentTheme(doc)).not.toBe(dark);
+    expect(resolutions).toBe(3);
   });
 
   it("stamps classes, attributes, tokens, fonts and the stylesheet, and repeats nothing", () => {
