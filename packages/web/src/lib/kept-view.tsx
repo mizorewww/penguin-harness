@@ -112,6 +112,25 @@ export function useTold(
   return { awake: !resting && (!rested || told), upToDate: told === shown };
 }
 
+/**
+ * Whether the contents of a view that has just been opened are built: `atOnce`, or a moment after
+ * the view, in slices that let through the frame that answers the click. Built with the view, all
+ * of them stood between the click and that frame. A key does not wait, so what is typed right
+ * after the click reaches the field that takes the caret.
+ */
+export function useBuilt(atOnce: boolean): boolean {
+  const [built, setBuilt] = useState(atOnce);
+  useLayoutEffect(() => {
+    if (built) return;
+    const build = () => setBuilt(true);
+    startTransition(build);
+    const now = () => flushSync(build);
+    window.addEventListener("keydown", now, true);
+    return () => window.removeEventListener("keydown", now, true);
+  }, [built]);
+  return built;
+}
+
 /** The keyboard leaves with the view, as it does when a box turns inert. */
 export function useLeavingFocus(ref: RefObject<HTMLElement | null>, shown: boolean): void {
   useLayoutEffect(() => {

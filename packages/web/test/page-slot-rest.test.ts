@@ -10,8 +10,12 @@
  *   once by a key or a press inside it. The page it replaces is told after that frame too.
  * - The keyboard leaves with the page.
  * - A page outside the workspace layout (`route`) is shown by its own word.
+ *
+ * And one just opened: its page is built after the slot, clear until it is there, or at once by a
+ * key; the page the app opens on is built with it.
  */
 import { act, createElement as h, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenPage } from "../src/lib/page-layout";
@@ -171,6 +175,47 @@ describe("a page at rest", () => {
     await show(a);
     await show(b);
     expect(box(a).style.display).toBe("none");
+  });
+});
+
+describe("a page just opened", () => {
+  const workspace = {
+    layout: { pages: [a], visible: [a.id], focus: a.id },
+    current: a,
+    focus() {},
+  } as unknown as Workspace;
+  /** Renders the slot as a click would: committed on return, and nothing after it yet. */
+  const open = (atOnce: boolean) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    flushSync(() =>
+      root.render(
+        h(
+          PageWorkspaceContext.Provider,
+          { value: workspace },
+          h(PageSlot, { id: a.id, atOnce, children: h(Page, { name: "a", note: "" }) }),
+        ),
+      ),
+    );
+  };
+
+  it("is built after its slot, which stays clear until then", async () => {
+    open(false);
+    expect(box(a)).toBeNull();
+    expect(slot(a).style.opacity).toBe("0");
+    await vi.waitFor(() => expect(box(a)).not.toBeNull());
+    expect(slot(a).style.opacity).toBe("");
+  });
+
+  it("is built at once by a key", () => {
+    open(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }));
+    expect(box(a)).not.toBeNull();
+    expect(slot(a).style.opacity).toBe("");
+  });
+
+  it("is built with its slot when the app opens on it", () => {
+    open(true);
+    expect(box(a)).not.toBeNull();
   });
 });
 

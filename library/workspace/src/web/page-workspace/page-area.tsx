@@ -266,6 +266,12 @@ export function PageArea({
     lingeringSessionIds,
     layered,
   );
+  // The page there when the area opens is built with it; one opened later, after its slot.
+  const opened = useRef(false);
+  const drawn = routes.kept.length + pages.length > 0;
+  useEffect(() => {
+    if (drawn) opened.current = true;
+  }, [drawn]);
   return (
     <main
       ref={mainRef}
@@ -285,6 +291,7 @@ export function PageArea({
           key={JSON.stringify(["route", workspace.accountScope, route.path])}
           id={`route:${route.path}`}
           route={{ shown: route.path === routePath, still: route.path === openedOn }}
+          atOnce={!opened.current}
         >
           <ErrorBoundary fallback={(error) => <RescuePanel error={error} />}>
             <PageRoute
@@ -303,6 +310,7 @@ export function PageArea({
             page.id,
           ])}
           id={page.id}
+          atOnce={!opened.current}
         >
           {/* Keyed on its reloads: a reload mounts the page afresh in the slot it keeps. */}
           <ErrorBoundary

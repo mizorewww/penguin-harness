@@ -15,6 +15,7 @@ import { usePageWorkspace } from "./page-workspace-context";
 import {
   Surroundings,
   VIEW_AT_REST,
+  useBuilt,
   useKeptBoxes,
   useLeavingFocus,
   useSurroundings,
@@ -79,11 +80,14 @@ const SLOT_AWAY = "-z-1 opacity-0";
 export function PageSlot({
   id,
   keepRunning = false,
+  atOnce = false,
   route,
   children,
 }: {
   id: string;
   keepRunning?: boolean;
+  /** Builds the page with its slot, not after it: for what is there when the app opens. */
+  atOnce?: boolean;
   /** A page outside the workspace layout (Agents, Settings): whether it is the one on screen, and
    * whether it is the page the app opened on, which does not fade in. */
   route?: { shown: boolean; still: boolean };
@@ -162,7 +166,9 @@ export function PageSlot({
     );
     return () => clearTimeout(timer);
   }, [standIn]);
-  const veiled = standIn && !standInDue;
+  // A page opened for the first time fades in once it is built.
+  const built = useBuilt(keepRunning || atOnce);
+  const veiled = !built || (standIn && !standInDue);
   const style: CSSProperties =
     docked && bounds
       ? {
@@ -237,7 +243,9 @@ export function PageSlot({
                 {keepRunning ? (
                   children
                 ) : (
-                  <Activity mode={awake ? "visible" : "hidden"}>{last.current.children}</Activity>
+                  <Activity mode={awake ? "visible" : "hidden"}>
+                    {built && last.current.children}
+                  </Activity>
                 )}
               </Surroundings>
             </PagePresence.Provider>
