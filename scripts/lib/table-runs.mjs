@@ -50,7 +50,7 @@ export async function tableRun({ argv, cwd = process.cwd(), root = ROOT, generat
   const packages = workspacePackages(root);
   const records = ["build", "docs"].includes(argv[0]) && argv.includes("--out");
   if (!records || argv.some((arg) => ["--check", "--help", "-h"].includes(arg))) {
-    return generate({ packages, trace: { read() {} } });
+    return generate({ packages, trace: { read() {}, follow() {} } });
   }
   const args = fromRoot(argv, cwd, root);
   const workspace = workspaceHash(packages, root);
@@ -63,12 +63,14 @@ export async function tableRun({ argv, cwd = process.cwd(), root = ROOT, generat
   } catch {
     // The first run, or a record cut short.
   }
-  if (last?.format === FORMAT && last.workspace === workspace) {
-    if (changedAnswer(root, last) === null) {
+  const say = (text) => console.log(`penguin-kit ${argv[0]}: ${out} ${text}`);
+  if (last?.format === FORMAT) {
+    const changed = last.workspace === workspace ? changedAnswer(root, last) : "the workspace";
+    if (changed === null) {
       process.stderr.write(last.stderr);
-      console.log(`penguin-kit ${argv[0]}: ${out} kept, nothing it was made from has changed`);
-      return;
+      return say("kept, nothing it was made from has changed");
     }
+    say(`is made again, ${changed} changed`);
   }
   fs.rmSync(file, { force: true });
   let stderr = "";
@@ -78,17 +80,21 @@ export async function tableRun({ argv, cwd = process.cwd(), root = ROOT, generat
     return write.call(process.stderr, chunk, ...rest);
   };
   const trace = traceReads(root, new Set(packages.keys()));
-  let answers;
+  let read;
   try {
     await generate({ packages, trace });
   } finally {
-    answers = trace.finish();
+    read = trace.finish();
     process.stderr.write = write;
   }
-  if (answers === null || (process.exitCode ?? 0) !== 0) return;
+  if ((process.exitCode ?? 0) !== 0) return;
+  if (read.why) return say(`will be made again next time: ${read.why}`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const part = `${file}.${process.pid}`;
-  fs.writeFileSync(part, JSON.stringify({ format: FORMAT, out, workspace, stderr, ...answers }));
+  fs.writeFileSync(
+    part,
+    JSON.stringify({ format: FORMAT, out, workspace, stderr, ...read.answers }),
+  );
   fs.renameSync(part, file);
 }
 

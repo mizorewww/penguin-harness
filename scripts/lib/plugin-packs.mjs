@@ -160,7 +160,7 @@ async function bundled(dir) {
  */
 async function readsOf(root, dir, { importers }) {
   const own = `${posix(path.relative(root, dir))}/`;
-  const answers = { files: {}, kinds: {}, lists: {}, links: {} };
+  const answers = { files: {}, kinds: {}, lists: {}, sources: {}, links: {} };
   let unknown = null;
   const add = (question, rel, answer) => {
     if (`${rel}/`.startsWith(own) || rel === INSTALLED) return;

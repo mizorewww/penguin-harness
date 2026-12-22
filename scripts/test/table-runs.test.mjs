@@ -7,6 +7,10 @@
  * - Given a file it read, a file that appears where it looked and found none, a new file in a
  *   directory it listed, or a module of the generator, when that changes, then it runs again.
  * - Given its output was edited or deleted, then it runs again.
+ * - Given a compiler's search that excludes every dist, then a dist made since changes nothing, and
+ *   a new source does. Given one that does not exclude it, then the new dist counts.
+ * - Given a search in directories it names, then nothing beside them counts, everything in them does,
+ *   and so does one of them made later.
  * - Given a plugin whose build line names two outputs, then its tables are current with both.
  * - Given other packages are installed, or a workspace package exports other declarations, then it
  *   runs again; another version of a workspace package is no reason.
@@ -134,6 +138,55 @@ test("a table is kept in a copy of the tree", async () => {
   await run();
   assert.equal(runs, 1);
   assert.equal(pluginTablesCurrent(path.join(root, "plugins/a"), root), true);
+});
+
+test("a search that excludes every dist is not disturbed by one, any other search is", async () => {
+  for (const [excludes, includes, again] of [
+    [["**/node_modules", "**/dist"], ["**/*"], 0],
+    [["**/node_modules"], ["**/*"], 1],
+    [["**/node_modules"], undefined, 1],
+  ]) {
+    runs = 0;
+    const search = async ({ trace }) => {
+      const ts = { sys: { readDirectory: (dir) => fs.readdirSync(dir) } };
+      trace.follow(ts);
+      ts.sys.readDirectory(path.join(root, "plugins/a"), [".ts"], excludes, includes);
+      await generate();
+    };
+    await run({ generate: search });
+    write("plugins/a/dist/index.js", "built");
+    await run({ generate: search });
+    assert.equal(runs, 1 + again);
+    write("plugins/a/new.ts", `export const one = ${again};`);
+    await run({ generate: search });
+    assert.equal(runs, 2 + again);
+    for (const made of ["dist", "new.ts"])
+      fs.rmSync(path.join(root, "plugins/a", made), { recursive: true });
+  }
+});
+
+test("beside the directories a search names nothing counts, in them everything", async () => {
+  const search = async ({ trace }) => {
+    const ts = {
+      sys: {
+        readDirectory: () =>
+          ["", "src"].map((d) => fs.readdirSync(path.join(root, "plugins/a", d))),
+      },
+    };
+    trace.follow(ts);
+    ts.sys.readDirectory(path.join(root, "plugins/a"), [".ts"], undefined, ["src", "test"]);
+    runs += 1;
+    fs.writeFileSync(path.join(root, "plugins/a/ifaces.json"), "table");
+  };
+  const expected = async (n) => (await run({ generate: search }), assert.equal(runs, n));
+  await expected(1);
+  write("plugins/a/dist/index.js", "built");
+  write("plugins/a/docs/a.md", "built");
+  await expected(1);
+  write("plugins/a/test/one.ts", "a test");
+  await expected(2);
+  write("plugins/a/src/two.ts", "a source");
+  await expected(3);
 });
 
 test("a file changed back is the same file, whatever its date", async () => {

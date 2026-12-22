@@ -27,6 +27,12 @@ export const INSTALLED = "node_modules/.pnpm/lock.yaml";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 32);
 const posix = (p) => p.split(path.sep).join("/");
 
+function listing(dir, counts) {
+  const entries = real.readdirSync(dir, { withFileTypes: true }).filter((e) => counts(e.name));
+  const kind = (e) => (e.isDirectory() ? "dir" : e.isFile() ? "file" : "other");
+  return sha256(JSON.stringify(entries.map((e) => [e.name, kind(e)]).sort()));
+}
+
 const ANSWERS = {
   files(file) {
     try {
@@ -45,15 +51,9 @@ const ANSWERS = {
           ? "file"
           : "other";
   },
-  lists(dir) {
-    try {
-      const entries = real.readdirSync(dir, { withFileTypes: true });
-      const kind = (e) => (e.isDirectory() ? "dir" : e.isFile() ? "file" : "other");
-      return sha256(JSON.stringify(entries.map((e) => [e.name, kind(e)]).sort()));
-    } catch {
-      return null;
-    }
-  },
+  lists: (dir) => listing(dir, () => true),
+  /** What a search that leaves every `dist` out sees: a package built since is no change to it. */
+  sources: (dir) => listing(dir, (name) => name !== "dist"),
   links(file, root) {
     try {
       return posix(path.relative(real.realpathSync(root), real.realpathSync(file)));
@@ -87,14 +87,14 @@ function installed(file, workspace) {
 /**
  * Records every answer from now on, and every module loaded from now on. `workspace` holds the names
  * of this repository's packages, whose files are asked about even under a `node_modules`. `finish()`
- * stops and returns the record, `{ files, kinds, lists, links }`, each a path relative to `root` →
- * the answer — or null when something was read in a way this module does not follow, or read
- * differently twice.
+ * stops and returns `{ answers }`, the record `{ files, kinds, lists, sources, links }`, each a path
+ * relative to `root` → the answer. Or `{ why }` when something was read in a way this module does not follow,
+ * or read differently twice.
  */
 export function traceReads(root, workspace) {
-  const record = { files: {}, kinds: {}, lists: {}, links: {} };
+  const record = { files: {}, kinds: {}, lists: {}, sources: {}, links: {} };
   const written = new Set();
-  let sound = true;
+  let why = null;
   let on = true;
   // Node's own functions call each other by way of `fs`: only the outermost call is the reader's.
   let inside = false;
@@ -122,7 +122,7 @@ export function traceReads(root, workspace) {
     const rel = posix(path.relative(root, file)) || ".";
     const now = answer === undefined ? ask(question, file, root) : answer;
     if (rel in record[question] && record[question][rel] !== now && !written.has(file)) {
-      sound = false;
+      why ??= `${rel} changed while it was read`;
     }
     record[question][rel] = now;
   };
@@ -152,7 +152,9 @@ export function traceReads(root, workspace) {
   for (const name of ["statSync", "lstatSync", "existsSync", "accessSync"]) {
     wrap(name, (file) => note("kinds", file));
   }
-  wrap("readdirSync", (dir) => note("lists", dir));
+  const anyList = (dir) => note("lists", dir);
+  let listed = anyList;
+  wrap("readdirSync", (dir) => listed(dir));
   wrap("realpathSync", (file) => note("links", file));
   fs.realpathSync.native = (file, ...rest) =>
     alone(() => {
@@ -169,7 +171,7 @@ export function traceReads(root, workspace) {
     ...["readlinkSync", "stat", "lstat", "symlinkSync", "writeFile"],
   ]) {
     wrap(name, () => {
-      sound = false;
+      why ??= `it used fs.${name}`;
     });
   }
   syncBuiltinESMExports();
@@ -183,6 +185,32 @@ export function traceReads(root, workspace) {
   });
 
   return {
+    /**
+     * Records of a listing the compiler `ts` makes in its search for a project's sources only what
+     * the search can take from it: in the project's directory the names its includes begin with,
+     * if none is a pattern, and no `dist` when it excludes every one. Whatever else a build makes
+     * there is no change.
+     */
+    follow({ sys }) {
+      const search = sys.readDirectory;
+      sys.readDirectory = (dir, extensions, excludes, includes, ...rest) => {
+        const at = path.resolve(dir);
+        const names = (includes?.length ? includes : ["*"]).map(
+          (include) => path.relative(at, path.resolve(at, include)).split(path.sep)[0],
+        );
+        const named = !names.some((name) => name === "" || /[*?]/.test(name));
+        const question = excludes?.includes("**/dist") ? "sources" : "lists";
+        listed = (asked) => {
+          if (!named || located(asked) !== at) return note(question, asked);
+          for (const name of names) if (name !== "..") note("kinds", path.join(at, name));
+        };
+        try {
+          return search.call(sys, dir, extensions, excludes, includes, ...rest);
+        } finally {
+          listed = anyList;
+        }
+      };
+    },
     /** Records the answer for a file this module could not see being read. */
     read: (file) => alone(() => note("files", file)),
     finish() {
@@ -191,12 +219,12 @@ export function traceReads(root, workspace) {
       for (const name of wrapped) fs[name] = real[name];
       fs.realpathSync.native = native;
       syncBuiltinESMExports();
-      if (!sound) return null;
+      if (why !== null) return { why };
       // What it wrote, and the directories it wrote in, as they are now.
       for (const file of written) {
         const rel = posix(path.relative(root, file));
         if (ask("kinds", file) === "file") record.files[rel] = ask("files", file);
-        for (const question of ["files", "kinds", "lists", "links"]) {
+        for (const question of Object.keys(record)) {
           for (const known of Object.keys(record[question])) {
             const parent = known === "." ? "" : `${known}/`;
             if (known === rel || `${rel}/`.startsWith(parent)) {
@@ -206,7 +234,7 @@ export function traceReads(root, workspace) {
         }
       }
       record.files[INSTALLED] = ask("files", path.join(root, INSTALLED));
-      return record;
+      return { answers: record };
     },
   };
 }

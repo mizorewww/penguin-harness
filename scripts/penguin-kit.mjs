@@ -24,7 +24,9 @@ await tableRun({
     }
     // The compilers the CLI may load: the invoking package's own, or else the repository's.
     for (const from of [path.join(process.cwd(), "package.json"), import.meta.url]) {
-      readTypesFromSources(createRequire(from)("typescript"), packages);
+      const ts = createRequire(from)("typescript");
+      trace.follow(ts);
+      readTypesFromSources(ts, packages);
     }
     await import("../packages/core/bin/penguin-kit.mjs");
   },
