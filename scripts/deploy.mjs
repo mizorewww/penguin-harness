@@ -30,10 +30,6 @@
  *   PENGUIN_ADMIN_PASSWORD=… node scripts/deploy.mjs https://box.example.com
  *   node scripts/deploy.mjs --out /tmp/version.gz
  *
- * `--skip-tables` takes the generated tables and the plugins' docs as the last build left them:
- * for a caller that has just built every package from the sources it stands on. Without it they
- * are written again here, whatever is there.
- *
  * A target that has already committed this exact build is left alone: the push would only make
  * it import the same platform as another generation (see deploy-same-build.mjs). `--force`
  * pushes anyway.
@@ -122,9 +118,9 @@ async function compiledIdentity() {
 function usage(problem) {
   console.error(
     `${problem}\n\n` +
-      "Usage: PENGUIN_ADMIN_PASSWORD=… node scripts/deploy.mjs <port|url> [--skip-web-build] [--skip-tables] [--force]\n" +
+      "Usage: PENGUIN_ADMIN_PASSWORD=… node scripts/deploy.mjs <port|url> [--skip-web-build] [--force]\n" +
       "       PENGUIN_API_TOKEN=$(cat <root>/api-token) node scripts/deploy.mjs <port|url>\n" +
-      "       node scripts/deploy.mjs --out <file> [--skip-web-build] [--skip-tables]\n" +
+      "       node scripts/deploy.mjs --out <file> [--skip-web-build]\n" +
       "  <port>  a port on this machine (an ssh -L tunnel to the target runtime, or a local server)\n" +
       "  <url>   a full origin, when the target is not reached over loopback\n" +
       "  <file>  where to write the version instead of pushing it (gzipped upgrade body)\n" +
@@ -135,8 +131,6 @@ function usage(problem) {
 
 const args = process.argv.slice(2);
 const skipWebBuild = args.includes("--skip-web-build");
-/** Every package has just been built: its tables are this revision's. */
-const skipTables = args.includes("--skip-tables");
 /** Override same-build skipping and allow a push that leaves unsupported plugins out. */
 const force = args.includes("--force");
 const outIndex = args.indexOf("--out");
@@ -463,7 +457,7 @@ async function readNativeAssets() {
   // The skill/hook plugin LIBRARY this build was made with. Without it the target reads the
   // library of whatever program booted the platform, so a plugin newer than that program is
   // never offered there (see scripts/library-payload.mjs).
-  const library = await libraryPayload(ROOT, { build: !skipTables });
+  const library = await libraryPayload(ROOT);
   try {
     files["archives/library.tgz"] = await packArchive(library.entries);
   } finally {

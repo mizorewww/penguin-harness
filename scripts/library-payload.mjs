@@ -115,10 +115,9 @@ function installedPackageDir(serverManifest, dep) {
 /**
  * `{ entries, names, cleanup }`: archive entries (`{ rel, abs, exec }`, see asset-archives.mjs)
  * for the library the server's own package.json declares, under `library/`. `cleanup` removes
- * the generated manifest's temp directory once the archive is packed. `build: false` takes each
- * plugin's table and docs as its last build left them, for a caller that has just built them all.
+ * the generated manifest's temp directory once the archive is packed.
  */
-export async function libraryPayload(repoRoot, { build = true } = {}) {
+export async function libraryPayload(repoRoot) {
   const serverManifest = path.join(repoRoot, "packages", "server", "package.json");
   const server = JSON.parse(await fsp.readFile(serverManifest, "utf8"));
   const ranges = { ...server.dependencies, ...releaseDependencies(server) };
@@ -148,13 +147,10 @@ export async function libraryPayload(repoRoot, { build = true } = {}) {
     }
   }
   // Only this repository's plugins are built here; an external one carries its own table.
-  const own = dirs.filter((_dir, i) => workspace(deps[i]));
-  if (build) await buildTables(repoRoot, own);
-  for (const dir of own) {
-    if (!fs.existsSync(path.join(dir, "ifaces.json"))) {
-      throw new Error(`${dir} holds no ifaces.json: build it first (pnpm build)`);
-    }
-  }
+  await buildTables(
+    repoRoot,
+    dirs.filter((_dir, i) => workspace(deps[i])),
+  );
   const entries = [];
   for (const [i, dep] of deps.entries()) {
     const dir = dirs[i];

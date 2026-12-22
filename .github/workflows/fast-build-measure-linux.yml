@@ -22,6 +22,8 @@ jobs:
         include:
           - what: app
             os: ubuntu-latest
+          - what: packs
+            os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     steps:
@@ -38,11 +40,14 @@ jobs:
       - name: Two trees without Git, so neither build is stamped with its commit
         shell: bash
         run: |
-          NEW=$(cat .github/fast-build/new)
-          for t in "a $BASE" "b $NEW" "c $(cat .github/fast-build/pack)"; do
+          for t in "a ${{ matrix.what == 'app' && env.BASE || '16de175a2de3db57ca74c56097155e2a5a3f292a' }}" "c $(cat .github/fast-build/pack)"; do
             set -- $t; mkdir -p "$HOME/m/$1"; git archive "$2" | tar -x -C "$HOME/m/$1"
             (cd "$HOME/m/$1" && pnpm install --frozen-lockfile --reporter=append-only | tail -3)
           done
+      - name: The builtin prefix after each change, by both scripts
+        if: matrix.what == 'packs'
+        shell: bash
+        run: .github/fast-build/packs.sh "$HOME/m/a" "$HOME/m/c"
       - name: Before
         if: matrix.what == 'app'
         shell: bash
@@ -50,27 +55,11 @@ jobs:
       - name: After
         if: matrix.what == 'app'
         shell: bash
-        run: .github/fast-build/measure.sh "$HOME/m/b" after "--linux dir --x64"
-      - name: After, with the packaging changed too
-        if: matrix.what == 'app'
-        shell: bash
-        env:
-          IMAGE: node ../../scripts/deploy.mjs --out dist/install-image.gz --skip-web-build --skip-tables
-        run: .github/fast-build/measure.sh "$HOME/m/c" pack "--linux dir --x64"
+        run: .github/fast-build/measure.sh "$HOME/m/c" after "--linux dir --x64"
       - name: The two apps, file by file
         if: matrix.what == 'app'
         shell: bash
         run: |
           app() { ls -d "$HOME/m/$1"/packages/desktop/out/linux-unpacked; }
-          node .github/fast-build/cmpapp.mjs "$(app a)" "$(app b)" "$HOME/m/dump" | tee "$HOME/m/compare.txt"
-          echo "== after, and after with the packaging changed"
-          node .github/fast-build/cmpapp.mjs "$(app b)" "$(app c)" "$HOME/m/dump2" | tee "$HOME/m/compare2.txt"
+          node .github/fast-build/cmpapp.mjs "$(app a)" "$(app c)" "$HOME/m/dump" | tee "$HOME/m/compare.txt"
           cat "$HOME"/m/out-*/summary.txt | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: matrix.what == 'app' && always()
-        with:
-          name: measure
-          path: |
-            ~/m/out-*
-            ~/m/compare*.txt
-            ~/m/dump
