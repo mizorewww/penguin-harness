@@ -4732,7 +4732,8 @@
       --sidebar: transparent;
     }
 
-    :root[data-vibrancy] & .pk-app-shell-body > [data-slot="sidebar-inset"] {
+    /* Named from the shell, so it outranks the sheet's own fill. */
+    :root[data-vibrancy] & .pk-app-shell > .pk-app-shell-body > [data-slot="sidebar-inset"] {
       --page: transparent;
       background-color: var(--background-vibrant);
     }
