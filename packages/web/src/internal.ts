@@ -278,6 +278,7 @@ export * from "./lib/canvas-view";
 export * from "./lib/page-slot";
 export * from "./lib/page-workspace-context";
 export { sameAnswer } from "./lib/same-answer";
+export { ViewCatchUp, type CatchUp } from "./lib/kept-view";
 export * from "./lib/page-reload";
 export {
   BUILTIN_PRESETS,

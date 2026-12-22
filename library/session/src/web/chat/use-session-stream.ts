@@ -17,7 +17,7 @@
  * 5. The pending-approval table is keyed by `origin + toolCallId` (approvalKey); on reconnect the
  *    server re-sends still-pending requests.
  */
-import { startTransition, useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, use, useCallback, useEffect, useRef, useState } from "react";
 import type {
   GoalServerEvent,
   PendingFollowUpInfo,
@@ -36,6 +36,7 @@ import {
   openTraceBodyStream,
   probeSession,
   subscribeUserEvents,
+  ViewCatchUp,
 } from "@prismshadow/penguin-web/internal";
 import type {
   ChatItem,
@@ -259,6 +260,10 @@ interface ParkedEntry {
   lastActiveAt: string | number | null;
   parkedAt: number;
   owner: symbol;
+  /** Something arrived since the view was left: what it still shows is behind. */
+  moved: boolean;
+  /** Shows the view that parked it, if that view is still there at rest, what holds now. */
+  tellView: () => void;
 }
 
 const parkedControllers = new Map<string, ParkedEntry>();
@@ -387,6 +392,8 @@ function maybeSettleParkedEntry(key: string, entry: ParkedEntry): void {
   entry.connHooks = null;
   Object.assign(entry.sink, NOOP_SINK);
   entry.parkedAt = Date.now();
+  // A view kept at rest is not listening: it learns here, once, how the run ended.
+  entry.tellView();
   // Touch LRU position as it transitions from active-live to idle-parked.
   parkedControllers.delete(key);
   parkedControllers.set(key, entry);
@@ -651,6 +658,9 @@ export function useSessionStream(
   transferRef.current = transfer;
   const errorCauseRef = useRef(errorCause);
   errorCauseRef.current = errorCause;
+  const catchUp = use(ViewCatchUp);
+  const initialStatusRef = useRef(initialStatus);
+  initialStatusRef.current = initialStatus;
   const lastEventIdRef = useRef<string | null>(null);
   const lastActiveAtRef = useRef<string | number | null>(lastActiveAt);
   lastActiveAtRef.current = lastActiveAt;
@@ -711,6 +721,7 @@ export function useSessionStream(
   }, []);
 
   useEffect(() => {
+    if (catchUp) catchUp.current = null;
     if (!sessionId) {
       // Draft state (no session to connect to): reset to idle. If the previous session's running
       // state lingers, the draft input area would misjudge "still running" and disable sending —
@@ -795,6 +806,50 @@ export function useSessionStream(
       returnedSteering: returnedSteeringRef.current,
     });
 
+    /** Every state field as a parked snapshot has it. */
+    const applySnapshot = (owner: HistoryOwner | null, snapshot: ParkedSnapshot) => {
+      if (describesRef.current.sessionId !== sessionId || describesRef.current.source !== source) {
+        setDescribes({ sessionId, source });
+      }
+      setHistoryOwner(owner);
+      setSubagents(snapshot.subagents);
+      setPendingFollowUps(snapshot.pendingFollowUps);
+      setQueuedFollowUps(snapshot.queuedFollowUps);
+      setGoal(snapshot.goal);
+      setReturnedSteering(snapshot.returnedSteering);
+      setTransfer(snapshot.transfer);
+      setLoading(snapshot.loading);
+      setError(snapshot.error, snapshot.errorCause);
+      setTaskState(snapshot.taskState);
+      setPendingTick((t) => t + 1);
+      setVersion((v) => v + 1);
+    };
+
+    /**
+     * What a view kept at rest goes by when it is shown again (lib/kept-view.tsx): behind once
+     * anything arrived for its parked stream, or when that stream is gone or too old to be used,
+     * and then as the stream has it now, or loading, as the effect below is about to make it.
+     */
+    const leaveCatchUp = (entry: ParkedEntry | null) => {
+      if (!catchUp) return;
+      const usable = () =>
+        entry !== null &&
+        parkKey !== null &&
+        parkedControllers.get(parkKey) === entry &&
+        isParkedEntryFresh(entry, initialStatusRef.current, lastActiveAtRef.current);
+      // Told of the run's end, the view still has to draw it: until then its own state says so.
+      const moved = () => entry!.moved || taskStateRef.current !== entry!.snapshot.taskState;
+      catchUp.current = {
+        due: () => !usable() || moved(),
+        run: () => {
+          if (!usable()) {
+            setLoading(true);
+            setError(null);
+          } else if (moved()) applySnapshot(entry!.historyOwner, entry!.snapshot);
+        },
+      };
+    };
+
     const parkOnCleanup = (
       ctrl: StreamController,
       ctrlSink: StreamSink,
@@ -818,6 +873,7 @@ export function useSessionStream(
         conn.close();
         Object.assign(ctrlSink, NOOP_SINK);
         disposeIfNotParked(ctrl);
+        leaveCatchUp(null);
         return;
       }
       const entry: ParkedEntry = {
@@ -833,6 +889,13 @@ export function useSessionStream(
         lastActiveAt: lastActiveAtRef.current,
         parkedAt: Date.now(),
         owner: hookOwnerRef.current!,
+        moved: false,
+        tellView: () => {
+          // Reads open: the view is awake, or shows another Session by now.
+          if (openedRef.current !== null || describesRef.current.sessionId !== sessionId) return;
+          applySnapshot(entry.historyOwner, entry.snapshot);
+          entry.moved = false;
+        },
       };
       if (keepLive) {
         // Keep the SSE stream attached so records, deltas, task_state, approvals, steering, and
@@ -846,10 +909,12 @@ export function useSessionStream(
         );
         connHooks.onRecord = (msg, eventId) => {
           if (eventId !== null) entry.lastEventId = eventId;
+          entry.moved = true;
           ctrl.handleRecord(msg, eventId);
         };
         connHooks.onServerEvent = (ev, eventId) => {
           if (eventId !== null) entry.lastEventId = eventId;
+          entry.moved = true;
           inServerEvent = true;
           try {
             ctrl.handleServer(ev, eventId);
@@ -869,6 +934,7 @@ export function useSessionStream(
         Object.assign(ctrlSink, NOOP_SINK);
       }
       parkController(parkKey, entry);
+      leaveCatchUp(entry);
     };
 
     // Fast path for revisited sessions (<Activity mode="hidden" -> "visible"> or remounts):
@@ -897,26 +963,7 @@ export function useSessionStream(
       transferRef.current = restored.transfer;
       historyOwnerRef.current = parked.historyOwner;
       lastEventIdRef.current = parked.lastEventId;
-      const applyRestored = () => {
-        if (
-          describesRef.current.sessionId !== sessionId ||
-          describesRef.current.source !== source
-        ) {
-          setDescribes({ sessionId, source });
-        }
-        setHistoryOwner(parked.historyOwner);
-        setSubagents(restored.subagents);
-        setPendingFollowUps(restored.pendingFollowUps);
-        setQueuedFollowUps(restored.queuedFollowUps);
-        setGoal(restored.goal);
-        setReturnedSteering(restored.returnedSteering);
-        setTransfer(restored.transfer);
-        setLoading(restored.loading);
-        setError(restored.error, restored.errorCause);
-        setTaskState(restored.taskState);
-        setPendingTick((t) => t + 1);
-        setVersion((v) => v + 1);
-      };
+      const applyRestored = () => applySnapshot(parked.historyOwner, restored);
       if (!sameOwner) {
         startTransition(applyRestored);
       } else if (parked.liveConn !== null) {

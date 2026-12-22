@@ -10,6 +10,7 @@
  */
 import {
   Activity,
+  createContext,
   startTransition,
   use,
   useLayoutEffect,
@@ -54,6 +55,46 @@ export function useKeptBoxes(ref: RefObject<HTMLElement | null>, resting: boolea
   }, [ref, resting]);
 }
 
+/**
+ * Stops what moves in a view at rest. Contents that are skipped still run their animations: one
+ * spinner left turning had the main thread draw 120 frames a second for a page nobody sees. No
+ * rule can stop them (style does not reach contents that are skipped), so each is paused, and goes
+ * on from there once the view is awake.
+ */
+export function useStillness(ref: RefObject<HTMLElement | null>, resting: boolean): void {
+  useLayoutEffect(() => {
+    if (!resting) return;
+    const paused: Animation[] = [];
+    // In a frame, which works out the style this asks for in any case.
+    const frame = requestAnimationFrame(() => {
+      const view = ref.current;
+      if (typeof view?.getAnimations !== "function") return;
+      for (const animation of view.getAnimations({ subtree: true })) {
+        if (animation.playState !== "running") continue;
+        if ((animation.effect as KeyframeEffect | null)?.target === view) continue;
+        animation.pause();
+        paused.push(animation);
+      }
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const animation of paused) if (animation.playState === "paused") animation.play();
+    };
+  }, [ref, resting]);
+}
+
+/**
+ * What the contents of a view leave behind as they go to rest, when what they show can move on
+ * without them (a reply that runs on): whether it has, and how to show what holds now. A view
+ * that is behind comes back clear, and fades in once its contents have caught up, so what was
+ * there when it was left is never seen in place of what is there now.
+ */
+export interface CatchUp {
+  due(): boolean;
+  run(): void;
+}
+export const ViewCatchUp = createContext<RefObject<CatchUp | null> | null>(null);
+
 /** What a view is told for before it is handled. */
 const TOUCHES = ["keydown", "pointerdown", "dragenter"] as const;
 
@@ -61,17 +102,22 @@ const TOUCHES = ["keydown", "pointerdown", "dragenter"] as const;
  * `shown` as the contents have been told it: just after the frame that shows the change is drawn,
  * in slices, as a transition. A key, or a press inside the view, does not wait: the contents are
  * told first, so nothing done to them in between is lost. `frames` lets several views that change
- * at once be told one after the other, each in frames of its own.
+ * at once be told one after the other, each in frames of its own. Contents told that they are
+ * shown catch up in the same render.
  */
 function useToldShown(
   ref: RefObject<HTMLElement | null>,
   shown: boolean,
   frames: number = 1,
+  catchUp?: RefObject<CatchUp | null>,
 ): boolean {
   const [told, setTold] = useState(shown);
   useLayoutEffect(() => {
     if (told === shown) return;
-    const tell = () => setTold(shown);
+    const tell = () => {
+      if (shown) catchUp?.current?.run();
+      setTold(shown);
+    };
     const drawn = new MessageChannel();
     drawn.port1.onmessage = () => startTransition(tell);
     let left = frames;
@@ -93,7 +139,7 @@ function useToldShown(
       clearTimeout(late);
       for (const type of TOUCHES) window.removeEventListener(type, now, true);
     };
-  }, [ref, shown, told, frames]);
+  }, [ref, shown, told, frames, catchUp]);
   return told;
 }
 
@@ -105,8 +151,9 @@ export function useTold(
   ref: RefObject<HTMLElement | null>,
   shown: boolean,
   resting: boolean,
+  catchUp: RefObject<CatchUp | null>,
 ): { awake: boolean; upToDate: boolean } {
-  const told = useToldShown(ref, shown);
+  const told = useToldShown(ref, shown, 1, catchUp);
   const [rested, setRested] = useState(resting);
   if (resting ? !rested : rested && shown && told) setRested(resting);
   return { awake: !resting && (!rested || told), upToDate: told === shown };
@@ -180,6 +227,7 @@ export function KeptView({
   // The page beside it changes in the same click, and is told first.
   const told = useToldShown(ref, shown, 3);
   useKeptBoxes(ref, !told);
+  useStillness(ref, !told);
   useLeavingFocus(ref, shown);
   const now = { surroundings: useSurroundings(), children };
   const last = useRef(now);

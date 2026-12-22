@@ -15,11 +15,14 @@ import { usePageWorkspace } from "./page-workspace-context";
 import {
   Surroundings,
   VIEW_AT_REST,
+  ViewCatchUp,
   useBuilt,
   useKeptBoxes,
   useLeavingFocus,
+  useStillness,
   useSurroundings,
   useTold,
+  type CatchUp,
 } from "./kept-view";
 import { leaveInPlace, springMs } from "./swap-fade";
 
@@ -128,10 +131,14 @@ export function PageSlot({
   const [wasShown, setWasShown] = useState(shown);
   // Each return to the front, counted: one that lands mid-fade finds the Activity still visible.
   const [arrival, setArrival] = useState(0);
+  // Contents that moved on while the page was away: it stays clear until they have caught up.
+  const catchUp = useRef<CatchUp | null>(null);
+  const [behind, setBehind] = useState(false);
   if (wasShown !== shown) {
     setWasShown(shown);
     setLingering(!shown);
     if (shown) setArrival((n) => n + 1);
+    setBehind(shown && !!catchUp.current?.due());
   }
   useLayoutEffect(() => {
     if (!lingering) return;
@@ -187,9 +194,10 @@ export function PageSlot({
   // The address changes a commit before the arrangement does. In between, only the page it names
   // is concerned; the one it leaves is not drawn once more on its way out.
   const leaving = !route && !!current && layout.focus !== current.id && id !== current.id;
-  const { awake, upToDate: told } = useTold(slotRef, shown, hidden);
+  const { awake, upToDate: told } = useTold(slotRef, shown, hidden, catchUp);
   const upToDate = told && !leaving;
   useKeptBoxes(slotRef, !awake && !keepRunning);
+  useStillness(slotRef, !awake && !keepRunning);
   useLeavingFocus(slotRef, shown || keepRunning);
   // At rest a page keeps what it last had: the workspace changes with every navigation, and each
   // hidden page would render again for it, in the frames of a change it has no part in. So does
@@ -200,7 +208,7 @@ export function PageSlot({
   if (keepRunning || (awake && upToDate)) last.current = now;
   const presence = useRef(shown);
   presence.current = shown && (keepRunning || upToDate);
-  if (!built || (standIn && !standInDue)) style.opacity = 0;
+  if (!built || (standIn && !standInDue) || (behind && !told)) style.opacity = 0;
   const activate = () => {
     if (page && shown && !focused) workspace.focus(page);
   };
@@ -241,15 +249,17 @@ export function PageSlot({
         <PaneFocus.Provider value={last.current.focused}>
           <PageArrival.Provider value={last.current.arrival}>
             <PagePresence.Provider value={presence}>
-              <Surroundings value={last.current.surroundings}>
-                {keepRunning ? (
-                  children
-                ) : (
-                  <Activity mode={awake ? "visible" : "hidden"}>
-                    {built && last.current.children}
-                  </Activity>
-                )}
-              </Surroundings>
+              <ViewCatchUp.Provider value={catchUp}>
+                <Surroundings value={last.current.surroundings}>
+                  {keepRunning ? (
+                    children
+                  ) : (
+                    <Activity mode={awake ? "visible" : "hidden"}>
+                      {built && last.current.children}
+                    </Activity>
+                  )}
+                </Surroundings>
+              </ViewCatchUp.Provider>
             </PagePresence.Provider>
           </PageArrival.Provider>
         </PaneFocus.Provider>

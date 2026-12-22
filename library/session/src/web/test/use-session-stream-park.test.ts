@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement as h } from "react";
+import { Activity, createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assistantText,
@@ -16,14 +16,16 @@ import type {
 } from "@prismshadow/penguin-server/api";
 import {
   PageWorkspaceContext,
+  ViewCatchUp,
   publishUserEvent,
+  type CatchUp,
   type HistoryStreamHandlers,
   type HistoryStreamQuery,
   type OpenPage,
   type StreamHandlers,
   type StreamOptions,
 } from "@prismshadow/penguin-web/internal";
-import { mount, run, unmountAll } from "@prismshadow/penguin-web/test-helpers/dom";
+import { mount, run, unmountAll, waitFor } from "@prismshadow/penguin-web/test-helpers/dom";
 import { apiError, json, stubFetch } from "@prismshadow/penguin-web/test-helpers/fetch";
 import { MemoryRouter } from "react-router";
 import {
@@ -525,6 +527,48 @@ describe("useSessionStream parked controller lifecycle", () => {
         (item) => item.kind === "assistant_text" && item.text.includes("Done while away"),
       ),
     ).toBe(true);
+  });
+
+  it("a view kept at rest learns how the run ended, and what it is behind on when it is shown sooner", async () => {
+    const catchUp: { current: CatchUp | null } = { current: null };
+    function Conversation() {
+      const stream = useSessionStream("sess-rest", "running", () => {}, "src-rest", false, 1000);
+      return h("p", null, `${stream.taskState}: ${JSON.stringify(stream.model.items)}`);
+    }
+    const page = (shown: boolean) =>
+      h(
+        ViewCatchUp.Provider,
+        { value: catchUp },
+        h(Activity, { mode: shown ? "visible" : "hidden" }, h(Conversation)),
+      );
+    const { container, rerender } = await mount(page(true));
+    const live = mocks.liveCalls[0]!.handlers;
+    const state = (now: SessionStatus, id: string) =>
+      live.onServerEvent(
+        { type: "task_state", state: now, queued: 0 } as Parameters<
+          StreamHandlers["onServerEvent"]
+        >[0],
+        id,
+      );
+    await run(() => finishHistory(0));
+    await run(() => state("running", "r-1"));
+    expect(catchUp.current).toBeNull();
+
+    await rerender(page(false));
+    expect(catchUp.current!.due()).toBe(false);
+    await run(() => live.onRecord(assistantText("The answer"), "r-2"));
+    expect(container.textContent).toMatch(/^running/);
+    expect(container.textContent).not.toContain("The answer");
+    expect(catchUp.current!.due()).toBe(true);
+
+    await run(() => state("idle", "r-3"));
+    await waitFor(() => container.textContent!.startsWith("idle"));
+    expect(container.textContent).toContain("The answer");
+    expect(catchUp.current!.due()).toBe(false);
+
+    await rerender(page(true));
+    expect(catchUp.current).toBeNull();
+    expect(mocks.historyCalls).toHaveLength(1);
   });
 
   it("A1: bounds retained older-pages entries (LRU cap 8) and closes idle streams across 30 scrolled-up sessions", async () => {

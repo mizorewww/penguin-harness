@@ -9,15 +9,18 @@
  *   nothing in it; coming back, it is told the current ones once its first frame is drawn, or at
  *   once by a key or a press inside it. The page it replaces is told after that frame too.
  * - The keyboard leaves with the page.
+ * - Nothing in it moves: an animation left running is paused, and goes on when the page is awake.
+ * - A page whose contents moved on without it comes back clear, and is seen once they caught up.
  * - A page outside the workspace layout (`route`) is there while it is on screen.
  *
  * And one just opened: its page is built after the slot, clear until it is there, or at once by a
  * key; the page the app opens on is built with it.
  */
-import { act, createElement as h, useState } from "react";
+import { act, createElement as h, use, useState, type ContextType } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ViewCatchUp } from "../src/lib/kept-view";
 import type { OpenPage } from "../src/lib/page-layout";
 import { PageSlot } from "../src/lib/page-slot";
 import {
@@ -35,9 +38,11 @@ let host: HTMLDivElement;
 let root: Root;
 let renders: Record<string, number>;
 let bump: () => void;
+let catchUps: Record<string, ContextType<typeof ViewCatchUp>>;
 
 function Page({ name, note }: { name: string; note: string }) {
   usePageWorkspace();
+  catchUps[name] = use(ViewCatchUp);
   const [n, setN] = useState(0);
   if (name === "a") bump = () => setN((v) => v + 1);
   renders[name] = (renders[name] ?? 0) + 1;
@@ -71,6 +76,7 @@ const box = (page: OpenPage) => slot(page).querySelector<HTMLElement>("section")
 
 beforeEach(() => {
   renders = {};
+  catchUps = {};
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -165,6 +171,56 @@ describe("a page at rest", () => {
     await show(a);
     expect(box(a).querySelector("textarea")).toBe(field);
     expect(field.value).toBe("half a thought");
+  });
+
+  it("stands still, and moves again when it is back", async () => {
+    await show(a);
+    const animation = (target: Element, playState: string) => {
+      const it = {
+        effect: { target },
+        playState,
+        pause: vi.fn(() => void (it.playState = "paused")),
+        play: vi.fn(() => void (it.playState = "running")),
+      };
+      return it;
+    };
+    const spinner = animation(box(a), "running");
+    const done = animation(box(a), "finished");
+    const fade = animation(slot(a), "running");
+    const asked = vi.fn(() => [spinner, done, fade]);
+    Object.assign(slot(a), { getAnimations: asked });
+    await show(b);
+    await settled();
+    expect(asked).toHaveBeenCalledWith({ subtree: true });
+    expect(spinner.playState).toBe("paused");
+    expect(done.pause).not.toHaveBeenCalled();
+    expect(fade.playState).toBe("running");
+    await show(a);
+    await settled();
+    expect(spinner.playState).toBe("running");
+    expect(done.play).not.toHaveBeenCalled();
+  });
+
+  it("is not seen again until contents that moved on without it have caught up", async () => {
+    await show(a);
+    await show(b);
+    await settled();
+    const run = vi.fn();
+    catchUps.a!.current = { due: () => true, run };
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    await show(a);
+    expect(slot(a).hasAttribute("data-page-away")).toBe(false);
+    expect(slot(a).style.opacity).toBe("0");
+    expect(run).not.toHaveBeenCalled();
+    await settled();
+    expect(run).toHaveBeenCalledOnce();
+    expect(slot(a).style.opacity).toBe("");
+
+    await show(b);
+    await settled();
+    catchUps.a!.current = { due: () => false, run };
+    await show(a);
+    expect(slot(a).style.opacity).toBe("");
   });
 
   it("is hidden outright where its contents cannot be skipped", async () => {
