@@ -4988,6 +4988,9 @@ export const en: Strings = {
       waiting: "Waiting for you",
       waitingCount: (count: number) => `${count} waiting for you`,
       review: "Review",
+      /** The composer's notice once the Project's new-chat defaults could not be read. */
+      defaultsNotRead:
+        "This Project's new-chat defaults couldn't be read, so messages can't be sent yet.",
     },
     shortcuts: {
       retry: "Reload my shortcuts",
@@ -5045,6 +5048,9 @@ Example: Optimize the current app's interface so complete beginners with no tech
     /** The composer's permission button: one colored shield for the level, a menu of Fs / Network / More. */
     permission: {
       label: "Permissions",
+      /** The button's name while the level is not known yet, and once it could not be read. */
+      reading: "not known yet",
+      unread: "couldn't be read, click to try again",
       levels: {
         all: "Full access",
         partial: "Partial",
@@ -5895,6 +5901,9 @@ Example: Optimize the current app's interface so complete beginners with no tech
     /** Toast: a message sent before the new conversation's Agent was known, which never came. */
     sendAgentNotReady:
       "This conversation's Agent hasn't loaded; your message is still in the box. Send it again in a moment.",
+    /** Toast: a message that waited for the Project's new-chat defaults, which could not be read. */
+    sendDefaultsNotRead:
+      "Not sent: this Project's new-chat defaults couldn't be read. Your message is still in the box.",
     /** Toast on send while an attachment is still being processed or uploaded. */
     attachmentsPending: "Attachments are still processing or uploading; send once they finish.",
     /** Toast on send while an attachment stopped on an error. */
