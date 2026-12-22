@@ -1,6 +1,6 @@
 /**
  * Views that stay mounted while another has their place: the pages of the page area
- * (page-slot.tsx).
+ * (page-slot.tsx) and the app's own sidebar while a route brings another (route-sidebar.tsx).
  *
  * Bringing one back answers the click in its first frame, with the boxes it had, and costs that
  * frame no more than the change of its place. What it has to learn (that it is on screen, where
@@ -9,9 +9,11 @@
  * layout and paint.
  */
 import {
+  Activity,
   startTransition,
   use,
   useLayoutEffect,
+  useRef,
   useState,
   type ContextType,
   type ReactNode,
@@ -22,6 +24,7 @@ import {
   UNSAFE_LocationContext as LocationContext,
   UNSAFE_RouteContext as RouteContext,
 } from "react-router";
+import { cn } from "@prismshadow/penguin-kit";
 import { SlotWorkspaceContext, usePageWorkspace, type Workspace } from "./page-workspace-context";
 
 /** At rest off screen: out of paint, hit testing, focus and the accessibility tree, laid out. */
@@ -57,16 +60,27 @@ const TOUCHES = ["keydown", "pointerdown", "dragenter"] as const;
 /**
  * `shown` as the contents have been told it: just after the frame that shows the change is drawn,
  * in slices, as a transition. A key, or a press inside the view, does not wait: the contents are
- * told first, so nothing done to them in between is lost.
+ * told first, so nothing done to them in between is lost. `frames` lets several views that change
+ * at once be told one after the other, each in frames of its own.
  */
-function useToldShown(ref: RefObject<HTMLElement | null>, shown: boolean): boolean {
+function useToldShown(
+  ref: RefObject<HTMLElement | null>,
+  shown: boolean,
+  frames: number = 1,
+): boolean {
   const [told, setTold] = useState(shown);
   useLayoutEffect(() => {
     if (told === shown) return;
     const tell = () => setTold(shown);
     const drawn = new MessageChannel();
     drawn.port1.onmessage = () => startTransition(tell);
-    const frame = requestAnimationFrame(() => drawn.port2.postMessage(null));
+    let left = frames;
+    const drawing = () => {
+      left -= 1;
+      if (left > 0) frame = requestAnimationFrame(drawing);
+      else drawn.port2.postMessage(null);
+    };
+    let frame = requestAnimationFrame(drawing);
     // A window in the background draws no frame.
     const late = setTimeout(tell, 200);
     const now = (event: Event) => {
@@ -79,7 +93,7 @@ function useToldShown(ref: RefObject<HTMLElement | null>, shown: boolean): boole
       clearTimeout(late);
       for (const type of TOUCHES) window.removeEventListener(type, now, true);
     };
-  }, [ref, shown, told]);
+  }, [ref, shown, told, frames]);
   return told;
 }
 
@@ -130,5 +144,37 @@ export function Surroundings({ value, children }: { value: Surrounds; children: 
         <RouteContext.Provider value={value.match}>{children}</RouteContext.Provider>
       </LocationContext.Provider>
     </SlotWorkspaceContext.Provider>
+  );
+}
+
+/** A view that another takes the place of outright, with no fade between them. */
+export function KeptView({
+  shown,
+  className,
+  children,
+}: {
+  shown: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  // The page beside it changes in the same click, and is told first.
+  const told = useToldShown(ref, shown, 3);
+  useKeptBoxes(ref, !told);
+  useLeavingFocus(ref, shown);
+  const now = { surroundings: useSurroundings(), children };
+  const last = useRef(now);
+  if (shown && told) last.current = now;
+  return (
+    <div
+      ref={ref}
+      className={cn(className, !shown && "absolute inset-0 -z-1 opacity-0", !shown && VIEW_AT_REST)}
+      data-page-away={shown ? undefined : ""}
+      aria-hidden={shown ? undefined : true}
+    >
+      <Surroundings value={last.current.surroundings}>
+        <Activity mode={told ? "visible" : "hidden"}>{last.current.children}</Activity>
+      </Surroundings>
+    </div>
   );
 }
