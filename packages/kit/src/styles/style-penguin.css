@@ -4738,32 +4738,6 @@
     @apply bg-background h-12 gap-2 border-b px-3;
   }
 
-  /* Without a title bar: a desktop window whose own controls (traffic lights, a sidebar toggle,
-     caption buttons) lie over the top row of its panes. The app sets `data-window-controls` on
-     the root and writes how far the controls reach over the main column's top row from its start
-     and from its end (--window-row-inset-start / -end); the column's top bar (a ChatHeader, or the
-     PageHeader that opens a PageFrame) keeps that much clear, and its start moves on the sidebar's
-     own spring as the sidebar folds, so its title travels with the fold. `!` because a bar's
-     padding is otherwise its call site's utility. --window-row-pad is the bar's own start
-     padding past the inset. */
-  :root[data-window-controls] & .pk-app-shell-body > [data-slot="sidebar-inset"] .pk-chat-header:not(.pk-dock *) {
-    padding-inline-start: calc(var(--window-row-inset-start, 0px) + var(--window-row-pad, --spacing(4))) !important;
-    padding-inline-end: calc(var(--window-row-inset-end, 0px) + --spacing(4)) !important;
-    transition: padding-inline-start var(--duration-spring-spatial-default) var(--ease-spring-spatial-default);
-  }
-
-  /* A page's header sits in the frame's centred column: it moves over only by what the controls
-     reach past that column's start (the frame's side padding, and half of what the frame has
-     beyond its 64rem column). */
-  :root[data-window-controls] & .pk-app-shell-body > [data-slot="sidebar-inset"] .pk-page-frame-content > .pk-page-header:first-child {
-    padding-inline-start: max(0px, var(--window-row-inset-start, 0px) - max(0px, (100cqw - 64rem) / 2) - --spacing(4));
-    transition: padding-inline-start var(--duration-spring-spatial-default) var(--ease-spring-spatial-default);
-  }
-
-  :root[data-window-controls] & .pk-app-shell-body > [data-slot="sidebar-inset"] .pk-page-frame[data-width="full"] > .pk-page-frame-content > .pk-page-header:first-child {
-    padding-inline-start: max(0px, var(--window-row-inset-start, 0px) - --spacing(4));
-  }
-
   /* variant="sheet" (DESIGN.md §Elevation): the window is the chrome plane, the title bar and the
      sidebar one grey with no rule between them or beside the sidebar, and from md up the main
      column is the content layer laid on it: the background fill, inset 2 units (none on the side
@@ -5052,6 +5026,55 @@
         @apply contents;
       }
     }
+  }
+
+  /* PageBar: the page's header on one line in a fixed bar over the page, as a ChatHeader is: the
+     pane-header height, the title at the chat title's size, nothing wrapping. The rule under it is
+     there only with a header in it. */
+  .pk-page-bar-row {
+    @apply @container/page-frame flex h-(--pane-header-height) shrink-0 items-center border-b px-4 empty:border-transparent;
+
+    > .pk-page-header {
+      @apply flex-1 flex-nowrap justify-end;
+
+      > .pk-page-header-content {
+        @apply basis-0;
+      }
+
+      /* The mark is as tall as the buttons on the line, whatever it is on a page's own header. */
+      > .pk-page-header-media {
+        @apply -me-1 self-center;
+
+        > * {
+          @apply size-7!;
+        }
+      }
+
+      .pk-page-header-title {
+        @apply min-h-0 flex-nowrap text-sm font-medium whitespace-nowrap;
+      }
+
+      /* As wide as they are: a narrow bar takes the room from the fields and the selects. */
+      &[data-collapse-below] > .pk-page-header-actions {
+        @apply max-w-none flex-none flex-nowrap basis-auto self-center;
+
+        > * {
+          @apply order-none basis-auto! grow-0!;
+        }
+
+        > [data-slot="search-input"] {
+          width: clamp(6rem, 22cqi, 12rem) !important;
+        }
+
+        > [data-slot="select-trigger"] {
+          max-width: max(5.5rem, 22cqi);
+        }
+      }
+    }
+  }
+
+  [data-slot="page-header-intro"] > .pk-page-header-description {
+    @apply mt-0;
   }
 
   /* MARK: Settings Hero */

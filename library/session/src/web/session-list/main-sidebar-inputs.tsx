@@ -1,6 +1,5 @@
 import {
   currentModeIndex,
-  sectionsIn,
   useAgentAvatarSrc,
   useAuth,
   useLocale,
@@ -24,7 +23,7 @@ export function useMainSidebarInputs(
   useWebAppPages: SidebarPagesReader,
   useSidebarBindings: SidebarBindingReader,
 ) {
-  const { onNavigate, onCollapse, initialSearchOpen = false } = props;
+  const { onNavigate } = props;
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -61,10 +60,6 @@ export function useMainSidebarInputs(
   const modeKey = currentMode < 0 ? "dev" : modes[currentMode]!.key;
   const notes = useNotes();
   const offeredModes = modes.filter((_, i) => modeStates[i]!.available);
-  const renderSections = (place: "header" | "body" | "menu") =>
-    sectionsIn(sections, modeKey, place).map(({ id, section: { Full } }) => (
-      <Full key={id} {...(onNavigate ? { onNavigate } : {})} />
-    ));
   const company = useCompany();
   /** Company mode swaps the Project switcher, the page nav and the session list for their organization forms. */
   const inCompany = currentMode >= 0;
@@ -74,8 +69,6 @@ export function useMainSidebarInputs(
   const navPages = navPagesOf(useWebAppPages());
   return {
     onNavigate,
-    onCollapse,
-    initialSearchOpen,
     navPagesOf,
     useWebAppPages,
     useSidebarBindings,
@@ -116,7 +109,6 @@ export function useMainSidebarInputs(
     modeKey,
     notes,
     offeredModes,
-    renderSections,
     company,
     inCompany,
     navOrg,
