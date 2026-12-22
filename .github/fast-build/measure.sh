@@ -14,6 +14,6 @@ cd packages/desktop
 node scripts/preflight.mjs >"$O/preflight.log" 2>&1 || { cat "$O/preflight.log"; exit 1; }
 say preflight "$2"
 pnpm run image 2>&1 | node "$HERE/stamp.mjs" "$O/image.log"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
-say image "$2"; cat "$O/image.log"
-CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder ${3:---mac dir --arm64 -c.mac.identity=null} -c.publish=null 2>&1 | node "$HERE/stamp.mjs" "$O/eb.log"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+say image "$2"; grep -vE "warning|CLI |ESM |DTS " "$O/image.log"
+CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder ${3:---mac dir --arm64 -c.mac.identity=null} -c.publish=null 2>&1 | node "$HERE/stamp.mjs" "$O/eb.log"; [ "${PIPESTATUS[0]}" = 0 ] || { cat "$O/eb.log"; exit 1; }
 say electron-builder "$2"; cat "$O/eb.log"
