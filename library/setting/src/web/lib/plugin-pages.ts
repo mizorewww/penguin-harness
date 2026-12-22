@@ -18,8 +18,8 @@
  * with no Skill: a sandbox backend) is named by its own card's title as the server sends it with
  * its settings group, else that group's title, else its first contributed page's name, else its
  * package, and drawn with the icon and version the server sends with that group (its icon
- * re-rooted onto the machine that sent it), else that page's glyph or the puzzle piece. Pages sort
- * by name in the interface's language, after the host's own pages.
+ * re-rooted onto the machine that sent it). Pages sort by name in the interface's language, after
+ * the host's own pages.
  *
  * Pure, so the rail and its tests read the same rule: the dialog hands in what it has read and
  * the contributions it was booted with.
@@ -47,8 +47,6 @@ export interface PluginPage<C extends { label: () => string }> {
   title: string;
   /** The plugin library's entry for the package, when it lists one (icon, version, description). */
   library?: PluginItem;
-  /** The glyph (an `ICONS` key) of the first contributed page: the icon when the library has none. */
-  glyph?: string;
   /** The plugin's icon and version as its settings group carries them: what the library does not list. */
   icon?: IconRef;
   version?: string;
@@ -129,7 +127,6 @@ export function pluginPages<C extends { label: () => string }>(
     if (visibility === "admin" && !isAdmin) continue;
     const page = pageOf(plugin);
     (visibility === "admin" ? page.server : page.personal).push(section);
-    page.glyph ??= section.data.icon;
   }
   /** The first group naming each package — this server's, else a machine's — and who sent it. */
   const named = new Map<string, { entry: PluginConfigEntry; machine: string | null }>();

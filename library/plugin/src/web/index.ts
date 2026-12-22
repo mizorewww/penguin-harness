@@ -32,6 +32,7 @@ export {
 export { artOf, isSelected } from "./plugin-market";
 
 export { PluginDetailModal } from "./plugin-detail";
+export { PluginTile } from "./plugin-cover";
 
 export {
   ModuleStatusMark,
@@ -39,8 +40,6 @@ export {
   PluginTag,
   pluginTags,
   rowBuiltin,
-  rowColorIcon,
-  rowIcon,
   rowInstalledOnServer,
   rowShortDescription,
   rowTitle,

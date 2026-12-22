@@ -49,9 +49,10 @@ import {
   TooltipTrigger,
   cn,
 } from "@prismshadow/penguin-kit";
-import { EllipsisIcon, PuzzleIcon } from "lucide-react";
-import { S } from "@prismshadow/penguin-web/internal";
+import { EllipsisIcon } from "lucide-react";
+import { PluginIcon, S } from "@prismshadow/penguin-web/internal";
 import { Loading, Tip } from "./kit-parts";
+import type { PartSource } from "./plugins-subpages";
 
 /** How long a pointed-at row stays marked, in ms. */
 const MARK_MS = 2000;
@@ -318,10 +319,11 @@ export function RowTag({
 }
 
 /**
- * The plugin a part came from, after the part's name: the puzzle and the plugin's name. A press
- * shows that plugin's row on the Plugins sub-page.
+ * The plugin a part came from, after the part's name: the plugin's icon and name. A press shows
+ * that plugin's row on the Plugins sub-page.
  */
-export function SourceMark({ title, onShow }: { title: string; onShow: () => void }) {
+export function SourceMark({ source, onShow }: { source: PartSource; onShow: () => void }) {
+  const { title } = source;
   const label = S.agentPlugins.partSource(title);
   return (
     <Tip label={label}>
@@ -332,7 +334,7 @@ export function SourceMark({ title, onShow }: { title: string; onShow: () => voi
         onClick={onShow}
         className="font-normal"
       >
-        <PuzzleIcon aria-hidden />
+        <PluginIcon plugin={source.plugin} size={14} />
         {title}
       </Button>
     </Tip>

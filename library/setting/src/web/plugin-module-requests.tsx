@@ -65,12 +65,13 @@ import {
   acceptPluginModuleRequests,
   usePluginModuleRequests,
   localizedText,
+  PluginIcon,
   S,
   toastApiError,
 } from "@prismshadow/penguin-web/internal";
 import { webLocale } from "@prismshadow/penguin-web-plugin";
-import { PluginImage, StateMark } from "./plugin-config-parts";
-import { ConfirmDialog, PageIconMark } from "./settings-kit";
+import { StateMark } from "./plugin-config-parts";
+import { ConfirmDialog } from "./settings-kit";
 
 /** Waiting rows first, newest first; then decided ones, the latest decision first. */
 function ordered(requests: readonly PluginModuleRequest[]): PluginModuleRequest[] {
@@ -289,7 +290,6 @@ export function PluginModuleRequests({
               rows.map((row) => {
                 const plugin = displayOf(row);
                 const state = stateOf(row);
-                const puzzle = <PageIconMark name="puzzle" box={16} />;
                 const actions = actionsOf(row);
                 return (
                   <Item
@@ -298,12 +298,8 @@ export function PluginModuleRequests({
                     size="sm"
                     className="flex-wrap sm:flex-nowrap"
                   >
-                    <ItemMedia variant="icon">
-                      {plugin?.icon !== undefined && plugin.icon !== null ? (
-                        <PluginImage icon={plugin.icon} size={16} fallback={puzzle} />
-                      ) : (
-                        puzzle
-                      )}
+                    <ItemMedia>
+                      <PluginIcon plugin={{ ...plugin, package: row.package }} size={32} />
                     </ItemMedia>
                     <ItemContent className="min-w-0">
                       <ItemTitle className="flex-wrap font-normal">

@@ -20,40 +20,21 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { SettingsSectionCode } from "@prismshadow/penguin-web-plugin";
 import { Badge } from "@prismshadow/penguin-kit";
-import { S, useSessionsIfAny } from "@prismshadow/penguin-web/internal";
+import { PluginIcon, S, useSessionsIfAny } from "@prismshadow/penguin-web/internal";
 import type { PluginPage, PluginSectionRef } from "./lib/plugin-pages";
-import { PluginImage } from "./plugin-config-parts";
 import { PluginsSection } from "./plugins-section";
-import { PageIconMark, pageIcon } from "./settings-kit";
 import { useSettingsNavigation } from "./settings-navigation";
 
 type Page = PluginPage<SettingsSectionCode>;
 
 /**
- * The page's mark: the library's icon, else the one its settings group carries (a plugin the
- * library does not list), else its first contributed page's drawing, else the puzzle — the
- * drawings in the rail's colour style.
+ * The plugin's icon, the market's own (`PluginIcon`): in the pane heading, on the page's hero and in
+ * the Plugins category's list. A plugin the library does not list is drawn from what its settings
+ * group carries.
  */
 export function PluginPageIcon({ page, size }: { page: Page; size: number }) {
-  const icon = page.library?.icon ?? page.icon;
-  const mark = <PageIconMark name={drawnName(page)} box={size} />;
-  if (icon === undefined || icon === null) return mark;
-  return <PluginImage icon={icon} size={size} fallback={mark} />;
-}
-
-/** A contributed page's registry name the rail has a drawing for; else the puzzle. */
-function drawnName(page: Page): string {
-  return page.glyph !== undefined && pageIcon(page.glyph) !== pageIcon(undefined)
-    ? page.glyph
-    : "puzzle";
-}
-
-/**
- * The plugin's row on the settings rail: one of the rail's own colour drawings, never the
- * plugin's picture, which may be a one-colour line mark among sixteen colour icons.
- */
-export function PluginRailIcon({ page }: { page: Page }) {
-  return <PageIconMark name={drawnName(page)} />;
+  const plugin = page.library ?? { package: page.package, icon: page.icon };
+  return <PluginIcon plugin={plugin} size={size} />;
 }
 
 /** The plugin's version as the page shows it ('v0.2.21'), or nothing when it has none. */
@@ -67,9 +48,7 @@ export function PluginPageHeading({ page }: { page: Page }) {
   const version = pluginVersionLabel(page);
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span className="inline-flex shrink-0 text-muted-foreground">
-        <PluginPageIcon page={page} size={20} />
-      </span>
+      <PluginPageIcon page={page} size={20} />
       <span className="min-w-0 truncate">{page.title}</span>
       {version !== undefined && (
         <Badge variant="outline" className="shrink-0 font-mono font-normal tabular-nums">

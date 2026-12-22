@@ -30,7 +30,7 @@ import {
 import { pluginPages, type PluginPage } from "./lib/plugin-pages";
 import { usePluginPagesIndex } from "./plugin-pages-index";
 import { ModuleRequestsPage, useModuleRequestsWaiting } from "./module-requests-page";
-import { PluginPageBody, PluginPageIcon, PluginRailIcon, pluginVersionLabel } from "./plugin-page";
+import { PluginPageBody, PluginPageIcon, pluginVersionLabel } from "./plugin-page";
 import { PluginsSection } from "./plugins-section";
 import { HandIcon, PackageIcon } from "kubai-icons-react/line";
 import { PageIconMark, SettingsCard, SettingsLinkRow, pageIcon } from "./settings-kit";
@@ -220,7 +220,7 @@ export function PluginsDirectory({
               <SettingsLinkRow
                 key={page.key}
                 label={page.title}
-                media={<PluginRailIcon page={page} />}
+                media={<PluginPageIcon page={page} size={20} />}
                 value={pluginVersionLabel(page)}
                 to={settingsPath({ category: "plugins", sub: [page.package] })}
               />
@@ -282,7 +282,7 @@ export function SandboxPages({
             <SettingsLinkRow
               key={page.key}
               label={page.title}
-              media={<PluginRailIcon page={page} />}
+              media={<PluginPageIcon page={page} size={20} />}
               value={pluginVersionLabel(page)}
               to={settingsPath({ category: "sandbox", sub: [page.package] })}
             />

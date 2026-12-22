@@ -6,10 +6,9 @@
  * in their trigger and in whether they offer the bulk controls.
  *
  * A row is a Skill's metadata. The create dialog's library picker lists plugins, whose manifest
- * carries the same fields (name, descriptions, icon, version), so a plugin is a row too. A row's
- * icon is its plugin's — an installed skill carries the icon of the plugin it came from — and a
- * row without one draws its kind's glyph: the book, unless the host names another
- * (`fallbackIcon`, the puzzle piece for plugin rows).
+ * carries the same fields (name, descriptions, icon, version), so a plugin is a row too: it has a
+ * `package`, and wears the plugin's icon (`PluginIcon`). A Skill's row wears the line glyph its
+ * plugin gave it, else the book.
  *
  * `onSelectAll` / `onSelectNone` render the bulk row, and both receive the names **currently
  * matching the search box**. With an empty query that is the whole list, which is the common
@@ -17,7 +16,7 @@
  * user can see.
  */
 import { useState } from "react";
-import type { SkillMetadataItem } from "@prismshadow/penguin-library-plugin/types";
+import type { PluginItem, SkillMetadataItem } from "@prismshadow/penguin-library-plugin/types";
 import {
   Button,
   Checkbox,
@@ -29,11 +28,17 @@ import {
   ItemTitle,
   SearchInput,
 } from "@prismshadow/penguin-kit";
-import { S, filterSkills, localizedShortText, useLocale } from "@prismshadow/penguin-web/internal";
-import { SkillIcon, type SkillFallback } from "./skill-icon-view";
+import {
+  PluginIcon,
+  S,
+  filterSkills,
+  localizedShortText,
+  useLocale,
+} from "@prismshadow/penguin-web/internal";
+import { SkillIcon } from "./skill-icon-view";
 
-/** One pickable row: a Skill's metadata, plus the mark to draw when it carries no icon (the book when absent). */
-export type PickableItem = SkillMetadataItem & { fallbackIcon?: SkillFallback };
+/** One pickable row: a Skill's metadata, or a plugin's, which also names its package. */
+export type PickableItem = SkillMetadataItem & Partial<Pick<PluginItem, "package" | "colorIcon">>;
 
 export function SkillPickList({
   skills,
@@ -103,7 +108,9 @@ export function SkillPickList({
         {skills.length === 0 ? (
           <p className="px-2 py-1.5 text-sm text-muted-foreground">{emptyHint}</p>
         ) : filtered.length === 0 ? (
-          <p className="px-2 py-1.5 text-sm text-muted-foreground">{noMatchHint ?? S.chat.skillsNoMatch}</p>
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">
+            {noMatchHint ?? S.chat.skillsNoMatch}
+          </p>
         ) : (
           // A checklist: each row is a label around its checkbox, so a press anywhere on the row
           // flips the pick, and the panel stays open.
@@ -116,13 +123,11 @@ export function SkillPickList({
                 className="cursor-pointer rounded-md px-2 hover:bg-accent"
               >
                 <ItemMedia>
-                  {/* Each row's icon (an image the server serves), else the kind's mark. */}
-                  <SkillIcon
-                    icon={s.icon}
-                    fallback={s.fallbackIcon}
-                    size={16}
-                    className="text-muted-foreground"
-                  />
+                  {s.package !== undefined ? (
+                    <PluginIcon plugin={{ ...s, package: s.package }} size={24} />
+                  ) : (
+                    <SkillIcon icon={s.icon} size={16} className="text-muted-foreground" />
+                  )}
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle className="font-mono">{s.name}</ItemTitle>
