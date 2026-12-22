@@ -220,6 +220,10 @@
   );
   --ui-shell-fg-muted-vibrant: color-mix(in srgb, var(--ui-fg-muted) 81%, var(--ui-fg));
   --ui-shell-main-bg: #ffffff;
+  /* The page over the material: less of the desktop than through the column, 246 over a black one
+     and 251 in a window without the focus. */
+  --ui-shell-main-vibrant: color-mix(in srgb, var(--ui-shell-main-bg) 70%, transparent);
+  --ui-shell-main-vibrant-solid: color-mix(in srgb, var(--ui-shell-main-bg) 70%, #ebebeb);
   --ui-shell-line: rgb(28 40 72 / 0.08);
   --ui-shell-gap: 0px;
   --ui-shell-radius: 0px;
@@ -545,6 +549,18 @@
   );
   --ui-shell-fg-muted-vibrant: color-mix(in srgb, var(--ui-fg-muted) 87%, var(--ui-fg));
   --ui-shell-main-bg: var(--ui-canvas);
+  /* The page over the material is a step darker than the opaque one, so that it parts from the
+     column over a black desktop too: 23 beside 35, and 30 beside 59 over a white one. */
+  --ui-shell-main-vibrant: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--ui-shell-main-bg) 62%, #000000) 70%,
+    transparent
+  );
+  --ui-shell-main-vibrant-solid: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--ui-shell-main-bg) 62%, #000000) 70%,
+    #2c2c2c
+  );
   --ui-shell-line: rgb(0 0 0 / 0.4);
 
   /* Controls: the dark off track, and the body ink as the knob on it */
