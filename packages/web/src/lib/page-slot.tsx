@@ -7,10 +7,19 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { cn } from "@prismshadow/penguin-kit";
 import { layer } from "@prismshadow/penguin-ui";
 import { useDockBounds, sessionAppPair, slotDomId, contextualDockPage } from "./session-app-dock";
-import { PaneFocus, PageArrival, PageIdentity } from "./page-focus";
+import { PaneFocus, PageArrival, PageIdentity, PagePresence } from "./page-focus";
 import { usePageWorkspace } from "./page-workspace-context";
+import {
+  Surroundings,
+  VIEW_AT_REST,
+  useKeptBoxes,
+  useLeavingFocus,
+  useSurroundings,
+  useTold,
+} from "./kept-view";
 import { leaveInPlace, springMs } from "./swap-fade";
 
 const narrowQuery = "(max-width: 767px)";
@@ -56,16 +65,28 @@ export function useNarrow() {
  * this off meanwhile), so the two never fade the same page twice.
  */
 const SLOT_FADE =
-  "transition-opacity duration-(--duration-spring-effects-default) ease-(--ease-spring-effects-default) motion-reduce:duration-(--duration-spring-effects-fast)! motion-reduce:ease-(--ease-spring-effects-fast)! starting:opacity-0";
+  "transition-opacity duration-(--duration-spring-effects-default) ease-(--ease-spring-effects-default) motion-reduce:duration-(--duration-spring-effects-fast)! motion-reduce:ease-(--ease-spring-effects-fast)!";
+
+/**
+ * Not on screen: transparent and beneath the page arriving, which so takes the pointer. Nothing
+ * here is inherited (`visibility`, `pointer-events` and `inert` are), so a page leaving or coming
+ * back is not restyled element by element in the frame that answers the click. What asks whether an
+ * element is anyone's to use looks for the slot's `data-page-away` beside `[inert]`.
+ */
+const SLOT_AWAY = "-z-1 opacity-0";
 
 /** Positioned siblings keep their React and iframe instances when they change sides. */
 export function PageSlot({
   id,
   keepRunning = false,
+  route,
   children,
 }: {
   id: string;
   keepRunning?: boolean;
+  /** A page outside the workspace layout (Agents, Settings): whether it is the one on screen, and
+   * whether it is the page the app opened on, which does not fade in. */
+  route?: { shown: boolean; still: boolean };
   children: ReactNode;
 }) {
   const workspace = usePageWorkspace();
@@ -77,21 +98,25 @@ export function PageSlot({
   const fullScreen = !!workspace.exitFullScreen;
   const pair = fullScreen ? null : sessionAppPair(layout);
   const docked = pair?.app.id === id;
-  const shown =
-    !!current &&
-    (fullScreen
-      ? id === current.id
-      : docked
-        ? !!bounds && bounds.width > 0 && bounds.height > 0 && !contextualDockPage(pair.app.path)
-        : side >= 0 && (!!pair || id === layout.focus));
-  const focused = shown && layout.focus === id;
+  const shown = route
+    ? route.shown
+    : !!current &&
+      (fullScreen
+        ? id === current.id
+        : docked
+          ? !!bounds && bounds.width > 0 && bounds.height > 0 && !contextualDockPage(pair.app.path)
+          : side >= 0 && (!!pair || id === layout.focus));
+  const focused = shown && (!!route || layout.focus === id);
   // A page leaving stays drawn (its Activity visible) until its fade has run.
   const slotRef = useRef<HTMLDivElement>(null);
   // A slot its parent drops while it is on screen (an app's window closed, a stand-in replaced)
   // fades out where it stood rather than vanishing.
   useLayoutEffect(() => {
     const slot = slotRef.current;
-    return () => leaveInPlace(slot);
+    return () => {
+      // One already away has nothing left to show, and asking its style would lay the page out.
+      if (slot?.dataset.pageAway === undefined) leaveInPlace(slot);
+    };
   }, []);
   const [lingering, setLingering] = useState(false);
   const [wasShown, setWasShown] = useState(shown);
@@ -151,18 +176,47 @@ export function PageSlot({
         }
       : {};
   const hidden = !shown && !lingering;
+  // The address changes a commit before the arrangement does. In between, only the page it names
+  // is concerned; the one it leaves is not drawn once more on its way out.
+  const leaving = !route && !!current && layout.focus !== current.id && id !== current.id;
+  const { awake, upToDate: told } = useTold(slotRef, shown, hidden);
+  const upToDate = told && !leaving;
+  useKeptBoxes(slotRef, !awake && !keepRunning);
+  useLeavingFocus(slotRef, shown || keepRunning);
+  // At rest a page keeps what it last had: the workspace changes with every navigation, and each
+  // hidden page would render again for it, in the frames of a change it has no part in. So does
+  // one coming or going until it is told (useTold). The router is part of it: a page renders its
+  // routes at an address of its own, and `<Routes>` would hand all of it a new one regardless.
+  const now = { surroundings: useSurroundings(), children, page, focused, arrival };
+  const last = useRef(now);
+  if (keepRunning || (awake && upToDate)) last.current = now;
+  const presence = useRef(shown);
+  presence.current = shown && (keepRunning || upToDate);
   if (veiled) style.opacity = 0;
   const activate = () => {
     if (page && shown && !focused) workspace.focus(page);
   };
   return (
     <div
-      id={slotDomId(id)}
-      data-workspace-page={id}
-      data-pane={shown ? (pair ? (docked ? "right" : "left") : "full") : undefined}
+      {...(route
+        ? { "data-page-route": "" }
+        : {
+            id: slotDomId(id),
+            "data-workspace-page": id,
+            "data-pane": shown ? (pair ? (docked ? "right" : "left") : "full") : undefined,
+          })}
       ref={slotRef}
-      className={`absolute inset-0 min-w-0 ${SLOT_FADE} ${shown ? "" : hidden ? "pointer-events-none invisible opacity-0" : "pointer-events-none opacity-0"}`}
-      inert={!shown}
+      className={cn(
+        "absolute inset-0 min-w-0",
+        SLOT_FADE,
+        !route?.still && "starting:opacity-0",
+        !shown && (keepRunning ? "pointer-events-none opacity-0" : SLOT_AWAY),
+        hidden && (keepRunning ? "invisible" : VIEW_AT_REST),
+      )}
+      // A running app's few boxes are cheap to restyle, and its frame is hidden, never skipped.
+      inert={keepRunning && !shown}
+      data-page-away={shown ? undefined : ""}
+      aria-hidden={shown ? undefined : true}
       style={style}
       onTransitionEnd={(event) => {
         if (event.target === event.currentTarget && event.propertyName === "opacity" && !shown)
@@ -175,14 +229,18 @@ export function PageSlot({
       onPointerDownCapture={activate}
       onFocusCapture={activate}
     >
-      <PageIdentity.Provider value={page}>
-        <PaneFocus.Provider value={focused}>
-          <PageArrival.Provider value={arrival}>
-            {keepRunning ? (
-              children
-            ) : (
-              <Activity mode={shown || lingering ? "visible" : "hidden"}>{children}</Activity>
-            )}
+      <PageIdentity.Provider value={last.current.page}>
+        <PaneFocus.Provider value={last.current.focused}>
+          <PageArrival.Provider value={last.current.arrival}>
+            <PagePresence.Provider value={presence}>
+              <Surroundings value={last.current.surroundings}>
+                {keepRunning ? (
+                  children
+                ) : (
+                  <Activity mode={awake ? "visible" : "hidden"}>{last.current.children}</Activity>
+                )}
+              </Surroundings>
+            </PagePresence.Provider>
           </PageArrival.Provider>
         </PaneFocus.Provider>
       </PageIdentity.Provider>

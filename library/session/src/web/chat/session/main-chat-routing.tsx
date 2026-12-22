@@ -39,11 +39,10 @@ import {
 import {
   currentDockScope,
   setDockConversation,
-  dockVersion,
   isPanelOpen,
   openPanel,
   panelDock,
-  subscribeDock,
+  useDockVersion,
 } from "../../dock";
 import {
   ensureSessionUiSnapshot,
@@ -71,7 +70,7 @@ export function useMainChatRouting(scope: ReturnType<typeof useMainChatInputs>) 
   // effect), and each resets on a Session switch because it pointed into the old session's
   // stream. The tabs themselves deliberately survive the switch — the panels re-bind to
   // the conversation on screen.
-  useSyncExternalStore(subscribeDock, dockVersion);
+  useDockVersion();
   // Keeps the terminal list fresh while a conversation is on screen — which is also how the
   // page learns whether this server serves terminals at all (the terminal panel's `offered`).
   useSyncExternalStore(subscribeTerminals, terminalApiSupported);

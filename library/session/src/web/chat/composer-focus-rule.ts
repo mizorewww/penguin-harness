@@ -27,7 +27,11 @@ const TYPING_TAGS = new Set([
 
 export function focusHolder(active: Element | null, doc: Document): FocusHolder {
   if (!active || active === doc.body || active === doc.documentElement) return "nobody";
-  if (!active.isConnected || active.closest("[inert]") || active.getClientRects().length === 0)
+  if (
+    !active.isConnected ||
+    active.closest("[inert],[data-page-away]") ||
+    active.getClientRects().length === 0
+  )
     return "nobody";
   if (active.closest(OVERLAY)) return "typing";
   if (TYPING_TAGS.has(active.tagName)) return "typing";

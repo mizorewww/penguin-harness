@@ -14,25 +14,24 @@
  * picked there: `FilesPanelToggle` is the same toggle, for that one panel, beside the draft's
  * Workspace pill.
  */
-import { useSyncExternalStore, type ComponentType, type SVGProps } from "react";
+import type { ComponentType, SVGProps } from "react";
 import { PanelBottomIcon, PanelRightIcon, PanelRightOpenIcon } from "lucide-react";
 import { Toggle, Tooltip, TooltipContent, TooltipTrigger } from "@prismshadow/penguin-kit";
 
 import { S, useShortcutTitle } from "@prismshadow/penguin-web/internal";
 
 import {
-  dockVersion,
   isDockVisible,
   isNarrow,
   isTabShown,
   mergedDockOpen,
   openPanel,
   panelDock,
-  subscribeDock,
   toggleDock,
   toggleMergedView,
   type DockPosition,
   panelLabel,
+  useDockVersion,
 } from "../dock";
 
 /**
@@ -97,7 +96,7 @@ export interface DockTogglesProps {
 }
 
 export function DockToggles({ agentsPending }: DockTogglesProps) {
-  useSyncExternalStore(subscribeDock, dockVersion);
+  useDockVersion();
   // The dot follows the agents tab's dock; with the panel closed it sits on the right
   // toggle — the edge the panel opens on.
   const pendingDock: DockPosition = panelDock("agents") ?? "right";
@@ -160,7 +159,7 @@ export function DockToggles({ agentsPending }: DockTogglesProps) {
  * its accessible name.
  */
 export function FilesPanelToggle({ available }: { available: boolean }) {
-  useSyncExternalStore(subscribeDock, dockVersion);
+  useDockVersion();
   const label = panelLabel("workspace");
   const shown = available && isTabShown("workspace");
   const toggle = () => {

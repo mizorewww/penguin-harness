@@ -1,15 +1,15 @@
 import type { OpenPage } from "@prismshadow/penguin-web/internal";
 
 /**
- * Maximum number of `kind === "session"` pages kept mounted at rest in `PageArea`.
+ * How many `kind === "session"` pages stay mounted in `PageArea`: the one on screen and the last
+ * three left, so going back and forth between a few conversations (or home) builds nothing.
  *
- * Keeping only the active session mounted at rest (while retaining an outgoing session during its
- * brief `SLOT_FADE` exit transition via `lingeringSessionId`) keeps V8 heap and DOM size bounded
- * at `main` parity regardless of how many sessions the user visits. Evicted sessions restore
- * their full UI state (composer draft, message-anchored scroll & follow, expanded blocks, open
- * panel focus, Files view) from the in-memory stores and reuse parked stream controllers on reopen.
+ * The cap keeps the heap and the document bounded however many conversations are visited. One past
+ * it is rebuilt when reopened: its full UI state (composer draft, message-anchored scroll and
+ * follow, expanded blocks, open panel, Files view) comes from the in-memory stores and its
+ * transcript from its parked stream controller. A leaving one past the cap stays for its fade.
  */
-export const MAX_MOUNTED_SESSIONS = 1;
+export const MAX_MOUNTED_SESSIONS = 4;
 
 export interface MountedPageLayoutSlice {
   visible: readonly string[];
@@ -23,7 +23,8 @@ export interface MountedPageLayoutSlice {
  *
  * Non-session pages (running apps, system pages, catalog, workbenches) are always retained.
  * Session pages keep every currently visible/focused session plus any `lingeringSessionId`
- * finishing its exit fade, then fill up to `maxSessions` in `layout.recent` MRU order.
+ * finishing its exit fade, then fill up to `maxSessions` in `layout.recent` MRU order, leaving
+ * out those in `notKept`.
  */
 export function selectMountedPages(
   pages: readonly OpenPage[],
@@ -31,6 +32,7 @@ export function selectMountedPages(
   currentId: string | null,
   maxSessions: number = MAX_MOUNTED_SESSIONS,
   lingeringSessionIds: string | readonly string[] | ReadonlySet<string> | null = null,
+  notKept: readonly string[] = [],
 ): OpenPage[] {
   const sessionIds = new Set<string>();
   for (const page of pages) {
@@ -46,13 +48,13 @@ export function selectMountedPages(
 
   for (const id of layout.recent) {
     if (keptSessions.size >= maxSessions) break;
-    if (sessionIds.has(id)) keptSessions.add(id);
+    if (sessionIds.has(id) && !notKept.includes(id)) keptSessions.add(id);
   }
 
   if (keptSessions.size < maxSessions) {
     for (let i = pages.length - 1; i >= 0 && keptSessions.size < maxSessions; i -= 1) {
       const page = pages[i]!;
-      if (page.kind === "session") keptSessions.add(page.id);
+      if (page.kind === "session" && !notKept.includes(page.id)) keptSessions.add(page.id);
     }
   }
 

@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Outlet, useLocation, type Location } from "react-router";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLocation, useNavigationType, type Location } from "react-router";
 import {
   ErrorBoundary,
   RescuePanel,
   S,
+  kitLayerOpen,
   PageSlot,
   pageSessionId,
   useRunningAppRecords,
   usePageReloads,
   usePageWorkspace,
+  type OpenPage,
 } from "@prismshadow/penguin-web/internal";
 import { WorkbenchExitBall } from "@prismshadow/penguin-library-workbench/web";
 import {
@@ -18,12 +20,14 @@ import {
 import { ScopedChat } from "./scoped-chat";
 import { useAppDockDrop } from "./app-dock-drop";
 import { WorkbenchDirectory } from "./workbench-directory";
-import { fadeIn, leaveInPlace, reducedMotion, timing, usePresence, useSwapFade } from "../motion";
+import { reducedMotion, timing, usePresence } from "../motion";
+import { dropRoute, visitRoute, type KeptRoute } from "./kept-routes";
 import { MAX_MOUNTED_SESSIONS, selectMountedPages } from "./session-mount-cap";
 
 /** A hidden page keeps its own history entry. DraftView uses that entry's key to
- * distinguish an explicit New chat from resuming the already-open draft. */
-function PageRoute({
+ * distinguish an explicit New chat from resuming the already-open draft. Memoised, like
+ * `PageBody`: the page area renders for much that is not the page's business. */
+const PageRoute = memo(function PageRoute({
   path,
   active,
   location,
@@ -48,7 +52,27 @@ function PageRoute({
     }
   }
   return renderRoute(entry.current ?? path);
-}
+});
+
+/** What an open page's slot holds. */
+const PageBody = memo(function PageBody({
+  page,
+  active,
+  location,
+  renderRoute,
+}: {
+  page: OpenPage;
+  active: boolean;
+  location: Location;
+  renderRoute: (location: string | Location) => ReactNode;
+}) {
+  if (page.kind === "workbenches") return <WorkbenchDirectory path={page.path} />;
+  return (
+    <ScopedChat page={page}>
+      <PageRoute path={page.path} active={active} location={location} renderRoute={renderRoute} />
+    </ScopedChat>
+  );
+});
 
 /** The id of the page area's <main>: where the shell's skip link moves focus. */
 export const PAGE_MAIN_ID = "page-main";
@@ -119,35 +143,30 @@ export function PageArea({
     return () => window.removeEventListener("blur", onBlur);
   }, []);
   const here = location.pathname + location.search + location.hash;
-  // A page that is not a workspace page renders through the Outlet: a change of route fades the
-  // new page in on its box (DESIGN.md §Motion, ML5), unless a view transition is already playing.
-  const routeBox = useRef<HTMLDivElement>(null);
-  const routeBoxRef = useCallback((el: HTMLDivElement | null) => {
-    routeBox.current = el;
-    if (el === null) return;
-    return () => {
-      routeBox.current = null;
-      leaveInPlace(el);
-    };
-  }, []);
-  useSwapFade(routeBox, current ? null : location.pathname);
-  // Between a workspace page and an Outlet route: the leaving PageSlot fades out via SLOT_FADE
-  // while the arriving route box fades in via fadeIn, producing a cross-fade matching
-  // startViewTransition without fading the shared <main> container (which would hide the leaving
-  // slot at opacity 0).
+  // A page that is not a workspace page (Agents, Settings) has a slot of its own, and the last
+  // few left keep theirs (kept-routes.ts), so all pages change the same way and going back to
+  // one builds nothing.
   const mainRef = useRef<HTMLElement>(null);
-  const routeShown = useRef(current === null);
-  useLayoutEffect(() => {
-    const route = current === null;
-    if (route === routeShown.current) return;
-    routeShown.current = route;
-    // Towards a workspace page the route's page fades out where it stood (the route box's ref
-    // cleanup) while the slot fades itself in: a cross-fade.
-    if (!route) return;
-    const el = routeBox.current;
-    if (el === null) return;
-    fadeIn(el);
-  }, [current]);
+  const routePath = current ? null : location.pathname;
+  const navigation = useNavigationType();
+  const [routes, setRoutes] = useState<{
+    scope: string;
+    shown: string | null;
+    kept: readonly KeptRoute[];
+  }>({ scope: "", shown: null, kept: [] });
+  const routeScope = `${workspace.accountScope}:${workspace.scope}`;
+  if (routes.shown !== routePath || routes.scope !== routeScope) {
+    // Another account's or Project's pages go with it.
+    let kept = routes.scope === routeScope ? routes.kept : [];
+    // An address that only passed on to another (`/settings` to its category) is no page to keep,
+    // nor is one left with a dialog or menu open: it closes with the page, as it always has.
+    if (routes.shown !== null && routes.shown !== routePath)
+      if (navigation === "REPLACE" || kitLayerOpen()) kept = dropRoute(kept, routes.shown);
+    if (routePath !== null) kept = visitRoute(kept, routePath);
+    setRoutes({ scope: routeScope, shown: routePath, kept });
+  }
+  // The page the area opened on does not fade in: nothing animates on load.
+  const [openedOn] = useState(routePath);
   // The full-page exit fades in with the full page and out when it ends; it keeps its last way
   // out while it leaves.
   const ballBox = useRef<HTMLDivElement>(null);
@@ -169,9 +188,15 @@ export function PageArea({
         null);
   const [prevActiveSessionId, setPrevActiveSessionId] = useState<string | null>(activeSessionId);
   const [lingeringSessionIds, setLingeringSessionIds] = useState<readonly string[]>([]);
+  /** The conversations left with a dialog or menu open: not kept, so it closes with them. */
+  const [layered, setLayered] = useState<readonly string[]>([]);
   if (prevActiveSessionId !== activeSessionId) {
     const leaving = prevActiveSessionId;
     setPrevActiveSessionId(activeSessionId);
+    setLayered((ids) => {
+      const next = ids.filter((id) => id !== activeSessionId && id !== leaving);
+      return leaving !== null && kitLayerOpen() ? [...next, leaving] : next;
+    });
     const shouldAddLeaving =
       leaving !== null &&
       leaving !== activeSessionId &&
@@ -239,6 +264,7 @@ export function PageArea({
     current?.id ?? null,
     MAX_MOUNTED_SESSIONS,
     lingeringSessionIds,
+    layered,
   );
   return (
     <main
@@ -248,15 +274,28 @@ export function PageArea({
       tabIndex={-1}
       data-page-viewport
       {...appDrop.events}
-      className={`relative min-h-0 min-w-0 flex-1 overflow-hidden outline-none ${appDrop.draggingId ? "[&_iframe]:pointer-events-none" : ""}`}
+      className={`relative isolate min-h-0 min-w-0 flex-1 overflow-hidden outline-none ${appDrop.draggingId ? "[&_iframe]:pointer-events-none" : ""}`}
     >
-      {!current && (
-        <div key={location.pathname} ref={routeBoxRef} data-page-route="" className="h-full">
+      {/* The slots come and go between two boxes that never do. A slot that became or stopped being
+          the first or the last child would have its whole page styled again (`:first-child`,
+          `:last-child`), in the very frame that answers the click. */}
+      <div hidden />
+      {routes.kept.map((route) => (
+        <PageSlot
+          key={JSON.stringify(["route", workspace.accountScope, route.path])}
+          id={`route:${route.path}`}
+          route={{ shown: route.path === routePath, still: route.path === openedOn }}
+        >
           <ErrorBoundary fallback={(error) => <RescuePanel error={error} />}>
-            <Outlet />
+            <PageRoute
+              path={route.path === routePath ? here : route.path}
+              active={route.path === routePath}
+              location={location}
+              renderRoute={renderRoute}
+            />
           </ErrorBoundary>
-        </div>
-      )}
+        </PageSlot>
+      ))}
       {pages.map((page) => (
         <PageSlot
           key={JSON.stringify([
@@ -270,18 +309,12 @@ export function PageArea({
             key={reloads.get(page.id) ?? 0}
             fallback={(error) => <RescuePanel error={error} />}
           >
-            {page.kind === "workbenches" ? (
-              <WorkbenchDirectory path={page.path} />
-            ) : (
-              <ScopedChat page={page}>
-                <PageRoute
-                  path={page.path}
-                  active={page.path === here || page.id === current?.id}
-                  location={location}
-                  renderRoute={renderRoute}
-                />
-              </ScopedChat>
-            )}
+            <PageBody
+              page={page}
+              active={page.path === here || page.id === current?.id}
+              location={location}
+              renderRoute={renderRoute}
+            />
           </ErrorBoundary>
         </PageSlot>
       ))}
@@ -297,6 +330,7 @@ export function PageArea({
           <WorkbenchExitBall label={S.workbenches.exitFullPageButton} onExit={lastExit.current} />
         </div>
       )}
+      <div hidden />
     </main>
   );
 }

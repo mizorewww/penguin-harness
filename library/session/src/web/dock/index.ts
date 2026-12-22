@@ -34,6 +34,8 @@ export { DockLauncher } from "./dock-launcher";
 
 export { useDockMount } from "./use-dock-mount";
 
+export { useDockVersion } from "./use-dock-version";
+
 export { setDockConversation } from "./dock-terminal";
 
 export { TERMINAL_PANEL } from "./dock-terminal";

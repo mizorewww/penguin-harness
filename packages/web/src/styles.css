@@ -168,7 +168,7 @@
 
 /* A page slot's own cross-fade (lib/page-slot.tsx) stands down while the router's view
    transition photographs the change of page, so a page never fades twice. */
-:root:active-view-transition [data-workspace-page] {
+:root:active-view-transition :is([data-workspace-page], [data-page-route]) {
   transition: none;
 }
 

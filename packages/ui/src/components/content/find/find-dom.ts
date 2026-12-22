@@ -129,6 +129,9 @@ export function findRegions(root: ParentNode = document): FindRegion[] {
  * would otherwise contribute hits that can never be shown or reached.
  */
 function displayed(element: HTMLElement): boolean {
+  // A page kept behind the one on screen keeps its boxes and is skipped whole
+  // (`content-visibility: hidden`), which only `checkVisibility` tells.
+  if (element.checkVisibility?.() === false) return false;
   if (element.offsetParent !== null) return true;
   return getComputedStyle(element).position === "fixed";
 }

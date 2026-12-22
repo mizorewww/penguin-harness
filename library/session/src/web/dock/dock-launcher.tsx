@@ -46,7 +46,8 @@ import { S } from "@prismshadow/penguin-web/internal";
 import { useSessionPanelOpener } from "./session-panel-opener";
 import { ShortcutKeys, useSessionShortcuts } from "./session-shortcuts";
 import { useDockPanels } from "./panel-registry";
-import { dockVersion, isDockVisible, isNarrow, subscribeDock } from "./dock-state";
+import { isDockVisible, isNarrow } from "./dock-state";
+import { useDockVersion } from "./use-dock-version";
 import {
   launcherHiddenVersion,
   readLauncherHidden,
@@ -77,7 +78,7 @@ function PanelOpener(): null {
 
 /** Renders the ball while no dock surface holds its room and the user has not put it away. */
 export function DockLauncher({ agentsPending, active = true }: DockLauncherProps) {
-  useSyncExternalStore(subscribeDock, dockVersion);
+  useDockVersion();
   useSyncExternalStore(subscribeLauncherHidden, launcherHiddenVersion);
   const narrow = isNarrow();
   const visible =

@@ -268,7 +268,8 @@ function SessionPicker({
       active: new Map<string, SessionInfo>(),
     }));
     const visible = () =>
-      document.visibilityState !== "hidden" && !directory.current?.closest("[inert]");
+      document.visibilityState !== "hidden" &&
+      !directory.current?.closest("[inert],[data-page-away]");
     // Page through the Session directory once per search, page or machine change.
     // Polling a resource count never scans this history again.
     async function listHistory() {

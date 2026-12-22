@@ -128,7 +128,6 @@ import {
   borrowedDockPanel,
   bottomRatio,
   currentDockScope,
-  dockVersion,
   fullscreenDock,
   hideView,
   moveDock,
@@ -139,7 +138,6 @@ import {
   resetBottomRatio,
   setBottomRatio,
   setDockFullscreen,
-  subscribeDock,
   tabHome,
   tabKey,
   type DockPosition,
@@ -147,6 +145,7 @@ import {
   type DockView,
 } from "./dock-state";
 import { ShortcutKeys, useSessionShortcuts, type SessionShortcut } from "./session-shortcuts";
+import { useDockVersion } from "./use-dock-version";
 import {
   dockWidthFor,
   maxWidthFor,
@@ -251,7 +250,7 @@ export function DockPanel({
   open = true,
   animateEntrance = true,
 }: DockPanelProps) {
-  useSyncExternalStore(subscribeDock, dockVersion);
+  useDockVersion();
   // The start page names a panel's keys (the terminal's toggle) and redraws when they are rebound.
   useKeymap();
   // The panels offered here, in registry order: what the "+" menu and the start page list, and

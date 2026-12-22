@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import {
   composerMayTakeFocus,
+  focusHolder,
   type FocusMoment,
 } from "@prismshadow/penguin-library-session/web/chat/composer-focus-rule";
 
@@ -42,5 +43,25 @@ describe("a Session's composer coming on screen", () => {
 
   it("does not open a phone's on-screen keyboard: on a touch-first device the user taps", () => {
     expect(composerMayTakeFocus({ ...ARRIVAL, coarsePointer: true })).toBe(false);
+  });
+});
+
+describe("who holds the keyboard", () => {
+  const body = {} as Element;
+  const doc = { body, documentElement: {} } as Document;
+  /** A field inside a page slot that carries `marks`. */
+  const field = (...marks: string[]) =>
+    ({
+      isConnected: true,
+      tagName: "TEXTAREA",
+      getClientRects: () => [{}],
+      closest: (selector: string) =>
+        selector.split(",").some((part) => marks.includes(part.trim())) ? {} : null,
+    }) as unknown as Element;
+
+  it("is a field on screen, and nobody when the field left with its page", () => {
+    expect(focusHolder(field(), doc)).toBe("typing");
+    expect(focusHolder(field("[inert]"), doc)).toBe("nobody");
+    expect(focusHolder(field("[data-page-away]"), doc)).toBe("nobody");
   });
 });

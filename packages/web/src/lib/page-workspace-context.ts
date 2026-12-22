@@ -52,7 +52,14 @@ export interface Workspace {
 }
 
 export const PageWorkspaceContext = createContext<Workspace | null>(null);
-export const usePageWorkspace = () => use(PageWorkspaceContext);
+/**
+ * The workspace as a page slot hands it to its page: the current one while the page is on screen,
+ * the last it had while it rests. A context of its own, not a second provider of the one above:
+ * React marks every reader of a context whose outer value changed, shadowed or not, so a kept
+ * page would render again with every navigation.
+ */
+export const SlotWorkspaceContext = createContext<Workspace | null>(null);
+export const usePageWorkspace = () => use(SlotWorkspaceContext) ?? use(PageWorkspaceContext);
 
 /**
  * Whether a page has the whole window. A context of its own for the shell around the pages, which

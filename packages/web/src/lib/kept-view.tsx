@@ -1,0 +1,134 @@
+/**
+ * Views that stay mounted while another has their place: the pages of the page area
+ * (page-slot.tsx).
+ *
+ * Bringing one back answers the click in its first frame, with the boxes it had, and costs that
+ * frame no more than the change of its place. What it has to learn (that it is on screen, where
+ * the app is now) follows the frame. Off screen it keeps what it last knew, so nothing that
+ * happens elsewhere is drawn in it, its effects are off, and its contents are skipped by style,
+ * layout and paint.
+ */
+import {
+  startTransition,
+  use,
+  useLayoutEffect,
+  useState,
+  type ContextType,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { flushSync } from "react-dom";
+import {
+  UNSAFE_LocationContext as LocationContext,
+  UNSAFE_RouteContext as RouteContext,
+} from "react-router";
+import { SlotWorkspaceContext, usePageWorkspace, type Workspace } from "./page-workspace-context";
+
+/** At rest off screen: out of paint, hit testing, focus and the accessibility tree, laid out. */
+export const VIEW_AT_REST =
+  "[content-visibility:hidden] not-supports-[content-visibility:hidden]:invisible";
+
+/**
+ * Keeps the boxes of a view at rest. `<Activity>` hides its contents with `display: none`, which
+ * throws their style and layout away: showing a conversation again laid all of it out in the frame
+ * that answers the click. The view is out of sight on its own (VIEW_AT_REST), so the
+ * `display: none` is taken back, now and each time an update to the hidden contents writes it
+ * again. React sets each box's own `display` again when it shows them.
+ */
+export function useKeptBoxes(ref: RefObject<HTMLElement | null>, resting: boolean): void {
+  useLayoutEffect(() => {
+    const view = ref.current;
+    if (!resting || view === null || typeof MutationObserver === "undefined") return;
+    if (typeof CSS === "undefined" || !CSS.supports?.("content-visibility", "hidden")) return;
+    const keep = () => {
+      for (const box of view.children)
+        if (box instanceof HTMLElement) box.style.removeProperty("display");
+    };
+    keep();
+    const observer = new MutationObserver(keep);
+    observer.observe(view, { childList: true, subtree: true, attributeFilter: ["style"] });
+    return () => observer.disconnect();
+  }, [ref, resting]);
+}
+
+/** What a view is told for before it is handled. */
+const TOUCHES = ["keydown", "pointerdown", "dragenter"] as const;
+
+/**
+ * `shown` as the contents have been told it: just after the frame that shows the change is drawn,
+ * in slices, as a transition. A key, or a press inside the view, does not wait: the contents are
+ * told first, so nothing done to them in between is lost.
+ */
+function useToldShown(ref: RefObject<HTMLElement | null>, shown: boolean): boolean {
+  const [told, setTold] = useState(shown);
+  useLayoutEffect(() => {
+    if (told === shown) return;
+    const tell = () => setTold(shown);
+    const drawn = new MessageChannel();
+    drawn.port1.onmessage = () => startTransition(tell);
+    const frame = requestAnimationFrame(() => drawn.port2.postMessage(null));
+    // A window in the background draws no frame.
+    const late = setTimeout(tell, 200);
+    const now = (event: Event) => {
+      if (event.type === "keydown" || ref.current?.contains(event.target as Node)) flushSync(tell);
+    };
+    for (const type of TOUCHES) window.addEventListener(type, now, true);
+    return () => {
+      drawn.port1.close();
+      cancelAnimationFrame(frame);
+      clearTimeout(late);
+      for (const type of TOUCHES) window.removeEventListener(type, now, true);
+    };
+  }, [ref, shown, told]);
+  return told;
+}
+
+/**
+ * Whether the contents of a view that fades are awake (their `<Activity>` visible) and up to date.
+ * Coming and going they are told after the frame (`useToldShown`); at rest they are hidden at once.
+ */
+export function useTold(
+  ref: RefObject<HTMLElement | null>,
+  shown: boolean,
+  resting: boolean,
+): { awake: boolean; upToDate: boolean } {
+  const told = useToldShown(ref, shown);
+  const [rested, setRested] = useState(resting);
+  if (resting ? !rested : rested && shown && told) setRested(resting);
+  return { awake: !resting && (!rested || told), upToDate: told === shown };
+}
+
+/** The keyboard leaves with the view, as it does when a box turns inert. */
+export function useLeavingFocus(ref: RefObject<HTMLElement | null>, shown: boolean): void {
+  useLayoutEffect(() => {
+    if (shown) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && ref.current?.contains(active)) active.blur();
+  }, [ref, shown]);
+}
+
+/** Where the app is, as the contents of a view read it: the workspace, the address, the route. */
+interface Surrounds {
+  workspace: Workspace | null;
+  location: ContextType<typeof LocationContext>;
+  match: ContextType<typeof RouteContext>;
+}
+
+export function useSurroundings(): Surrounds {
+  return {
+    workspace: usePageWorkspace(),
+    location: use(LocationContext),
+    match: use(RouteContext),
+  };
+}
+
+/** Gives `children` the surroundings a view was last told, whatever they are by now. */
+export function Surroundings({ value, children }: { value: Surrounds; children: ReactNode }) {
+  return (
+    <SlotWorkspaceContext.Provider value={value.workspace}>
+      <LocationContext.Provider value={value.location}>
+        <RouteContext.Provider value={value.match}>{children}</RouteContext.Provider>
+      </LocationContext.Provider>
+    </SlotWorkspaceContext.Provider>
+  );
+}
