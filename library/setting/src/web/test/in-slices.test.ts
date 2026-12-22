@@ -5,7 +5,7 @@
  */
 import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { InSlices } from "@prismshadow/penguin-library-setting/web/in-slices";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,12 +13,21 @@ import { InSlices } from "@prismshadow/penguin-library-setting/web/in-slices";
 let host: HTMLDivElement;
 let root: Root;
 let mounted = 0;
+let frames: FrameRequestCallback[] = [];
 beforeEach(() => {
   mounted = 0;
+  frames = [];
+  vi.useFakeTimers();
+  vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => frames.push(draw));
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => delete frames[id - 1]);
   host = document.createElement("div");
   root = createRoot(host);
 });
-afterEach(async () => act(async () => root.unmount()));
+afterEach(() => {
+  act(() => root.unmount());
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function Card({ name }: { name: string }) {
   const [id] = useState(() => ++mounted);
@@ -26,26 +35,32 @@ function Card({ name }: { name: string }) {
 }
 const cards = (...names: string[]) =>
   h(InSlices, { first: 1, children: names.map((name) => h(Card, { key: name, name })) });
-/** `act` draws what it was given when it ends: one of these is one slice. */
-const slice = () => act(async () => new Promise<void>((done) => setTimeout(done, 60)));
+/** One frame of the page: what asked for it, and nothing that asks for the next one. */
+const frame = () => act(() => frames.splice(0).forEach((draw) => draw(0)));
 const drawn = () => [...host.children].map((e) => e.textContent);
 
-it("draws the first card with the page and the others after it, in order", async () => {
+it("draws the first card with the page and the others after it, in order", () => {
   act(() => root.render(cards("theme", "fonts", "packs")));
   expect(drawn()).toEqual(["theme"]);
   const first = host.firstElementChild;
-  await slice();
+  frame();
   expect(drawn()).toEqual(["theme", "fonts"]);
-  await slice();
+  frame();
   expect(drawn()).toEqual(["theme", "fonts", "packs"]);
   expect(host.firstElementChild).toBe(first);
   expect(mounted).toBe(3);
 });
 
-it("draws a card added to a page that is whole", async () => {
+it("goes on where the window draws no frames", () => {
+  act(() => root.render(cards("theme", "fonts")));
+  act(() => vi.advanceTimersByTime(100));
+  expect(drawn()).toEqual(["theme", "fonts"]);
+});
+
+it("draws a card added to a page that is whole", () => {
   act(() => root.render(cards("theme")));
-  await act(async () => root.render(cards("theme", "fonts")));
-  await slice();
+  act(() => root.render(cards("theme", "fonts")));
+  frame();
   expect(drawn()).toEqual(["theme", "fonts"]);
   expect(mounted).toBe(2);
 });
