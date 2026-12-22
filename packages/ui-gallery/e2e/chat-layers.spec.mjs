@@ -394,3 +394,67 @@ test("a conversation that rises covers the rows it passes", async ({ page }) => 
   await page.evaluate(() => globalThis.glides.forEach((glide) => glide.finish()));
   await expect(raised).toHaveCount(0);
 });
+
+test("over a wallpaper the plugins' filter bar is clear, and hides what scrolls under it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 20;
+    const g = canvas.getContext("2d");
+    const fade = g.createLinearGradient(0, 0, 32, 20);
+    fade.addColorStop(0, "#c05020");
+    fade.addColorStop(1, "#2050c0");
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 32, 20);
+    return canvas.toDataURL("image/png");
+  });
+  const query = new URLSearchParams({
+    route: "/plugins",
+    mode: "light",
+    lang: "en",
+    wallpaper: image,
+    wallpaperSettings: JSON.stringify({
+      mode: "cover",
+      position: "center center",
+      transparency: 30,
+    }),
+  });
+  await page.goto(`/app.html?${query}`);
+  const bar = page.getByTestId("plugins-filter-bar");
+  await expect(bar).toBeVisible();
+  // The bar's start edge against the page just outside it: the same picture, so no slab shows.
+  const step = async () => {
+    const box = await bar.boundingBox();
+    const shot = await page.screenshot({
+      clip: { x: Math.round(box.x) - 3, y: Math.round(box.y) + 12, width: 6, height: 1 },
+    });
+    return page.evaluate(
+      async (src) => {
+        const picture = new Image();
+        picture.src = src;
+        await picture.decode();
+        const g = new OffscreenCanvas(6, 1).getContext("2d");
+        g.drawImage(picture, 0, 0, 6, 1);
+        const { data } = g.getImageData(0, 0, 6, 1);
+        return Math.max(...[0, 1, 2].map((c) => Math.abs(data[c] - data[20 + c])));
+      },
+      `data:image/png;base64,${shot.toString("base64")}`,
+    );
+  };
+  expect(await step()).toBeLessThanOrEqual(4);
+  const scroller = page.locator('[data-slot="page-frame"]').first();
+  const scrollTo = async (top) => {
+    await scroller.evaluate((el, top) => el.scrollTo(0, top), top);
+    await expect(bar).toHaveAttribute("data-stuck", "");
+  };
+  await scrollTo(600);
+  expect(await step()).toBeLessThanOrEqual(4);
+  // Whatever is under it, the stuck bar looks the same.
+  const first = await bar.screenshot({ animations: "disabled" });
+  await scrollTo(700);
+  const second = await bar.screenshot({ animations: "disabled" });
+  expect(second.equals(first)).toBe(true);
+});

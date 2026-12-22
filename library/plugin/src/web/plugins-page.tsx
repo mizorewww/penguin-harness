@@ -180,6 +180,7 @@ import {
   appWindowPath,
   notifyPluginsChanged,
   toastInstall,
+  WallpaperCover,
   useOnPluginModulesChanged,
   usePluginModuleRequests,
   toastApiError,
@@ -2012,12 +2013,14 @@ export function PluginsPage() {
         <div
           data-testid="plugins-filter-bar"
           data-stuck={barStuck ? "" : undefined}
+          data-wallpaper-surface="canvas"
           className={cn(
             // A phone keeps the bar in the flow: stuck, its three lines would take a sixth of the screen.
-            "z-sticky -mx-1 -mt-2 flex flex-col gap-3 border-b border-transparent bg-background px-1 pt-2 sm:sticky sm:top-0",
+            "relative z-sticky -mx-1 -mt-2 flex flex-col gap-3 border-b border-transparent bg-background px-1 pt-2 sm:sticky sm:top-0",
             barStuck && "sm:border-border sm:pb-2",
           )}
         >
+          {barStuck && <WallpaperCover />}
           {/* The bar: search and layout toggle first, then how the results are grouped and sorted;
               on a phone the grouping and sort selects wrap to a full line underneath. */}
           <div className="flex flex-wrap items-center gap-2">

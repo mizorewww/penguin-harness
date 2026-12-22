@@ -36,6 +36,27 @@ export function backgroundStyle(image: string | null, settings: BackgroundSettin
   return backgroundLayerStyle(image, settings);
 }
 
+/**
+ * What a page's bar paints under its words while it is stuck and content scrolls past beneath it,
+ * over a wallpaper: the page colour and the image again, laid against the window exactly as the
+ * shell's own layer is. The bar then looks as clear as the page around it and still hides what
+ * passes. The bar is positioned, on a layer of its own, clear at rest
+ * (`data-wallpaper-surface="canvas"`), and renders this only while it is stuck. With no wallpaper
+ * this is nothing: the bar's own fill covers.
+ */
+export function WallpaperCover() {
+  const { image, settings } = useBackground();
+  if (image === null) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-behind overflow-hidden rounded-[inherit] bg-canvas"
+    >
+      <span className="absolute inset-0 bg-fixed" style={backgroundStyle(image, settings)} />
+    </span>
+  );
+}
+
 /** The stored background; storage that cannot even be reached reads as none. */
 function storedBackground(): ReturnType<typeof readBackground> {
   try {
