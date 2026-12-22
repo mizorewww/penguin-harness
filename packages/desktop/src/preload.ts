@@ -2,7 +2,8 @@
  * The main window's preload: the window-controls bridge and the downloads bridge, and nothing else. It runs sandboxed with
  * context isolation, and the page sees only what `contextBridge` hands it as `window.penguinWindow`:
  *
- * - `minimize()`, `toggleMaximize()` and `close()`;
+ * - `minimize()`, `toggleMaximize()` and `close()`, and `bringForward()`, for a notification that
+ *   was clicked while the window is hidden;
  * - `isMaximized()` and `onMaximizedChange(listener)`, which returns its own unsubscribe;
  * - `platform` and `bandHeight`, the title band's height in CSS pixels;
  * - `downloads`: hand the shell a URL on the page's own origin to download, hear each download's
@@ -67,6 +68,7 @@ contextBridge.exposeInMainWorld("penguinWindow", {
   minimize: send("minimize"),
   toggleMaximize: send("toggleMaximize"),
   close: send("close"),
+  bringForward: (): void => ipcRenderer.send(WINDOW_CONTROL_CHANNEL.bringForward),
   downloads: {
     list: (): Promise<ShellDownload[]> => ipcRenderer.invoke(DOWNLOAD_CHANNEL.list),
     onUpdate: (listener: (download: ShellDownload) => void): (() => void) => {

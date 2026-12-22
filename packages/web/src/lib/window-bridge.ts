@@ -21,6 +21,8 @@ export interface WindowBridge {
   minimize(): void;
   toggleMaximize(): void;
   close(): void;
+  /** Shows the window and puts it in front, also from the tray, where `window.focus()` does nothing. */
+  bringForward?(): void;
 }
 
 /** The bridge, when the page runs in the desktop shell's main window; null anywhere else. */
@@ -30,6 +32,12 @@ export function windowBridge(): WindowBridge | null {
   return bridge !== undefined && typeof bridge.toggleMaximize === "function"
     ? (bridge as WindowBridge)
     : null;
+}
+
+/** Puts the window this page is in before the user, who has just asked for it. */
+export function bringWindowForward(): void {
+  windowBridge()?.bringForward?.();
+  window.focus();
 }
 
 /** Whether the window is maximized, following every change the bridge reports. */

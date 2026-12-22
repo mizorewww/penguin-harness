@@ -1493,7 +1493,7 @@ if (!useInstalledProfile() || !app.requestSingleInstanceLock()) {
       });
       // The window-controls bridge's handlers: the one IPC channel the window has, open to its
       // own page alone (window-controls.ts).
-      installWindowControls(ipcMain, () => win, logLine);
+      installWindowControls(ipcMain, () => win, showMainWindow, logLine);
       // Downloads in the app's session, listed in the page's download panel (shell-downloads.ts).
       installShellDownloads({ session, ipcMain, app, shell }, () => win, logLine, fs.existsSync);
       // Standard menu plus native desktop-only actions.
