@@ -2,10 +2,11 @@
  * A model group's mark, the way the kit site draws vendor marks (packages/kit-site/src/site/brand-mark.tsx):
  * Simple Icons (CC0) in the brand's own colour, a near-black or near-white brand following the
  * text colour so it reads on both themes. PenguinHarness's own group, Penguin Go, wears the
- * product's logo. Simple Icons has no mark for OpenAI, Zhipu, Fireworks, SiliconFlow, Atlas Cloud,
- * Runcrate, TokenDance or Jina, and a brand mark is never drawn by hand; those, the custom group
- * and every user-defined group get the kit's one provider glyph (`ModelSelectorLogo` with no
- * logo: a box). No group is drawn as a letter of its name.
+ * product's logo. Simple Icons has no mark for OpenAI, TokenDance, SiliconFlow or Fireworks; theirs
+ * are the official ones upstream's `ProviderLogo` carries, in the text colour. A brand mark is
+ * never drawn by hand, so Zhipu and Atlas Cloud (which that component only approximates), Runcrate
+ * and Jina, the custom group and every user-defined group get the kit's one provider glyph
+ * (`ModelSelectorLogo` with no logo: a box). No group is drawn as a letter of its name.
  *
  * `ProviderMark` is the one way a group's logo is drawn in this library and the picker.
  */
@@ -16,13 +17,15 @@ import {
   siGooglegemini,
   siMinimax,
   siMoonshotai,
+  siOllama,
   siOpencode,
   siOpenrouter,
   siQwen,
   siVllm,
   type SimpleIcon,
 } from "simple-icons";
-import { ModelSelectorLogo, cn } from "@prismshadow/penguin-kit";
+import { AppIcon, ModelSelectorLogo, cn } from "@prismshadow/penguin-kit";
+import { ProviderLogo } from "@prismshadow/penguin-ui";
 import { PENGUIN_LOGO_URL } from "@prismshadow/penguin-web/internal";
 
 /** The groups PenguinHarness runs itself: they wear the product's own logo. */
@@ -34,6 +37,7 @@ const MARKS: Record<string, SimpleIcon> = {
   google: siGooglegemini,
   minimax: siMinimax,
   moonshot: siMoonshotai,
+  ollama: siOllama,
   "opencode-go": siOpencode,
   openrouter: siOpenrouter,
   "qwen-token-plan": siQwen,
@@ -55,8 +59,12 @@ export function brandColor(icon: SimpleIcon): string | null {
   return l < 0.03 || l > 0.8 ? null : `#${icon.hex}`;
 }
 
-/** The Simple Icons mark of a group as an svg, or null when Simple Icons has none. */
+/** The groups whose official mark is upstream's (`ProviderLogo`), as Simple Icons has none. */
+const OFFICIAL = new Set(["openai", "tokendance", "siliconflow", "fireworks"]);
+
+/** A group's own mark as an svg, or null when neither set has it. */
 export function brandMark(providerId: string): React.ReactElement | null {
+  if (OFFICIAL.has(providerId)) return <ProviderLogo provider={providerId} />;
   const icon = Object.hasOwn(MARKS, providerId) ? MARKS[providerId] : undefined;
   if (icon === undefined) return null;
   return (
@@ -95,4 +103,13 @@ export function ProviderMark({
       {...(OWN_GROUPS.has(id) && { src: PENGUIN_LOGO_URL })}
     />
   );
+}
+
+/** A brand's mark as a card's icon: in its own colour (ink, for one too dark or light) on the white app tile. */
+export function BrandTile({ id, size = 40 }: { id: keyof typeof MARKS; size?: number }) {
+  const icon = MARKS[id]!;
+  const ink = brandColor(icon) ?? "#1e2227";
+  // The mark over the middle of the tile, in the space the app drawings keep.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-9 -9 42 42"><path fill="${ink}" d="${icon.path}"/></svg>`;
+  return <AppIcon image={`data:image/svg+xml,${encodeURIComponent(svg)}`} size={size} />;
 }
