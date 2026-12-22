@@ -36,6 +36,7 @@ import {
   effectiveAccent,
 } from "@prismshadow/penguin-web/internal";
 import { BackgroundControls } from "./background-controls";
+import { InSlices } from "./in-slices";
 import { ThemePacksSection } from "./theme-packs-section";
 import {
   ContrastIcon,
@@ -178,7 +179,7 @@ export function AppearancePage() {
   );
 
   return (
-    <>
+    <InSlices first={1}>
       <SettingsCard title={S.settings.theme}>
         {builtinOnly ? (
           <SettingsRow
@@ -321,6 +322,6 @@ export function AppearancePage() {
         </SettingsRow>
       </SettingsCard>
       <ThemePacksSection />
-    </>
+    </InSlices>
   );
 }
