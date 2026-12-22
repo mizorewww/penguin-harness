@@ -5,6 +5,9 @@ on:
     branches: [kit/fast-build]
 permissions:
   contents: read
+concurrency:
+  group: kit-lab
+  cancel-in-progress: true
 jobs:
   lab:
     name: ${{ matrix.what }}
@@ -31,7 +34,7 @@ jobs:
       - run: cd tree && time pnpm install --frozen-lockfile --reporter=append-only | tail -3
       - name: Build, as Kit Checks does, and without declarations
         run: |
-          cd tree; F='--filter @prismshadow/penguin-server... --filter ./plugins/**'
+          set -f; cd tree; F='--filter @prismshadow/penguin-server... --filter ./plugins/**'
           if [ ${{ matrix.what }} = web ]; then time pnpm $F --reporter=ndjson build > $HOME/full.ndjson; node ../lab/.github/fast-build/table.mjs $HOME/full.ndjson | tail -50; git status --short | head; fi
           export PENGUIN_BUILD_JS_ONLY=1; time pnpm $F --reporter=ndjson build > $HOME/js.ndjson; node ../lab/.github/fast-build/table.mjs $HOME/js.ndjson | tail -50
       - if: matrix.what == 'web'
