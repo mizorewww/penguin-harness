@@ -3,14 +3,16 @@
  *
  * Given a member whose Agent has apps with names too long for a card, one of them failing to load,
  * When the page shows them wide, on a phone, and at the largest text,
- * Then the cards stand apart, and every name stays in its card in at most two lines, clear of the mark in the corner, and
- *   hovering a cut name shows it whole;
+ * Then the cards stand apart, a folder's icons stay in its card, and every name stays in its card
+ *   in at most two lines, clear of the mark in the corner, and hovering a cut name shows it whole;
  * and the cards stand under a section's rule with the section's gap, in the middle of the page
  *   beside its scrollbar, with icons that grow with the text;
  * and a folder of many apps scrolls inside the window, its corners following its cards';
  * and hovering and pressing a card each look different from rest and from each other, and a card
  *   let go of after a drag is at rest;
- * and the header's More tooltip is gone while its menu is open.
+ * and the header's More tooltip is gone while its menu is open;
+ * and beside an open sidebar in a narrow window, at the largest text, the header is one line with
+ *   its title whole and its buttons on the page.
  */
 import { test, expect } from "@playwright/test";
 import { provisionAndLogin } from "./auth.mjs";
@@ -175,6 +177,14 @@ for (const [width, textSize] of [
             faults.push(`${id}: over the mark`);
         }
       }
+      // A folder shows its apps' icons in one line; those without room are not drawn.
+      const folder = document.querySelector("li[data-folder] > button");
+      const icons = [...folder.querySelectorAll(".pk-app-icon")].map((el) =>
+        el.getBoundingClientRect(),
+      );
+      const line = icons.filter((r) => r.top < icons[0].bottom);
+      if (line.length < 2 || line.at(-1).right > folder.getBoundingClientRect().right - 8)
+        faults.push("the folder's icons leave its card");
       return faults;
     }, Object.keys(NAMED));
     expect(faults).toEqual([]);
@@ -334,6 +344,30 @@ test("a card let go of after a drag is at rest", async ({ page }) => {
       .map((el) => el.id),
   );
   expect(looks).toEqual([]);
+});
+
+test("the header is one line in a narrow window at the largest text", async ({ page }) => {
+  await provisionAndLogin(page.request, U, P);
+  await setAccountPrefs(page.request, { lang: "en" });
+  await open(page, { width: 800, textSize: "xl" });
+  const header = page.locator('[data-slot="page-header"]:has(button)');
+  const bar = await rect(page.locator('[data-slot="page-bar-row"]:visible'));
+  const title = header.getByRole("heading", { name: "App Center" });
+  const [name, field] = [
+    await rect(title),
+    await rect(header.locator('[data-slot="search-input"]')),
+  ];
+  expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(name.right).toBeLessThanOrEqual(field.left);
+  for (const button of await header.getByRole("button").all()) {
+    if (!(await button.isVisible())) continue;
+    const { left, right, top, bottom } = await rect(button);
+    expect(left).toBeGreaterThan(name.right);
+    expect(right).toBeLessThanOrEqual(bar.right);
+    expect(top).toBeGreaterThanOrEqual(bar.top);
+    expect(bottom).toBeLessThanOrEqual(bar.bottom);
+  }
+  await setAccountPrefs(page.request, { lang: "zh" });
 });
 
 test("the More tooltip is gone while its menu is open", async ({ page }) => {
