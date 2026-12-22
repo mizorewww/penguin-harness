@@ -6,6 +6,7 @@
  *   (page-switch.ts) neither fades.
  * - What leaves is marked and gives up the focus at once, but is made inert only when it is hidden:
  *   each element in it inherits that, so a long conversation would be styled again as a whole.
+ * - Once hidden it is at rest: no effect of it runs, and nothing in it can be drawn or animated.
  * - What leaves stays drawn until what arrives has faded in, then hides; a page that stands in for
  *   the arriving one stays for as long as it does.
  * - An app docked beside a conversation leaves from its dock's box, never from the whole page.
@@ -14,7 +15,7 @@
  * - A slot dropped in a change of page leaves no copy. One dropped beside a page that stays (an
  *   app closed in its dock) is put back to fade out where it stood.
  */
-import { act, createElement as h } from "react";
+import { act, createElement as h, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { layer } from "@prismshadow/penguin-ui";
@@ -78,9 +79,15 @@ function show(
 }
 /** The pages on screen in the workspace, as each page last read it. */
 const reads: Record<string, string> = {};
+/** The pages whose effects run now: a spinner's timer, a stream, a frame loop. */
+const running = new Set<string>();
 function Reads({ id }: { id: string }) {
   reads[id] = usePageWorkspace()!.layout.visible.join(" ");
-  return null;
+  useEffect(() => {
+    running.add(id);
+    return () => void running.delete(id);
+  }, [id]);
+  return h("p", null, id);
 }
 const slot = (page: OpenPage) =>
   host.querySelector<HTMLElement>(`[data-workspace-page="${page.id}"]`);
@@ -148,6 +155,21 @@ describe("PageSlot", () => {
     show(a, [a, agents]);
     expect(slot(a)!.hasAttribute("inert")).toBe(false);
     expect(slot(agents)!.hasAttribute("data-leaving")).toBe(true);
+  });
+
+  it("puts what left to rest: out of the layout, with nothing of it running", () => {
+    show(a, [a, agents]);
+    const words = slot(a)!.querySelector("p")!;
+    show(agents, [a, agents]);
+    // Its fade is not disturbed by the teardown of a whole transcript.
+    expect(running.has(a.id)).toBe(true);
+    act(() => void vi.advanceTimersByTime(232));
+    expect(running.has(a.id)).toBe(false);
+    expect(words.style.display).toBe("none");
+    show(a, [a, agents]);
+    expect(running.has(a.id)).toBe(true);
+    expect(slot(a)!.querySelector("p")).toBe(words);
+    expect(words.style.display).toBe("");
   });
 
   it("hides the page that left once the arriving one has faded in", () => {
