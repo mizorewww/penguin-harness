@@ -1,5 +1,5 @@
 #!/bin/bash
-# measure.sh <tree> <tag>: the app's build, step by step, with the seconds of each package.
+# measure.sh <tree> <tag> [electron-builder arguments]: the app's build, step by step, with the seconds of each package.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); O=$HOME/m/out-$2; mkdir -p "$O"; cd "$1"
 T0=$(date +%s); P=$T0
@@ -15,5 +15,5 @@ node scripts/preflight.mjs >"$O/preflight.log" 2>&1 || { cat "$O/preflight.log";
 say preflight "$2"
 pnpm run image 2>&1 | node "$HERE/stamp.mjs" "$O/image.log"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
 say image "$2"; cat "$O/image.log"
-CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dir --arm64 -c.mac.identity=null -c.publish=null 2>&1 | node "$HERE/stamp.mjs" "$O/eb.log"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder ${3:---mac dir --arm64 -c.mac.identity=null} -c.publish=null 2>&1 | node "$HERE/stamp.mjs" "$O/eb.log"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
 say electron-builder "$2"; cat "$O/eb.log"

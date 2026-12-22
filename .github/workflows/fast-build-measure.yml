@@ -2,8 +2,6 @@
 # change, one after the other, and compared file by file.
 name: Fast Build Measure
 on:
-  push:
-    branches: [kit/fast-build]
   workflow_dispatch:
 concurrency:
   group: fast-build-measure
