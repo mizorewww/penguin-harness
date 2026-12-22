@@ -701,6 +701,25 @@ export function useSessionStream(
   const staleWhileHiddenRef = useRef(false);
   /** Cancels the pending catch-up render (see the effect below); null when none is pending. */
   const catchUpRef = useRef<(() => void) | null>(null);
+  /** Cancels a render that is armed but not run; the model stays stale until something draws it. */
+  const dropPending = useCallback(() => {
+    if (rafRef.current === null && throttleRef.current === null && catchUpRef.current === null) {
+      return;
+    }
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    if (throttleRef.current !== null) window.clearTimeout(throttleRef.current);
+    catchUpRef.current?.();
+    rafRef.current = null;
+    throttleRef.current = null;
+    catchUpRef.current = null;
+    staleWhileHiddenRef.current = true;
+  }, []);
+  /** Draws the model whole, in place of whatever render was still to come. */
+  const drawModel = useCallback(() => {
+    dropPending();
+    staleWhileHiddenRef.current = false;
+    setVersion((v) => v + 1);
+  }, [dropPending]);
   const bump = useCallback(() => {
     if (documentHidden()) {
       staleWhileHiddenRef.current = true;
@@ -740,32 +759,17 @@ export function useSessionStream(
   // compaction) is current by the time the press is handled.
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const cancelCatchUp = () => {
-      catchUpRef.current?.();
-      catchUpRef.current = null;
-    };
     const catchUp = () => {
-      cancelCatchUp();
       lastBumpAtRef.current = Date.now();
-      setVersion((v) => v + 1);
+      drawModel();
     };
     const onPress = () => {
       if (catchUpRef.current !== null) flushSync(catchUp);
     };
     const onVisibility = () => {
       if (documentHidden()) {
-        // A frame or flush armed before the page hid: it would land on return as a second render.
-        if (rafRef.current !== null || throttleRef.current !== null) {
-          if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-          if (throttleRef.current !== null) window.clearTimeout(throttleRef.current);
-          rafRef.current = null;
-          throttleRef.current = null;
-          staleWhileHiddenRef.current = true;
-        }
-        if (catchUpRef.current !== null) {
-          cancelCatchUp();
-          staleWhileHiddenRef.current = true;
-        }
+        // A frame or flush armed before the page hid would land on return as a second render.
+        dropPending();
         return;
       }
       if (!staleWhileHiddenRef.current || catchUpRef.current !== null) return;
@@ -785,11 +789,13 @@ export function useSessionStream(
       };
     };
     document.addEventListener("visibilitychange", onVisibility);
+    // A conversation switched away from before it had caught up catches up when it is back.
+    onVisibility();
     return () => {
-      cancelCatchUp();
+      dropPending();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [dropPending, drawModel]);
 
   useEffect(() => {
     if (!sessionId) {
@@ -810,7 +816,7 @@ export function useSessionStream(
       setGoal(null);
       setTransfer(NO_TRANSFER);
       setPendingTick((t) => t + 1);
-      setVersion((v) => v + 1);
+      drawModel();
       return;
     }
     if (held) {
@@ -993,7 +999,7 @@ export function useSessionStream(
         setError(restored.error, restored.errorCause);
         setTaskState(restored.taskState);
         setPendingTick((t) => t + 1);
-        setVersion((v) => v + 1);
+        drawModel();
       };
       if (!sameOwner) {
         startTransition(applyRestored);
@@ -1083,14 +1089,7 @@ export function useSessionStream(
       return () => {
         openedRef.current = null;
         goalFetchStale = true;
-        if (rafRef.current !== null) {
-          cancelAnimationFrame(rafRef.current);
-          rafRef.current = null;
-        }
-        if (throttleRef.current !== null) {
-          window.clearTimeout(throttleRef.current);
-          throttleRef.current = null;
-        }
+        dropPending();
         const ctrl = parked.controller;
         controllerRef.current = null;
         parkOnCleanup(ctrl, parked.sink, conn, connHooks);
@@ -1101,7 +1100,7 @@ export function useSessionStream(
     disposeIfNotParked(controllerRef.current);
     controllerRef.current = null;
     lastEventIdRef.current = null;
-    setVersion((v) => v + 1);
+    drawModel();
     setDescribes({ sessionId, source });
     setLoading(true);
     setError(null);
@@ -1203,14 +1202,7 @@ export function useSessionStream(
       openedRef.current = null;
       goalFetchStale = true;
       window.clearTimeout(slow);
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-      if (throttleRef.current !== null) {
-        window.clearTimeout(throttleRef.current);
-        throttleRef.current = null;
-      }
+      dropPending();
       controllerRef.current = null;
       parkOnCleanup(controller, sink, conn, connHooks);
     };

@@ -22,8 +22,19 @@
  * - Given a running session parked behind a hidden page, when events arrive, then the parked
  *   controller keeps them, and re-opening it after the return draws them without a reload or a
  *   reconnect.
+ * - Given events arrived while hidden, when the conversation changes to another before the return,
+ *   then the return draws nothing more: the change drew the new one whole.
+ * - Given a run that ended while hidden, when the conversation is switched away from right after
+ *   the return, before the catch-up has run, then switching back draws what arrived.
  */
-import { Profiler, createElement as h, startTransition, useEffect, useState } from "react";
+import {
+  Activity,
+  Profiler,
+  createElement as h,
+  startTransition,
+  useEffect,
+  useState,
+} from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assistantText } from "@prismshadow/amsp";
 import type { SessionStatus } from "@prismshadow/penguin-server/api";
@@ -405,5 +416,42 @@ describe("useSessionStream behind a hidden page", () => {
     );
     await runFrames();
     expect(texts(latest).at(-1)).toBe("live again");
+  });
+
+  it("draws nothing more on return when the conversation changed while hidden", async () => {
+    const { rerender } = await mount(h(Probe, { sessionId: "sess-hidden-from" }));
+    await run(() => finishHistory(0));
+    await run(() => mocks.liveCalls[0]!.handlers.onServerEvent(taskState("running"), "e-1"));
+    await runFrames();
+    setVisibility("hidden");
+    await run(() => mocks.liveCalls[0]!.handlers.onRecord(assistantText("away"), "e-2"));
+    await rerender(h(Probe, { sessionId: "sess-hidden-to" }));
+    const before = renders;
+
+    await returnToFront();
+    expect(renders).toBe(before);
+  });
+
+  it("draws what arrived when a switch away came before the catch-up", async () => {
+    const shown = (mode: "visible" | "hidden") =>
+      h(Activity, { mode, children: h(Probe, { sessionId: "sess-hidden-switch" }) });
+    const { rerender } = await mount(shown("visible"));
+    await run(() => finishHistory(0));
+    await run(() => mocks.liveCalls[0]!.handlers.onServerEvent(taskState("running"), "e-1"));
+    await runFrames();
+    setVisibility("hidden");
+    await run(() => {
+      mocks.liveCalls[0]!.handlers.onRecord(assistantText("away"), "e-2");
+      mocks.liveCalls[0]!.handlers.onServerEvent(taskState("idle"), "e-3");
+    });
+    const version = latest!.version;
+
+    await run(() => setVisibility("visible"));
+    await rerender(shown("hidden"));
+    await runFrames();
+    await rerender(shown("visible"));
+    await runFrames();
+    expect(latest!.version).toBeGreaterThan(version);
+    expect(texts(latest)).toContain("away");
   });
 });
