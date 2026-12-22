@@ -16,8 +16,8 @@ import { setAccountPrefs } from "./account-prefs.mjs";
 
 const BASE = process.env.BASE_URL;
 const PASSWORD = "password123";
-/** The part of the card a fill has to cover to be a page-sized surface. */
-const PAGE_SIZED = 0.08;
+/** The part of the card a fill has to cover to be seen as a patch on it: a page's top bar has 6%. */
+const PAGE_SIZED = 0.05;
 /** What stands on the page as a surface of its own and stays opaque: in light, white like the page. */
 const OWN_SURFACES = [
   '[data-testid="dock-terminal-body"]',

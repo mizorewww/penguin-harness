@@ -1904,7 +1904,7 @@ export function ModelsPage() {
       <PageHeader
         data-stuck={headerStuck ? "" : undefined}
         // The rule under the header fades in as it sticks and out as it settles.
-        className={`bg-background z-sticky -my-3 border-b py-3 transition-[border-color] duration-(--duration-spring-effects-fast) ease-(--ease-spring-effects-fast) @min-[40rem]/page-frame:sticky @min-[40rem]/page-frame:top-0 ${
+        className={`bg-page data-stuck:bg-background z-sticky -my-3 border-b py-3 transition-[border-color] duration-(--duration-spring-effects-fast) ease-(--ease-spring-effects-fast) @min-[40rem]/page-frame:sticky @min-[40rem]/page-frame:top-0 ${
           headerStuck ? "border-border" : "border-transparent"
         }`}
       >
@@ -2306,7 +2306,9 @@ export function ModelsPage() {
 
       {/* The add, confirm-first from both entries — the header button and the notice: the
           body is what an add does and leaves alone, over the list of exactly what it adds. */}
-      <DialogPresence when={presetDelta && syncConfirmOpen && presetHost ? { presetDelta, presetHost } : null}>
+      <DialogPresence
+        when={presetDelta && syncConfirmOpen && presetHost ? { presetDelta, presetHost } : null}
+      >
         {({ presetDelta, presetHost }, presence) => (
           <AddNewModelsConfirm
             {...presence}
@@ -4760,9 +4762,7 @@ function ModelDialog({
                   key={level}
                   value={level}
                   disabled={
-                    !optInByOverride &&
-                    chosenThinking.length <= 2 &&
-                    chosenThinking.includes(level)
+                    !optInByOverride && chosenThinking.length <= 2 && chosenThinking.includes(level)
                   }
                 >
                   {thinkingLevelName(chipRow, level)}

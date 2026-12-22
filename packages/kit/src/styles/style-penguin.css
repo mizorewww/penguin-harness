@@ -4590,7 +4590,7 @@
   /* A bar like shadcn's site header (dashboard-01), on the canvas with a hairline under it; the
      title is a component heading, 500. The height is fixed, never derived from padding. */
   .pk-chat-header {
-    @apply h-(--pane-header-height) min-h-(--pane-header-height) gap-2 border-b bg-background px-4 py-0;
+    @apply h-(--pane-header-height) min-h-(--pane-header-height) gap-2 border-b bg-page px-4 py-0;
   }
 
   .pk-chat-header-content {
