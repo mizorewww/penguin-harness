@@ -82,6 +82,14 @@ it("stays behind the route's own column, at rest", async () => {
   expect(own().dataset.at).toBe("/chat/a");
 });
 
+it("is never the last child, with or without the route's column", async () => {
+  // Becoming one, or no longer being one, has the browser style every row in it again.
+  const last = () => own().closest("div")!.parentElement!.lastElementChild!;
+  expect(last().contains(own())).toBe(false);
+  await go("/settings/general");
+  expect(last().contains(own())).toBe(false);
+});
+
 it("is back as it was in the commit that leaves, and is told where the app is after it", async () => {
   const mounted = own();
   await go("/settings/general");

@@ -57,6 +57,9 @@ export function withRouteSidebar<P extends SidebarColumnProps | SidebarRailProps
           <Own {...props} />
         </KeptView>
         {Route && <Route {...props} />}
+        {/* The app's column is never the last child, whichever shows: becoming one had its rows
+            styled again (`:last-child`) in the frame that answers the click. */}
+        <div hidden />
       </div>
     );
   }
