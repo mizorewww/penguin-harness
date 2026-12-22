@@ -40,12 +40,19 @@
 /* The desktop window's top row: inert in a browser. */
 @import "./window-chrome.css";
 
-/* The main column's white sheet is Frost's own. A pack built on Frost that names no main column
-   has its page colour there, so an imported theme that sets only `--ui-canvas` still shows it; a
-   pack that names one wins by layer. */
+/* The main column's white sheet belongs to Frost's own page colour. A pack built on Frost that
+   changes the page colour and names no main column shows that colour there; one that leaves the
+   page colour alone, such as a pack that only changes the accent, keeps the white sheet. A pack
+   that names a main column wins by layer. Without `if()` (Safari, Firefox) the main column takes
+   the page colour in both cases. */
 @layer ui-base {
   :root[data-theme-base="modern"]:not([data-theme="modern"]) {
     --ui-shell-main-bg: var(--ui-canvas);
+  }
+  @supports (color: if(else: red)) {
+    :root[data-theme-base="modern"]:not([data-theme="modern"]) {
+      --ui-shell-main-bg: if(style(--ui-canvas: #fafafa): #ffffff; else: var(--ui-canvas));
+    }
   }
 }
 
