@@ -5,19 +5,25 @@
  * inside", and of a rule that ends in `[data-slot=x]` "anything with a data-slot". Either restyled
  * a long conversation as a whole each time a page came or went. Such a rule ends in a class.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { REPO_ROOT } from "./helpers/roots";
 
 const MARKS = "data-(?:arriving|pane|leaving|stands|composer-held|page-switch|page-wait)";
-const SHEETS = [
-  "packages/kit/src/styles/tokens.css",
-  "packages/web/src/styles.css",
-  "packages/web/src/lib/page-slot.tsx",
-  "library/session/src/web/chat/task-stats-line.tsx",
-  "library/workspace/src/web/page-workspace/composer-hold.ts",
-];
+/** Every stylesheet, and every file that can hold a class name. */
+const SOURCES = [
+  "packages/kit/src",
+  "packages/ui/src",
+  "packages/web/src",
+  "library",
+  "plugins",
+].flatMap((dir) =>
+  execFileSync("git", ["ls-files", "--", dir], { cwd: REPO_ROOT, encoding: "utf8" })
+    .split("\n")
+    .filter((file) => /\/src\/.*\.(css|tsx?)$/.test(file) && !/\/test\//.test(file)),
+);
 
 /** Rules, in a sheet or a class name, that go on from a mark to an element they name by no class. */
 function coarse(source: string): string[] {
@@ -31,8 +37,16 @@ function coarse(source: string): string[] {
 }
 
 describe("the marks on a page", () => {
-  it.each(SHEETS)("reach what they are about by its class: %s", (file) => {
-    expect(coarse(readFileSync(join(REPO_ROOT, file), "utf8"))).toEqual([]);
+  it("reach what they are about by its class", () => {
+    expect(SOURCES.length).toBeGreaterThan(500);
+    const found = SOURCES.flatMap((file) => {
+      const path = join(REPO_ROOT, file);
+      // A file deleted and not committed yet is still listed.
+      return existsSync(path)
+        ? coarse(readFileSync(path, "utf8")).map((rule) => `${file}: ${rule}`)
+        : [];
+    });
+    expect(found).toEqual([]);
   });
 
   it("the check sees the shapes that did it", () => {
