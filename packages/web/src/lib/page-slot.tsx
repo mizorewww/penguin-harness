@@ -171,8 +171,8 @@ export function PageSlot({
   // leaves in front, in its own box: the conversation behind it may be staying.
   if (!shown && !box) style.zIndex = -1;
   if (veiled) style.opacity = 0;
-  // In a dock the page is a panel's content, and a full page has no row over it.
-  const content = <PageUnderRow off={docked || fullScreen}>{children}</PageUnderRow>;
+  // In a dock the page is a panel's content.
+  const content = <PageUnderRow off={docked}>{children}</PageUnderRow>;
   const activate = () => {
     if (page && shown && !focused) workspace.focus(page);
   };
