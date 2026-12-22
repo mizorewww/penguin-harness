@@ -58,7 +58,7 @@ import {
 import { LAUNCHER_COLUMN_CLEARANCE } from "./launcher-geometry";
 import { useFadePresence } from "./dock-motion";
 import { dockTransitionMs } from "./use-dock-mount";
-import { ToolIcon } from "./tool-icon";
+import { MENU_ICON_PX, ToolIcon } from "./tool-icon";
 
 export interface DockLauncherProps {
   /** A pending approval inside a subagent: the warning dot rides the ball and the agents entry. */
@@ -295,7 +295,11 @@ function FloatingLauncher({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="dock-launcher-hide" onClick={hide.choose}>
                   {/* A command, not a tool: a line glyph, in the middle of the tools' icon column. */}
-                  <span aria-hidden className="flex size-5 items-center justify-center">
+                  <span
+                    aria-hidden
+                    style={{ width: MENU_ICON_PX }}
+                    className="flex items-center justify-center"
+                  >
                     <HideIcon />
                   </span>
                   {hide.label}
