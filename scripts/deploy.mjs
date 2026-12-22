@@ -30,6 +30,10 @@
  *   PENGUIN_ADMIN_PASSWORD=… node scripts/deploy.mjs https://box.example.com
  *   node scripts/deploy.mjs --out /tmp/version.gz
  *
+ * `--skip-tables` takes the generated tables and the plugins' docs as the last build left them:
+ * for a caller that has just built every package from the sources it stands on. Without it they
+ * are written again here, whatever is there.
+ *
  * A target that has already committed this exact build is left alone: the push would only make
  * it import the same platform as another generation (see deploy-same-build.mjs). `--force`
  * pushes anyway.
@@ -117,9 +121,9 @@ async function compiledIdentity() {
 function usage(problem) {
   console.error(
     `${problem}\n\n` +
-      "Usage: PENGUIN_ADMIN_PASSWORD=… node scripts/deploy.mjs <port|url> [--skip-web-build] [--force]\n" +
+      "Usage: PENGUIN_ADMIN_PASSWORD=… node scripts/deploy.mjs <port|url> [--skip-web-build] [--skip-tables] [--force]\n" +
       "       PENGUIN_API_TOKEN=$(cat <root>/api-token) node scripts/deploy.mjs <port|url>\n" +
-      "       node scripts/deploy.mjs --out <file> [--skip-web-build]\n" +
+      "       node scripts/deploy.mjs --out <file> [--skip-web-build] [--skip-tables]\n" +
       "  <port>  a port on this machine (an ssh -L tunnel to the target runtime, or a local server)\n" +
       "  <url>   a full origin, when the target is not reached over loopback\n" +
       "  <file>  where to write the version instead of pushing it (gzipped upgrade body)\n" +
@@ -130,6 +134,8 @@ function usage(problem) {
 
 const args = process.argv.slice(2);
 const skipWebBuild = args.includes("--skip-web-build");
+/** Every package has just been built: its tables are this revision's. */
+const skipTables = args.includes("--skip-tables");
 /** Override same-build skipping and allow a push that leaves unsupported plugins out. */
 const force = args.includes("--force");
 const outIndex = args.indexOf("--out");
@@ -264,14 +270,11 @@ async function targetRunsThisBuild(auth, build) {
 }
 
 /**
- * Compiles one entry to a self-contained ESM file, every npm dependency inlined (see
- * push-bundle.mjs, which holds the options).
+ * Writes the tables the bundles inline: once for both of them, each of which reads the same.
  */
-async function compileEntry(entry, outfile) {
-  if (!fs.existsSync(entry)) throw new Error(`compile entry missing: ${entry}`);
+function writeTables() {
   // The platform and the CLI each import their generated interface table; make sure both
   // are current.
-  const { execFileSync } = await import("node:child_process");
   // So are the tables the CLI's shipped modules boot against (a plugin's `cli-ifaces.json`,
   // which the CLI bundle inlines): each is written by its plugin's own build, rerun here so a
   // push never carries the one an earlier build left.
@@ -327,6 +330,14 @@ async function compileEntry(entry, outfile) {
       args.push("--components-out", path.join(ROOT, "packages/cli/src/cli-commands.gen.ts"));
     execFileSync(process.execPath, args, { stdio: "inherit" });
   }
+}
+
+/**
+ * Compiles one entry to a self-contained ESM file, every npm dependency inlined (see
+ * push-bundle.mjs, which holds the options). Its tables are written before (writeTables).
+ */
+async function compileEntry(entry, outfile) {
+  if (!fs.existsSync(entry)) throw new Error(`compile entry missing: ${entry}`);
   await compilePushBundle(pushBundleOptions(entry, outfile));
 }
 
@@ -449,7 +460,7 @@ async function readNativeAssets() {
   // The skill/hook plugin LIBRARY this build was made with. Without it the target reads the
   // library of whatever program booted the platform, so a plugin newer than that program is
   // never offered there (see scripts/library-payload.mjs).
-  const library = await libraryPayload(ROOT);
+  const library = await libraryPayload(ROOT, { build: !skipTables });
   try {
     files["archives/library.tgz"] = await packArchive(library.entries);
   } finally {
@@ -502,8 +513,12 @@ async function main() {
   }
 
   log("compiling platform + cli…");
-  await compileEntry(PLATFORM_ENTRY, PLATFORM_BUNDLE);
-  await compileEntry(CLI_ENTRY, CLI_BUNDLE);
+  if (skipTables) log("reusing the existing tables");
+  else writeTables();
+  await Promise.all([
+    compileEntry(PLATFORM_ENTRY, PLATFORM_BUNDLE),
+    compileEntry(CLI_ENTRY, CLI_BUNDLE),
+  ]);
 
   const files = await readWebManifest();
   const assets = await readNativeAssets();
