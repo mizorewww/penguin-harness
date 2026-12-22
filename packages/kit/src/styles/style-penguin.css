@@ -379,6 +379,7 @@
     margin-top: --spacing(-2);
     font-size: var(--text-xs);
     line-height: var(--leading-snug);
+    text-wrap: balance;
     color: var(--muted-foreground);
   }
 
