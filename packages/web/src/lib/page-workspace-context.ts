@@ -69,14 +69,16 @@ export const FullScreenContext = createContext(false);
 export const useFullScreen = () => use(FullScreenContext);
 
 /**
- * The open pages and the one on screen, for the sidebar, which lists them: the arrangement (focus,
- * order of use) changes with every visit, a commit after the address, and is none of its business.
+ * Which apps are open, and which of them is on screen (null: none), for the sidebar. The
+ * conversations have their own list, and where each app is and the arrangement (focus, order of
+ * use) change with every visit, a commit after the address: none of it is the sidebar's business.
+ * So a page's `id` and `kind` are current here; its address may be an older one.
  */
-export const OpenPagesContext = createContext<{
+export const OpenAppsContext = createContext<{
   pages: readonly OpenPage[];
   currentId: string | null;
 } | null>(null);
-export const useOpenPages = () => use(OpenPagesContext);
+export const useOpenApps = () => use(OpenAppsContext);
 
 /**
  * Latest mounted PageWorkspace snapshot for event-driven consumers (e.g. sidebar row context menus)

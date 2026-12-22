@@ -174,6 +174,15 @@ function viewTransitionPlaying(): boolean {
 /** Whether a shell has left the document before: the next one to mount fades in. */
 let shellLeft = false;
 
+/**
+ * Desktop shell only (gated inside): system notification when a task finishes while the window is
+ * unfocused. Apart from the layout, which would render whole for every change to a Session.
+ */
+function CompletionNotifications(): null {
+  useCompletionNotifications();
+  return null;
+}
+
 function ShellLayout({ renderRoute }: LayoutProps) {
   const fullScreen = useFullScreen();
   // Going full screen (or back) drops or restores the shell around the page. The router plays
@@ -207,9 +216,6 @@ function ShellLayout({ renderRoute }: LayoutProps) {
   const background = useBackground();
   const { user, sessionVia } = useAuth();
   const { sidebar, drafts } = webAppDeps.useDeps();
-  // Desktop shell only (gated inside): system notification when a task finishes while
-  // the window is unfocused.
-  useCompletionNotifications();
   // Desktop shell only: keeps the tray menu in the language this window is in.
   useTrayLocale();
   const layers = useWebAppLayers();
@@ -519,6 +525,7 @@ function ShellLayout({ renderRoute }: LayoutProps) {
             />
           </SidebarInset>
         </AppShellBody>
+        <CompletionNotifications />
         {/* The update flow's owner (its polling and toasts; the account menu's App info row and
             the update button open Settings › About) and the one-time notice after an update. */}
         <UpdateFlowOwner />
