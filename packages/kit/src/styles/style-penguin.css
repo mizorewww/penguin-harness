@@ -2503,8 +2503,11 @@
     @apply [&_th]:shadow-[inset_0_-1px_0_var(--border)];
   }
 
+  /* The last row clears the ink its cells draw with, rather than restyling them (`tr:last-child > *`):
+     a rule that goes on from `:last-child` to any element makes the browser restyle everything
+     inside whatever becomes, or stops being, a last child, a whole transcript included. */
   .pk-table-body {
-    @apply [&_tr:last-child>*]:shadow-[inset_0_-1px_0_transparent];
+    @apply [&_tr:last-child]:[--table-rule:transparent];
   }
 
   /* A footer row carries its rule on top: the last body row has none. */
@@ -2513,7 +2516,7 @@
   }
 
   .pk-table-row {
-    @apply hover:bg-muted/50 data-[state=selected]:bg-muted *:shadow-[inset_0_-1px_0_var(--border)];
+    @apply hover:bg-muted/50 data-[state=selected]:bg-muted [--table-rule:var(--border)] *:shadow-[inset_0_-1px_0_var(--table-rule)];
   }
 
   /* A header cell reads as a label, not as data: 13px in muted ink over 14px body cells, so the

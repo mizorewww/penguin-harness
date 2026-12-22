@@ -314,11 +314,16 @@ export function renderMainChatBody(scope: MainChatView, toolbar: ReactNode) {
                             </PathCapsulesProvider>
                           )}
                           {/* The right dock's floating launcher: rides this body's right edge
-                              while that dock is hidden, and opens its panels in one click. */}
-                          <DockLauncher
-                            agentsPending={anySubagentPending}
-                            active={scope.paneFocused}
-                          />
+                              while that dock is hidden, and opens its panels in one click.
+                              Its box stays while it comes and goes, so the transcript beside it
+                              never becomes, or stops being, the last child: rules keyed on that
+                              would be matched again through every message. */}
+                          <div className="contents">
+                            <DockLauncher
+                              agentsPending={anySubagentPending}
+                              active={scope.paneFocused}
+                            />
+                          </div>
                           <RequestFailureDialog
                             failure={failureShown}
                             sessionId={selected?.sessionId ?? null}
