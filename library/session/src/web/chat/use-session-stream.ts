@@ -756,7 +756,9 @@ export function useSessionStream(
   // than riding along with the first navigation after the return (the router renders those as
   // transitions, and React renders pending transitions together). A press that comes before it
   // draws it first, so what reads the model on `version` (a thinking switch held behind a
-  // compaction) is current by the time the press is handled.
+  // compaction) is current by the time the press is handled. The render is kept short however much
+  // was missed: the transcript mounts the rest of the rows and of a long reply's text over the
+  // frames after it (catch-up-rows.ts, useStreamReveal).
   useEffect(() => {
     if (typeof document === "undefined") return;
     const catchUp = () => {
