@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
  * every conversation, so sending the first message leaves the composer exactly where it was.
  * The transcript's box — its side pads and its stable scrollbar gutter, as MessageStream's
  * scroller — so the notices and the composer share the transcript's centred column to the
- * pixel. It sits on the sheet with no fill or rule of its own (`bg-background` is the sheet's
+ * pixel. It sits on the sheet with no fill or rule of its own (`bg-page` is the sheet's
  * own tone, there for a wallpaper to clear): the raised card on its tray is what stands out.
  * What goes above the composer (a notice, the goal bar, the home's waiting row) grows the foot
  * upward; the composer keeps its place at the bottom.
@@ -15,7 +15,7 @@ export function ComposerFooter({ children }: { children: ReactNode }) {
     <div
       data-slot="composer-footer"
       data-wallpaper-surface="canvas"
-      className="shrink-0 overflow-hidden bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] scrollbar-thin [scrollbar-gutter:stable] md:px-6 md:pb-3"
+      className="shrink-0 overflow-hidden bg-page px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] scrollbar-thin [scrollbar-gutter:stable] md:px-6 md:pb-3"
     >
       <div data-fold-column="" className="mx-auto max-w-3xl">
         {children}
