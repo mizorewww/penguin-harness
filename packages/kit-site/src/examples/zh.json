@@ -2694,5 +2694,12 @@
  "Cost Center": "成本中心",
  "AI Slides": "AI PPT",
  "Apps": "应用",
- "{0}, update available": "{0}，有可用更新"
+ "{0}, update available": "{0}，有可用更新",
+ "Daily brief": "每日简报",
+ "Yesterday’s changes and today’s open items": "昨天的变化和今天待办的事",
+ "Weekly review": "每周回顾",
+ "What the week finished and what is left": "这一周完成了什么，还剩什么",
+ "Update monitor": "更新监控",
+ "A note when a page or a release changes": "网页或版本有变化时提醒你",
+ "Ideas": "点子"
 }

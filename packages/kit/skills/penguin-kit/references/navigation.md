@@ -755,7 +755,7 @@ Screen readers name the handle from `SortableItemLabel`, such as “Drag to reor
 
 Large cards for the places a person goes to, an app library’s grid.
 
-- Exports: `DestinationGrid`, `DestinationItem`, `DestinationCard`, `DestinationCardTitle`, `DestinationCardIcon`, `DestinationCardBadge`
+- Exports: `DestinationGrid`, `DestinationItem`, `DestinationCard`, `DestinationCardTitle`, `DestinationCardDescription`, `DestinationCardIcon`, `DestinationCardBadge`
 - Full page, every example's source inline: `/docs/components/destination-grid.md` on the kit site
 
 ### Usage
@@ -764,6 +764,7 @@ Large cards for the places a person goes to, an app library’s grid.
 import {
   AppIcon,
   DestinationCard,
+  DestinationCardDescription,
   DestinationCardIcon,
   DestinationCardTitle,
   DestinationGrid,
@@ -791,8 +792,9 @@ DestinationGrid
 └── DestinationItem
     └── DestinationCard
         ├── DestinationCardTitle
+        ├── DestinationCardDescription
         ├── DestinationCardIcon
         └── DestinationCardBadge
 ```
 
-Use it where every item is a place to open, named in a few words. A list with descriptions, figures or actions on each row is an [Item](data-display.md#item) list or an [Entity Card](data-display.md#entity-card) grid instead.
+Use it where every item is a place to open, named in a few words, or an idea to start from. A list with figures or actions on each row is an [Item](data-display.md#item) list or an [Entity Card](data-display.md#entity-card) grid instead.

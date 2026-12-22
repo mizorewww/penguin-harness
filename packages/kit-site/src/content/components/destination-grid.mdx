@@ -20,6 +20,7 @@ Each card holds the name at the top-left and an [App Icon](/docs/components/app-
 import {
   AppIcon,
   DestinationCard,
+  DestinationCardDescription,
   DestinationCardIcon,
   DestinationCardTitle,
   DestinationGrid,
@@ -47,11 +48,18 @@ DestinationGrid
 └── DestinationItem
     └── DestinationCard
         ├── DestinationCardTitle
+        ├── DestinationCardDescription
         ├── DestinationCardIcon
         └── DestinationCardBadge
 ```
 
-Use it where every item is a place to open, named in a few words. A list with descriptions, figures or actions on each row is an [Item](/docs/components/item) list or an [Entity Card](/docs/components/entity-card) grid instead.
+Use it where every item is a place to open, named in a few words, or an idea to start from. A list with figures or actions on each row is an [Item](/docs/components/item) list or an [Entity Card](/docs/components/entity-card) grid instead.
+
+## Ideas to start from
+
+For a suggestion or an example prompt, `DestinationCardDescription` says under the name what it does, and the card is then as tall as its content. When a press fills a form in place of opening something, pass `aria-pressed`: the picked card shows a ring.
+
+<ComponentPreview name="destination-grid-ideas" />
 
 ## Badge
 
@@ -81,4 +89,4 @@ A `button`; pass `render={<a href="…" />}` for a link. Takes every button prop
 | `data-drop`    | `"before" \| "after" \| "into"`   | -       |
 | `data-lifted`  | `boolean`                         | -       |
 
-`DestinationGrid`, `DestinationCardTitle`, `DestinationCardIcon` and `DestinationCardBadge` take their element’s props.
+`DestinationGrid`, `DestinationCardTitle`, `DestinationCardDescription`, `DestinationCardIcon` and `DestinationCardBadge` take their element’s props.

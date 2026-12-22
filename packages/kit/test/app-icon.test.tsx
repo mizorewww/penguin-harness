@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { HandIcon } from "lucide-react"
@@ -7,6 +9,7 @@ import { AppIcon } from "../src/components/app-icon"
 import {
   DestinationCard,
   DestinationCardBadge,
+  DestinationCardDescription,
   DestinationCardIcon,
   DestinationCardTitle,
   DestinationGrid,
@@ -102,6 +105,24 @@ it("draws a third party's mark white on its tile, and its picture until it fails
   // Our own drawing wins over anything a manifest brings.
   show(<AppIcon app="models" image="/colour.png" mark={HandIcon} />)
   expect(src(icons()[0]!)).toMatch(/models\.purple\.svg/)
+})
+
+it("draws an idea's own icon, and says under a card's name what it does and whether it is picked", () => {
+  show(
+    <DestinationCard aria-pressed>
+      <DestinationCardTitle>Daily brief</DestinationCardTitle>
+      <DestinationCardDescription>Yesterday, summarized</DestinationCardDescription>
+      <DestinationCardIcon>
+        <AppIcon app="idea/daily-brief" size={40} />
+      </DestinationCardIcon>
+    </DestinationCard>
+  )
+  expect(src(icons()[0]!)).toMatch(/idea--daily-brief\.white\.svg/)
+  const description = host.querySelector<HTMLElement>(".pk-destination-card-description")!
+  expect(description.dataset.slot).toBe("destination-card-description")
+  // A picked card is drawn from its own pressed state, so no caller sets a class for it.
+  const css = readFileSync(join(import.meta.dirname, "../src/styles/style-penguin.css"), "utf8")
+  expect(css).toMatch(/\.pk-destination-card\[aria-pressed="?true"?\]/)
 })
 
 it("lays destination cards in a list, marks a drag, and opens on a press", () => {

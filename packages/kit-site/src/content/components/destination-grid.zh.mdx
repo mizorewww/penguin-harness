@@ -6,7 +6,7 @@ base: base
 component: true
 ---
 
-{/* en: sha256:31866ecc111e */}
+{/* en: sha256:d0f4ff8047ea */}
 
 <ComponentPreview name="destination-grid-demo" />
 
@@ -22,6 +22,7 @@ component: true
 import {
   AppIcon,
   DestinationCard,
+  DestinationCardDescription,
   DestinationCardIcon,
   DestinationCardTitle,
   DestinationGrid,
@@ -49,11 +50,18 @@ DestinationGrid
 └── DestinationItem
     └── DestinationCard
         ├── DestinationCardTitle
+        ├── DestinationCardDescription
         ├── DestinationCardIcon
         └── DestinationCardBadge
 ```
 
-每一项都是一个可以打开的地方、名字只有几个字时用它。每行带说明、数字或操作的列表，改用[列表项](/docs/components/item) Item 或[实体卡片](/docs/components/entity-card) Entity Card 网格。
+每一项都是一个可以打开的地方、名字只有几个字，或者是一个可以从它开始的点子时用它。每行带数字或操作的列表，改用[列表项](/docs/components/item) Item 或[实体卡片](/docs/components/entity-card) Entity Card 网格。
+
+## 可以从它开始的点子 \{#ideas-to-start-from\}
+
+用于建议或示例提示词时，`DestinationCardDescription` 在名称下面说明它做什么，卡片的高度随内容而定。按下后是填表而不是打开某处时，传 `aria-pressed`：选中的卡片会有一圈描边。
+
+<ComponentPreview name="destination-grid-ideas" />
 
 ## 角标 \{#badge\}
 
@@ -83,4 +91,4 @@ DestinationGrid
 | `data-drop` | `"before" \| "after" \| "into"` | - |
 | `data-lifted` | `boolean` | - |
 
-`DestinationGrid`、`DestinationCardTitle`、`DestinationCardIcon` 和 `DestinationCardBadge` 接受各自元素的属性。
+`DestinationGrid`、`DestinationCardTitle`、`DestinationCardDescription`、`DestinationCardIcon` 和 `DestinationCardBadge` 接受各自元素的属性。

@@ -6,6 +6,11 @@ import { cn } from "../lib/utils"
 // soft cards, the name at the top-left and the icon (an AppIcon) at the bottom-left, nothing else.
 // Two columns on a phone, more as the width allows.
 //
+// A card that offers something to start from (a suggested schedule, an example prompt) may say in
+// a line under its name what it does (DestinationCardDescription); it is then as tall as its
+// content. One that fills a form in place of opening takes `aria-pressed`, and shows a ring while
+// it is the one picked.
+//
 // A DestinationItem is the list item. It marks a drag over it with `data-drop`: "before" or
 // "after" draws a line in the gap beside it, "into" a ring round its card; `data-lifted` dims the
 // one being dragged. The caller runs the drag (HTML drag and drop, a sortable list) and only sets
@@ -14,6 +19,7 @@ import { cn } from "../lib/utils"
 const DestinationGrid = part("ul", "pk-destination-grid")
 const DestinationItem = part("li", "pk-destination-item")
 const DestinationCardTitle = part("span", "pk-destination-card-title")
+const DestinationCardDescription = part("span", "pk-destination-card-description")
 const DestinationCardIcon = part("span", "pk-destination-card-icon")
 /** The card's top-end corner: an update dot, a state mark. */
 const DestinationCardBadge = part("span", "pk-destination-card-badge")
@@ -32,6 +38,7 @@ export {
   DestinationItem,
   DestinationCard,
   DestinationCardTitle,
+  DestinationCardDescription,
   DestinationCardIcon,
   DestinationCardBadge,
 }

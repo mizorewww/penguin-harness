@@ -369,6 +369,31 @@
     padding-inline-end: --spacing(5);
   }
 
+  /* A card that says what it does: the name takes the lines it has, and the card its height. */
+  .pk-destination-card-description {
+    margin-top: --spacing(-2);
+    font-size: var(--text-xs);
+    line-height: var(--leading-snug);
+    color: var(--muted-foreground);
+  }
+
+  .pk-destination-card:has(> .pk-destination-card-description) {
+    aspect-ratio: auto;
+    > .pk-destination-card-title {
+      min-height: 0;
+    }
+  }
+
+  .pk-destination-card[aria-pressed=true] {
+    outline: 2px solid var(--foreground);
+    outline-offset: -2px;
+  }
+
+  .pk-destination-card:disabled {
+    pointer-events: none;
+    opacity: 0.5;
+  }
+
   .pk-destination-card-icon {
     position: relative;
     display: flex;
