@@ -3,8 +3,8 @@
  *
  * - Given Frost over the material, in light and in dark, then the content card is see-through, a
  *   step less than the sidebar beside it, and no page-sized surface on it paints the page's colour
- *   again: that would lie over the desktop as a denser patch. A terminal's screen is a surface of
- *   its own and stays opaque.
+ *   again: that would lie over the desktop as a denser patch. Cards, a settings group, the composer
+ *   and a terminal's screen are surfaces of their own and stay opaque.
  * - Given a window too narrow for the card, then the page takes the card's fill itself.
  * - Given "Reduce transparency", or a pack that asks for no material, then the page is opaque.
  */
@@ -16,6 +16,13 @@ const BASE = process.env.BASE_URL;
 const PASSWORD = "password123";
 /** The part of the card a fill has to cover to be a page-sized surface. */
 const PAGE_SIZED = 0.08;
+/** What stands on the page as a surface of its own and stays opaque: in light, white like the page. */
+const OWN_SURFACES = [
+  '[data-testid="dock-terminal-body"]',
+  '[data-slot="card"]',
+  '[data-slot="inset-group-content"]',
+  '[data-slot="prompt-input-group"]',
+].join(",");
 
 const PAGES = [
   "/chat/new",
@@ -51,7 +58,7 @@ function standInBridge() {
 }
 
 /** The card's fill, the sidebar's, and what in the card paints the page's colour over a wide part. */
-function readSurfaces(pageSized) {
+function readSurfaces({ pageSized, ownSurfaces }) {
   const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const rgba = (color) => {
     probe.clearRect(0, 0, 1, 1);
@@ -72,7 +79,7 @@ function readSurfaces(pageSized) {
   const near = (a, b) => a.every((channel, i) => Math.abs(channel - b[i]) <= 2);
   const patches = [];
   for (const el of inset.querySelectorAll("*")) {
-    if (el.closest('[data-testid="dock-terminal-body"]')) continue;
+    if (el.closest(ownSurfaces)) continue;
     const r = el.getBoundingClientRect();
     if (r.width * r.height < box.width * box.height * pageSized) continue;
     if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
@@ -88,7 +95,8 @@ function readSurfaces(pageSized) {
     patches,
   };
 }
-const surfaces = (page) => page.evaluate(readSurfaces, PAGE_SIZED);
+const surfaces = (page) =>
+  page.evaluate(readSurfaces, { pageSized: PAGE_SIZED, ownSurfaces: OWN_SURFACES });
 
 /** A signed-in user in one theme and mode, on a conversation of its own. */
 async function open(page, name, prefs) {
@@ -117,31 +125,45 @@ async function open(page, name, prefs) {
   return chat;
 }
 
+/** Only the card paints the page, and it is a step denser than the sidebar. */
+async function onlyTheCard(page, where) {
+  await page.waitForTimeout(600);
+  const seen = await surfaces(page);
+  expect.soft(seen.material, where).toBe(true);
+  expect.soft(seen.card, `${where}: the card lets the desktop through`).toBeLessThan(0.9);
+  expect.soft(seen.card, `${where}: less than the sidebar`).toBeGreaterThan(seen.sidebar + 0.1);
+  expect.soft(seen.inset, where).toBe(0);
+  expect.soft(seen.patches, where).toEqual([]);
+}
+
 for (const themeMode of ["light", "dark"]) {
-  test(`only the card paints the page over the material: ${themeMode}`, async ({ page }) => {
-    test.setTimeout(180_000);
-    const chat = await open(page, `material_${themeMode}`, { themeId: "modern", themeMode });
-    const check = async (where) => {
-      await page.waitForTimeout(600);
-      const seen = await surfaces(page);
-      expect(seen.material, where).toBe(true);
-      expect(seen.card, `${where}: the card lets the desktop through`).toBeLessThan(0.9);
-      expect(seen.card, `${where}: less than the sidebar`).toBeGreaterThan(seen.sidebar + 0.1);
-      expect(seen.inset, where).toBe(0);
-      expect(seen.patches, where).toEqual([]);
-    };
-    await check("a conversation");
+  const frost = { themeId: "modern", themeMode };
+
+  test(`only the card paints the page beside a dock: ${themeMode}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const chat = await open(page, `material_dock_${themeMode}`, frost);
+    await onlyTheCard(page, "a conversation");
     for (const kind of ["workspace", "terminal", "trace", "memory", "agents"])
       for (const side of ["right", "bottom"]) {
+        // The dock's layout is kept per conversation: each round starts without one.
+        await page.evaluate(() => localStorage.removeItem("penguin.dock.layout"));
         await page.goto(`${BASE}${chat}`);
         await page.getByTestId(`dock-toggle-${side}`).click();
-        await page.getByTestId(`dock-pick-${kind}`).first().click();
-        await check(`the ${kind} dock, ${side}`);
+        const dock = page.locator(
+          `[data-testid="dock"][data-position="${side}"][data-open="true"]`,
+        );
+        await dock.getByTestId(`dock-pick-${kind}`).click({ timeout: 20_000 });
+        await onlyTheCard(page, `the ${kind} dock, ${side}`);
       }
+  });
+
+  test(`only the card paints the page on every page: ${themeMode}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await open(page, `material_pages_${themeMode}`, frost);
     for (const path of PAGES) {
       await page.goto(`${BASE}${path}`);
       await expect(page.locator(".ui-shell")).toBeVisible();
-      await check(path);
+      await onlyTheCard(page, path);
     }
   });
 }
