@@ -6,8 +6,7 @@ on:
     branches: [kit/fast-build]
   workflow_dispatch:
 concurrency:
-  group: fast-build-measure-linux
-  cancel-in-progress: true
+  group: fast-build-measure-linux-${{ github.sha }}
 permissions:
   contents: read
 env:
@@ -20,9 +19,11 @@ jobs:
       matrix:
         # Tree "c" is <new>. Tree "a" is <new> with the scripts of <old>, or <old> itself where whole.
         include:
-          - { what: ui-packs, run: packs, new: 1125c9f541cf8735124eeda59477ce3b244904b5, old: 30b0f3d3e }
-          - { what: ui-locks, run: locks, new: 1125c9f541cf8735124eeda59477ce3b244904b5, old: 30b0f3d3e }
-          - { what: ui-app, run: app, new: 1125c9f541cf8735124eeda59477ce3b244904b5, old: 30b0f3d3e }
+          - { what: main-app, run: app, new: 07d25019d8db1a5a8ac4577b78d0d86003762e64, old: 1e5583e4b690ecaf428a5dd0746ba5fd1cae1cb1, whole: true }
+          - { what: main-packs, run: packs, new: 07d25019d8db1a5a8ac4577b78d0d86003762e64, old: be09e5604339cd2427ee283b05d2293e38857a82 }
+          - { what: main-locks, run: locks, new: 07d25019d8db1a5a8ac4577b78d0d86003762e64, old: be09e5604339cd2427ee283b05d2293e38857a82 }
+          - { what: main-full, run: full, new: 07d25019d8db1a5a8ac4577b78d0d86003762e64, old: 1e5583e4b690ecaf428a5dd0746ba5fd1cae1cb1, whole: true }
+          - { what: main-tests, run: tests, new: 07d25019d8db1a5a8ac4577b78d0d86003762e64 }
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
