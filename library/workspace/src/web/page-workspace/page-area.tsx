@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useLocation, useNavigationType, type Location } from "react-router";
+import { useLocation, type Location } from "react-router";
 import {
   ErrorBoundary,
   RescuePanel,
@@ -21,7 +21,6 @@ import { ScopedChat } from "./scoped-chat";
 import { useAppDockDrop } from "./app-dock-drop";
 import { WorkbenchDirectory } from "./workbench-directory";
 import { reducedMotion, timing, usePresence } from "../motion";
-import { dropRoute, visitRoute, type KeptRoute } from "./kept-routes";
 import { MAX_MOUNTED_SESSIONS, selectMountedPages } from "./session-mount-cap";
 
 /** A hidden page keeps its own history entry. DraftView uses that entry's key to
@@ -143,30 +142,7 @@ export function PageArea({
     return () => window.removeEventListener("blur", onBlur);
   }, []);
   const here = location.pathname + location.search + location.hash;
-  // A page that is not a workspace page (Agents, Settings) has a slot of its own, and the last
-  // few left keep theirs (kept-routes.ts), so all pages change the same way and going back to
-  // one builds nothing.
   const mainRef = useRef<HTMLElement>(null);
-  const routePath = current ? null : location.pathname;
-  const navigation = useNavigationType();
-  const [routes, setRoutes] = useState<{
-    scope: string;
-    shown: string | null;
-    kept: readonly KeptRoute[];
-  }>({ scope: "", shown: null, kept: [] });
-  const routeScope = `${workspace.accountScope}:${workspace.scope}`;
-  if (routes.shown !== routePath || routes.scope !== routeScope) {
-    // Another account's or Project's pages go with it.
-    let kept = routes.scope === routeScope ? routes.kept : [];
-    // An address that only passed on to another (`/settings` to its category) is no page to keep,
-    // nor is one left with a dialog or menu open: it closes with the page, as it always has.
-    if (routes.shown !== null && routes.shown !== routePath)
-      if (navigation === "REPLACE" || kitLayerOpen()) kept = dropRoute(kept, routes.shown);
-    if (routePath !== null) kept = visitRoute(kept, routePath);
-    setRoutes({ scope: routeScope, shown: routePath, kept });
-  }
-  // The page the area opened on does not fade in: nothing animates on load.
-  const [openedOn] = useState(routePath);
   // The full-page exit fades in with the full page and out when it ends; it keeps its last way
   // out while it leaves.
   const ballBox = useRef<HTMLDivElement>(null);
@@ -268,7 +244,7 @@ export function PageArea({
   );
   // The page there when the area opens is built with it; one opened later, after its slot.
   const opened = useRef(false);
-  const drawn = routes.kept.length + pages.length > 0;
+  const drawn = !current || pages.length > 0;
   useEffect(() => {
     if (drawn) opened.current = true;
   }, [drawn]);
@@ -286,23 +262,21 @@ export function PageArea({
           the first or the last child would have its whole page styled again (`:first-child`,
           `:last-child`), in the very frame that answers the click. */}
       <div hidden />
-      {routes.kept.map((route) => (
+      {/* A page that is not a workspace page (Agents, Settings) is there while it is on screen. It
+          is not kept as the open pages are: it was written to read what it shows as it mounts, and
+          brought back it would show what it had, then clear it to read again. */}
+      {!current && (
         <PageSlot
-          key={JSON.stringify(["route", workspace.accountScope, route.path])}
-          id={`route:${route.path}`}
-          route={{ shown: route.path === routePath, still: route.path === openedOn }}
+          key={`route:${location.pathname}`}
+          id={`route:${location.pathname}`}
+          route
           atOnce={!opened.current}
         >
           <ErrorBoundary fallback={(error) => <RescuePanel error={error} />}>
-            <PageRoute
-              path={route.path === routePath ? here : route.path}
-              active={route.path === routePath}
-              location={location}
-              renderRoute={renderRoute}
-            />
+            <PageRoute path={here} active location={location} renderRoute={renderRoute} />
           </ErrorBoundary>
         </PageSlot>
-      ))}
+      )}
       {pages.map((page) => (
         <PageSlot
           key={JSON.stringify([

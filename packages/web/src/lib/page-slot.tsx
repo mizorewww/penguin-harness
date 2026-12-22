@@ -81,16 +81,17 @@ export function PageSlot({
   id,
   keepRunning = false,
   atOnce = false,
-  route,
+  route = false,
   children,
 }: {
   id: string;
   keepRunning?: boolean;
   /** Builds the page with its slot, not after it: for what is there when the app opens. */
   atOnce?: boolean;
-  /** A page outside the workspace layout (Agents, Settings): whether it is the one on screen, and
-   * whether it is the page the app opened on, which does not fade in. */
-  route?: { shown: boolean; still: boolean };
+  /** A page outside the workspace layout (Agents, Settings). It is there while it is on screen and
+   * goes at once, so the first frame after the click already shows the change; opened later than
+   * the app itself (`atOnce`), it fades in. */
+  route?: boolean;
   children: ReactNode;
 }) {
   const workspace = usePageWorkspace();
@@ -102,26 +103,27 @@ export function PageSlot({
   const fullScreen = !!workspace.exitFullScreen;
   const pair = fullScreen ? null : sessionAppPair(layout);
   const docked = pair?.app.id === id;
-  const shown = route
-    ? route.shown
-    : !!current &&
+  const shown =
+    route ||
+    (!!current &&
       (fullScreen
         ? id === current.id
         : docked
           ? !!bounds && bounds.width > 0 && bounds.height > 0 && !contextualDockPage(pair.app.path)
-          : side >= 0 && (!!pair || id === layout.focus));
-  const focused = shown && (!!route || layout.focus === id);
+          : side >= 0 && (!!pair || id === layout.focus)));
+  const focused = shown && (route || layout.focus === id);
   // A page leaving stays drawn (its Activity visible) until its fade has run.
   const slotRef = useRef<HTMLDivElement>(null);
   // A slot its parent drops while it is on screen (an app's window closed, a stand-in replaced)
   // fades out where it stood rather than vanishing.
   useLayoutEffect(() => {
+    if (route) return;
     const slot = slotRef.current;
     return () => {
       // One already away has nothing left to show, and asking its style would lay the page out.
       if (slot?.dataset.pageAway === undefined) leaveInPlace(slot);
     };
-  }, []);
+  }, [route]);
   const [lingering, setLingering] = useState(false);
   const [wasShown, setWasShown] = useState(shown);
   // Each return to the front, counted: one that lands mid-fade finds the Activity still visible.
@@ -168,7 +170,7 @@ export function PageSlot({
   }, [standIn]);
   // A page opened for the first time fades in once it is built.
   const built = useBuilt(keepRunning || atOnce);
-  const veiled = !built || (standIn && !standInDue);
+  const [still] = useState(route && atOnce);
   const style: CSSProperties =
     docked && bounds
       ? {
@@ -198,7 +200,7 @@ export function PageSlot({
   if (keepRunning || (awake && upToDate)) last.current = now;
   const presence = useRef(shown);
   presence.current = shown && (keepRunning || upToDate);
-  if (veiled) style.opacity = 0;
+  if (!built || (standIn && !standInDue)) style.opacity = 0;
   const activate = () => {
     if (page && shown && !focused) workspace.focus(page);
   };
@@ -215,7 +217,7 @@ export function PageSlot({
       className={cn(
         "absolute inset-0 min-w-0",
         SLOT_FADE,
-        !route?.still && "starting:opacity-0",
+        !still && "starting:opacity-0",
         !shown && (keepRunning ? "pointer-events-none opacity-0" : SLOT_AWAY),
         hidden && (keepRunning ? "invisible" : VIEW_AT_REST),
       )}

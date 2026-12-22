@@ -9,7 +9,7 @@
  *   nothing in it; coming back, it is told the current ones once its first frame is drawn, or at
  *   once by a key or a press inside it. The page it replaces is told after that frame too.
  * - The keyboard leaves with the page.
- * - A page outside the workspace layout (`route`) is shown by its own word.
+ * - A page outside the workspace layout (`route`) is there while it is on screen.
  *
  * And one just opened: its page is built after the slot, clear until it is there, or at once by a
  * key; the page the app opens on is built with it.
@@ -44,11 +44,7 @@ function Page({ name, note }: { name: string; note: string }) {
   return h("section", { "data-n": n }, h("textarea", { "aria-label": name }), note);
 }
 
-async function show(
-  current: OpenPage | null,
-  note = "",
-  route?: { shown: boolean; still: boolean },
-) {
+async function show(current: OpenPage | null, note = "", route?: { atOnce: boolean }) {
   const workspace = {
     layout: { pages: [a, b], visible: current ? [current.id] : [], focus: current?.id ?? null },
     current,
@@ -61,7 +57,8 @@ async function show(
         { value: workspace },
         h(PageSlot, { key: "a", id: a.id, children: h(Page, { name: "a", note }) }),
         h(PageSlot, { key: "b", id: b.id, children: h(Page, { name: "b", note }) }),
-        route && h(PageSlot, { key: "r", id: "route:/agents", route, children: "Agents" }),
+        route &&
+          h(PageSlot, { key: "r", id: "route:/agents", route: true, ...route, children: "Agents" }),
       ),
     ),
   );
@@ -220,14 +217,14 @@ describe("a page just opened", () => {
 });
 
 describe("a page outside the workspace layout", () => {
-  it("is shown by its own word, and fades in unless the app opened on it", async () => {
-    await show(null, "", { shown: true, still: true });
-    const page = () => host.querySelector<HTMLElement>("[data-page-route]")!;
-    expect(page().hasAttribute("data-page-away")).toBe(false);
-    expect(page().className).not.toContain("starting:opacity-0");
-    await show(a, "", { shown: false, still: false });
-    expect(page().hasAttribute("data-page-away")).toBe(true);
-    expect(page().className).toContain("starting:opacity-0");
-    expect(slot(a).hasAttribute("data-page-away")).toBe(false);
+  it("goes at once, and fades in unless the app opened on it", async () => {
+    const page = () => host.querySelector<HTMLElement>("[data-page-route]");
+    await show(null, "", { atOnce: true });
+    expect(page()!.className).not.toContain("starting:opacity-0");
+    await show(a);
+    expect(page()).toBeNull();
+    expect(host.textContent).not.toContain("Agents");
+    await show(null, "", { atOnce: false });
+    expect(page()!.className).toContain("starting:opacity-0");
   });
 });
