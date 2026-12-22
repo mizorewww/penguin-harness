@@ -12,12 +12,15 @@ import type { ReactNode } from "react";
  * The transcript is read right down to what stands here: the foot's top pad (room for the card's
  * shadow) lies over the transcript's last lines, clear and letting the pointer through, instead
  * of leaving a strip of the page between them.
+ *
+ * `chat-foot` names it for the page area, which holds it in place through the first send
+ * (page-workspace/composer-hold.ts).
  */
 export function ComposerFooter({ children }: { children: ReactNode }) {
   return (
     <div
       data-slot="composer-footer"
-      className="pointer-events-none relative -mt-3 shrink-0 overflow-hidden px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] scrollbar-thin [scrollbar-gutter:stable] md:px-6 md:pb-3"
+      className="chat-foot pointer-events-none relative -mt-3 shrink-0 overflow-hidden px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] scrollbar-thin [scrollbar-gutter:stable] md:px-6 md:pb-3"
     >
       <div className="pointer-events-auto mx-auto max-w-3xl">{children}</div>
     </div>

@@ -8,12 +8,15 @@
 import { layer } from "@prismshadow/penguin-ui";
 import { fadeOut } from "@prismshadow/penguin-kit";
 
-/** The chat page's foot (ComposerFooter), by either of the names it is drawn under. */
-const FOOT = ":is([data-slot=composer-footer], [data-slot=prompt-input-dock])";
+/** The chat page's foot (ComposerFooter). */
+const FOOT = ".chat-foot";
 
-/** For the page area: the arriving composer is not drawn under the picture that stands for it. */
-export const HOLDING =
-  "[&[data-composer-held]_[data-pane]_:is([data-slot=composer-footer],[data-slot=prompt-input-dock])]:opacity-0";
+/**
+ * For the page area: the arriving composer is not drawn under the picture that stands for it. Its
+ * target is a class: of a rule that ends in `[data-slot=x]` the browser remembers only that it
+ * reaches elements with a `data-slot`, and restyles them all whenever a page comes or goes.
+ */
+export const HOLDING = "[&[data-composer-held]_[data-pane]_.chat-foot]:opacity-0";
 
 /**
  * What stands where a conversation's messages will be: skeletons, or where they come from, while
