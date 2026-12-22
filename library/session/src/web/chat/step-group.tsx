@@ -163,7 +163,8 @@ export function SessionStepGroup({
       pending={steps.some((item) => stepNeedsAction(item, ctx)) || revealedForFind}
       stepNavigation={{ elapsed: S.chat.workElapsed, revealAll: revealedForFind }}
       {...(persistKey !== undefined ? { persistKey } : {})}
-      {...(rows.length > 0 || expandable ? { rows } : {})}
+      // Steps still to mount count: a card that gains its body later would lose its place.
+      {...(steps.length > 0 || rows.length > 0 || expandable ? { rows } : {})}
     />
   );
 }

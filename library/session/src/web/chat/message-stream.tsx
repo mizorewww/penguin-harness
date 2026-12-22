@@ -62,6 +62,7 @@ import { interactiveReplyIndex } from "./a2ui-reply";
 import { readOnlyActions } from "./a2ui-answered";
 
 import { SessionWorkGroup, isWorkItem } from "./work-group";
+import { stepNeedsAction } from "./step-group";
 import { ElidedBodiesContext } from "./elided-body";
 import { HistoryTransferLine } from "./history-loading";
 import { createStreamFollow, followToBottom, stickToBottom } from "./stream-follow";
@@ -411,6 +412,12 @@ export function MessageItems({ items, ctx }: { items: ChatItem[]; ctx: StreamRen
   // Back from a hidden window, the rows it missed mount in steps. A search needs them all.
   const catchUp = useCatchUpRows(items);
   const waits = virtualCtx?.disabled === true ? undefined : catchUp.waits;
+  /** Nothing of the segment is mounted yet, a group's head included. */
+  const segWaits = (seg: Seg): boolean =>
+    waits !== undefined &&
+    (seg.type === "group"
+      ? seg.items.every((item) => waits(item.id) && !stepNeedsAction(item, ctx))
+      : waits(seg.item.id));
   const paintedRef = enterCtx?.paintedRef;
   const risingParentsRef = enterCtx?.risingParentsRef;
   // A turn's footer enters on its own only into a turn already there: when the turn arrives with
@@ -440,7 +447,7 @@ export function MessageItems({ items, ctx }: { items: ChatItem[]; ctx: StreamRen
   const stopped = tail?.kind === "abort" ? stoppedTurnMessage(items, tailAt) : null;
 
   const renderSeg = (seg: Seg, i: number, suppressEnter = false): ReactNode =>
-    seg.type === "single" && waits?.(seg.item.id) === true ? null : seg.type === "group" ? (
+    segWaits(seg) ? null : seg.type === "group" ? (
       <SessionWorkGroup
         key={`wg-${seg.items[0]!.id}`}
         items={seg.items}

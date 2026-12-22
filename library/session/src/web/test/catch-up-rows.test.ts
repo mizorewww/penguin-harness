@@ -6,6 +6,8 @@
  * - Given a run that called 40 tools while the page was hidden, when the page is back, then the
  *   newest CATCH_UP_ROWS rows mount first, each frame mounts at most as many more, going back
  *   from there, and every row is there in the end, in order, once.
+ * - Given a run that says a line before each call, so that every call is a group of its own, then
+ *   lines and groups come in the same way, a group's head with its first row.
  * - Given the rows are still coming in, then the group's head counts every step at once, and a
  *   step that waits for the reader's approval is there from the first render.
  * - Given the run streams on or the page hides again before every row is in, then every row is
@@ -148,6 +150,28 @@ describe("the rows missed behind a hidden window", () => {
       mounted = now.length;
     }
     expect(rows()).toEqual(range(2, 45));
+  });
+
+  it("mounts a run of short replies and calls a few at a time too", async () => {
+    const reply = (id: number): ChatItem => ({
+      kind: "assistant_text",
+      id,
+      text: `line-${id}.`,
+      streaming: false,
+    });
+    const steps = (last: number): ChatItem[] => [
+      prompt,
+      ...Array.from({ length: last - 1 }, (_, i) => (i % 2 === 0 ? reply(i + 2) : tool(i + 2))),
+    ];
+    const lines = () => document.querySelectorAll("[data-reveal][data-state]").length;
+    const groups = () => document.querySelectorAll('[data-slot="activity-card"]').length;
+    const { rerender } = await mount(page(steps(5)));
+    await show("hidden");
+    await show("visible");
+    await rerender(page(steps(45)));
+    expect([lines(), groups()]).toEqual([2 + CATCH_UP_ROWS / 2, 2 + CATCH_UP_ROWS / 2]);
+    for (let i = 0; i < 6; i += 1) await frame();
+    expect([lines(), groups()]).toEqual([22, 22]);
   });
 
   it("shows a step that waits for approval at once", async () => {
