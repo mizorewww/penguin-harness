@@ -75,10 +75,7 @@ export function WorkbenchDirectory({ path }: { path: string }) {
     };
   }, [agentId, machineId, projectId, safe]);
   return (
-    <section
-      aria-label={S.pageWorkspace.workbenches}
-      className="h-full overflow-auto bg-background p-4"
-    >
+    <section aria-label={S.pageWorkspace.workbenches} className="h-full overflow-auto bg-page p-4">
       <h2 className="mb-3 text-sm font-semibold">{S.pageWorkspace.workbenches}</h2>
       {failure ??
         (safe || rows?.length === 0 ? (

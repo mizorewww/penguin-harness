@@ -731,13 +731,21 @@
    the page down to the shell and lays the chrome's translucent fill there; the theme's own recipe
    for the shell's field is replaced by that fill. A head pinned over the sidebar's list has no
    fill of its own, which would lie over the material twice and band the list: what it covers is
-   cut off at its edge instead (session-list/sticky-heads.tsx). The content pane, the dock, menus
-   and dialogs keep their own opaque fills. */
+   cut off at its edge instead (session-list/sticky-heads.tsx). The card lays the page's
+   translucent fill on that one, and nothing inside it paints the page again: a page-sized surface
+   is `bg-page`, clear here. Menus, dialogs and the other floating layers keep their opaque
+   fills. */
 @media not (prefers-reduced-transparency: reduce) {
   :root[data-vibrancy] .ui-shell {
     background-color: var(--sidebar-vibrant);
   }
   :root[data-vibrancy] [data-slot="sidebar-container"] .sticky {
     background-color: transparent;
+  }
+  :root[data-vibrancy] .shell-card {
+    background-color: var(--background-vibrant);
+  }
+  :root[data-vibrancy] .shell-card[data-recessed] {
+    background-color: color-mix(in srgb, var(--surface) 25%, var(--background-vibrant));
   }
 }

@@ -2014,7 +2014,7 @@ export function PluginsPage() {
           data-stuck={barStuck ? "" : undefined}
           className={cn(
             // A phone keeps the bar in the flow: stuck, its three lines would take a sixth of the screen.
-            "z-sticky -mx-1 -mt-2 flex flex-col gap-3 border-b border-transparent bg-background px-1 pt-2 sm:sticky sm:top-0",
+            "z-sticky -mx-1 -mt-2 flex flex-col gap-3 border-b border-transparent bg-page px-1 pt-2 data-stuck:bg-background sm:sticky sm:top-0",
             barStuck && "sm:border-border sm:pb-2",
           )}
         >

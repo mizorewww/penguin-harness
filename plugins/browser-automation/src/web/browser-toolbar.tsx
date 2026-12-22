@@ -171,7 +171,7 @@ export function AgentBusyMark({
 /** The toolbar's frame: the kit's sub-bar under the tab strip, ruled off from the page. */
 export function ToolbarRow({ children }: { children: ReactNode }) {
   return (
-    <DockSubBar size="sm" className="bg-background">
+    <DockSubBar size="sm" className="bg-page">
       {children}
     </DockSubBar>
   );

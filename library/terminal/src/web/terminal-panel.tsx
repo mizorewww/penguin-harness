@@ -223,7 +223,7 @@ export function TerminalPanel({
       data-testid="terminal-panel"
       value={shown}
       onValueChange={(id: string) => selectTerminal(id, scope)}
-      className={`h-full min-h-0 bg-background text-foreground ${chrome.root.className}`}
+      className={`h-full min-h-0 bg-page text-foreground ${chrome.root.className}`}
       style={chrome.root.style}
     >
       {items.length > 0 && (

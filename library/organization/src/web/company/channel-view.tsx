@@ -786,7 +786,7 @@ export function ChannelView() {
           // Beside the stream from md up; over it on a phone (later in order, so it paints on top).
           <aside
             aria-label={S.company.citedFile.panel}
-            className="absolute inset-0 bg-background md:static md:w-[min(36rem,45%)] md:shrink-0 md:border-s"
+            className="absolute inset-0 bg-background md:static md:bg-page md:w-[min(36rem,45%)] md:shrink-0 md:border-s"
           >
             <CitedFilePreview
               projectId={projectId}

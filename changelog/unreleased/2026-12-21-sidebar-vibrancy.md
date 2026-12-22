@@ -6,7 +6,7 @@
 
 [中文版](2026-12-21-sidebar-vibrancy.zh.md)
 
-On macOS, with the Frost theme, the desktop window's sidebar and the chrome around the content pane are translucent over the system's sidebar material, as in Finder or Mail. The content pane, the dock, menus and dialogs stay opaque.
+On macOS, with the Frost theme, the desktop window's sidebar and the chrome around the content pane are translucent over the system's sidebar material, as in Finder or Mail. The page shows it faintly too; menus and dialogs stay opaque.
 
 ## Details
 
