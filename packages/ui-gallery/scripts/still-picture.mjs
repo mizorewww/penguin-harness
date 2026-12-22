@@ -63,3 +63,46 @@ export async function settled(page, { quiet = 1500, limit = 30_000 } = {}) {
     last = now;
   }
 }
+
+/**
+ * How the browser is started. On Linux, headless Chromium fits glyphs to whole pixels, which makes
+ * text run wider than on macOS until a line breaks at another word; without hinting both lay it out
+ * alike. Elsewhere the flag changes nothing.
+ */
+export const LAUNCH = { args: ["--font-render-hinting=none"] };
+
+/** The windows a surface is photographed in: CSS pixels, and device pixels to each. */
+export const VIEWS = {
+  desktop: { width: 1440, height: 900, scale: 1 },
+  phone: { width: 390, height: 844, scale: 2 },
+};
+
+/**
+ * Opens a surface of the Gallery as its picture shows it, on the capture's date, and waits until
+ * the page stands still. `base` is the served framed document (`…/app.html`); the page's own
+ * context gives the window (`VIEWS`) and the timezone (`CAPTURE_CLOCK`). A page opened before
+ * keeps its date, so one page can be led through many surfaces.
+ */
+export async function openSurface(page, base, surface, { mode, lang, quiet } = {}) {
+  const url = new URL(base);
+  const { route, signedOut, open, window, company } = surface;
+  const query = {
+    route,
+    mode,
+    lang,
+    still: "1",
+    auth: signedOut && "out",
+    open,
+    window,
+    company: company && "1",
+  };
+  for (const [name, value] of Object.entries(query)) if (value) url.searchParams.set(name, value);
+  // A machine at work on other things is slow, not wrong.
+  const timeout = 120_000;
+  await page.goto(url.href, { waitUntil: "load", timeout });
+  await page.waitForSelector("html[data-gallery-ready]", { timeout });
+  // A surface that opens Settings is not ready until its page is on screen.
+  if (open) await page.waitForSelector("[data-settings-page]", { timeout });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await settled(page, { quiet });
+}
