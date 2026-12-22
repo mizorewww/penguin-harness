@@ -69,7 +69,7 @@ import type { AppCenterShortcut } from "@prismshadow/penguin-library-workbench";
 import {
   Alert,
   AlertAction,
-  AlertDescription,
+  AlertTitle,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -844,7 +844,7 @@ export function AppCenterPage() {
           {error !== null && (
             <Alert variant="destructive">
               <CircleAlertIcon />
-              <AlertDescription>{error}</AlertDescription>
+              <AlertTitle>{error}</AlertTitle>
               <AlertAction>
                 <Button variant="outline" size="sm" onClick={reload}>
                   {S.workbenches.retryHistory}
