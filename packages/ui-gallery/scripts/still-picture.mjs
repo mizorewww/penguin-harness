@@ -5,11 +5,16 @@
  */
 
 /**
- * Holds the page's date at `time`, in its iframes too, and nothing else. Playwright's own fixed
- * clock also replaces the timers, the animation frames and `performance.now`, which it carries on
- * from one page load to the next: a page that times its settling by them then settles elsewhere.
+ * Prepares a page for its pictures, its iframes too; once, before it opens anything.
+ *
+ * Its date stays at `time`, and nothing else of its clock does. Playwright's own fixed clock also
+ * replaces the timers, the animation frames and `performance.now`, which it carries on from one
+ * page load to the next: a page that times its settling by them then settles elsewhere.
+ *
+ * And it counts what its workers have been asked and not yet answered (`workersOwe`, read by
+ * `settled`): code takes its colours from one, which on a busy machine outlasts any pause.
  */
-export async function fixDate(page, time) {
+export async function holdStill(page, time) {
   await page.addInitScript((at) => {
     globalThis.Date = new Proxy(Date, {
       construct: (target, args, newTarget) =>
@@ -17,18 +22,36 @@ export async function fixDate(page, time) {
       apply: (target) => new target(at).toString(),
       get: (target, key) => (key === "now" ? () => at : Reflect.get(target, key)),
     });
+
+    const asked = new Map();
+    globalThis.workersOwe = () => [...asked.values()].reduce((sum, ids) => sum + ids.size, 0);
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (question, ...rest) {
+      if (question?.id !== undefined) {
+        if (!asked.has(this)) {
+          asked.set(this, new Set());
+          this.addEventListener("message", (answer) => asked.get(this).delete(answer.data?.id));
+          this.addEventListener("error", () => asked.get(this).clear());
+        }
+        asked.get(this).add(question.id);
+      }
+      return postMessage.call(this, question, ...rest);
+    };
   }, Date.parse(time));
 }
 
 const STEP_MS = 100;
 
-/** What the page and its iframes have drawn, in numbers; null while an iframe is still empty. */
+/**
+ * What the page and its iframes have drawn, in numbers; null while an iframe is still empty or a
+ * worker owes an answer.
+ */
 async function drawn(page) {
   try {
     const frames = await Promise.all(
       page.frames().map((frame) =>
         frame.evaluate(() => ({
-          loaded: document.readyState === "complete",
+          loaded: document.readyState === "complete" && !globalThis.workersOwe?.(),
           elements: document.querySelectorAll("*").length,
           text: document.body.innerText.length,
         })),

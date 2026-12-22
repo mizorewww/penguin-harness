@@ -10,7 +10,7 @@ import { test, expect } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { comparePictures, pictureFails } from "../scripts/compare-pictures.mjs";
 import { PICTURE_BREAKS, breakPage, mendPage } from "../scripts/picture-breaks.mjs";
-import { LAUNCH, VIEWS, fixDate, openSurface, takePicture } from "../scripts/still-picture.mjs";
+import { LAUNCH, VIEWS, holdStill, openSurface, takePicture } from "../scripts/still-picture.mjs";
 import { CAPTURE_CLOCK, SURFACES } from "../src/app/surfaces.ts";
 
 test.use({ launchOptions: LAUNCH });
@@ -34,7 +34,7 @@ for (const [view, { width, height, scale }] of Object.entries(VIEWS)) {
         });
         for (const surface of SURFACES) {
           test(surface.id, async ({ page, baseURL }, testInfo) => {
-            await fixDate(page, CAPTURE_CLOCK.time);
+            await holdStill(page, CAPTURE_CLOCK.time);
             await openSurface(page, new URL("app.html", baseURL), surface, { mode, lang });
             await expect(
               page.getByText(/Something broke the page|页面出错了/, { exact: true }),

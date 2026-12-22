@@ -64,7 +64,7 @@ import { comparePictures, pictureMoved } from "../../ui-gallery/scripts/compare-
 import {
   LAUNCH,
   VIEWS,
-  fixDate,
+  holdStill,
   openSurface,
   takePicture,
 } from "../../ui-gallery/scripts/still-picture.mjs";
@@ -263,7 +263,7 @@ async function photograph() {
       timezoneId: CAPTURE_CLOCK.timezoneId,
     });
     const page = await context.newPage();
-    await fixDate(page, CAPTURE_CLOCK.time);
+    await holdStill(page, CAPTURE_CLOCK.time);
     await openSurface(page, source.base, surfaceById(id), { mode, lang, quiet: settle });
     const png = await takePicture(page);
     await context.close();
