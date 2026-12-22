@@ -58,6 +58,7 @@ import {
 import { LAUNCHER_COLUMN_CLEARANCE } from "./launcher-geometry";
 import { useFadePresence } from "./dock-motion";
 import { dockTransitionMs } from "./use-dock-mount";
+import { ToolIcon } from "./tool-icon";
 
 export interface DockLauncherProps {
   /** A pending approval inside a subagent: the warning dot rides the ball and the agents entry. */
@@ -216,6 +217,7 @@ function FloatingLauncher({
 
   const opens = shortcuts.filter((entry) => entry.key !== "hide");
   const hide = shortcuts.find((entry) => entry.key === "hide");
+  const HideIcon = hide?.icon;
   const label = agentsPending ? `${S.dock.launcher} · ${S.dock.launcherPending}` : S.dock.launcher;
 
   return (
@@ -280,7 +282,7 @@ function FloatingLauncher({
                 data-testid={`dock-launcher-open-${entry.key}`}
                 onClick={entry.choose}
               >
-                {entry.icon}
+                <ToolIcon id={entry.key} icon={entry.icon} />
                 {entry.label}
                 {entry.key === "agents" && agentsPending && (
                   <StatusDot status="warning" aria-label={S.dock.launcherPending} />
@@ -288,11 +290,14 @@ function FloatingLauncher({
                 {entry.shortcut !== undefined && <ShortcutKeys id={entry.shortcut} />}
               </DropdownMenuItem>
             ))}
-            {hide !== undefined && (
+            {hide !== undefined && HideIcon !== undefined && (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="dock-launcher-hide" onClick={hide.choose}>
-                  {hide.icon}
+                  {/* A command, not a tool: a line glyph, in the middle of the tools' icon column. */}
+                  <span aria-hidden className="flex size-5 items-center justify-center">
+                    <HideIcon />
+                  </span>
                   {hide.label}
                 </DropdownMenuItem>
               </>
