@@ -22,16 +22,25 @@
    corner, and the words keep room for it: the last line of the body ends in an inline gap of the
    time's width — WhatsApp's spacer — so a line that ends short of the gap shares the line with
    the time, and one that does not wraps its last word under, leaving the corner to the time. A
-   block that cannot end in an inline gap (code, a table) is given the line under it instead. */
+   block that cannot end in an inline gap (code, a table) is given the line under it instead.
+   A last quote says so through a variable its last block reads, rather than in one selector: a
+   rule that goes on from `:last-child` to any element makes the browser restyle everything inside
+   whatever becomes, or stops being, a last child anywhere in the app. */
 .channel-bubble {
   --channel-time-gap: 2.75rem;
 }
 .channel-bubble .md-body > :is(p, h1, h2, h3, h4):last-child::after,
 .channel-bubble .md-body > :is(ul, ol):last-child > li:last-child::after,
-.channel-bubble .md-body > blockquote:last-child > :last-child::after {
+.channel-bubble .md-body > blockquote > :last-child::after {
   content: "";
   display: inline-block;
   width: var(--channel-time-gap);
+}
+.channel-bubble .md-body > blockquote > :last-child::after {
+  content: var(--last-quote, none);
+}
+.channel-bubble .md-body > blockquote:last-child {
+  --last-quote: "";
 }
 .channel-bubble .md-body > :is(pre, .md-table):last-child {
   margin-bottom: 1.125rem;

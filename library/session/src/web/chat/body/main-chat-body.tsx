@@ -286,7 +286,7 @@ export function renderMainChatBody(scope: MainChatView, toolbar: ReactNode) {
                             the region between the toolbar and the composer — so clamping to
                             it keeps the launcher off both. On a phone it is tucked to a
                             tab in the transcript's own side padding, clear of every row. */}
-                        <Arrival className="relative min-h-0 flex-1">
+                        <Arrival data-chat-column="" className="relative min-h-0 flex-1">
                           {showCopy && copy.length === 0 ? (
                             <OfflineHistoryNote copy={{ items: copy }} />
                           ) : emptyChat ? (
@@ -319,11 +319,16 @@ export function renderMainChatBody(scope: MainChatView, toolbar: ReactNode) {
                             </PathCapsulesProvider>
                           )}
                           {/* The right dock's floating launcher: rides this body's right edge
-                              while that dock is hidden, and opens its panels in one click. */}
-                          <DockLauncher
-                            agentsPending={anySubagentPending}
-                            active={scope.paneFocused}
-                          />
+                              while that dock is hidden, and opens its panels in one click.
+                              Its box stays while it comes and goes, so the transcript beside it
+                              never becomes, or stops being, the last child: rules keyed on that
+                              would be matched again through every message. */}
+                          <div className="contents">
+                            <DockLauncher
+                              agentsPending={anySubagentPending}
+                              active={scope.paneFocused}
+                            />
+                          </div>
                           <RequestFailureDialog
                             failure={failureShown}
                             sessionId={selected?.sessionId ?? null}
