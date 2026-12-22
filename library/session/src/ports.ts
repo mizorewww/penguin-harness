@@ -29,6 +29,8 @@ export abstract class SessionRuntimes {
   abstract pendingApprovalCount(sessionId: string): number;
   /** When the oldest approval the Session still waits for was asked (ISO); undefined while none waits. */
   abstract waitingSince(sessionId: string): string | undefined;
+  /** The Sessions of one Project that wait for an approval now. */
+  abstract waitingIn(projectId: string): string[];
   abstract pendingFollowUpCount(sessionId: string): number;
   abstract backgroundTasksOf(sessionId: string): SessionBackgroundTasks | undefined;
   abstract pendingModel(sessionId: string): ModelRefDto | undefined;

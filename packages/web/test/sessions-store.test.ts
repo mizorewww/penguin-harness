@@ -96,6 +96,11 @@
  *   and neither does a Session deleted or archived while it was asking.
  * - Names the servers it could not ask.
  *
+ * What waits for the person:
+ * - An archived conversation that waits when the list is read is among the rows, on this server
+ *   and on a machine, as its first list has it; a reload that no longer finds it waiting says so
+ *   of the row held here, and one that machine did not answer leaves its row as it was.
+ *
  * Live statuses:
  * - A session_state for a Session no loaded page holds is remembered without inventing a
  *   row, the run's end included; a loaded row's own status wins over an older remembered one.
@@ -135,6 +140,7 @@ import {
   workspaceGroupKey,
 } from "../src/lib/session-grouping";
 import { forgetSessionMachines, machineForSession } from "../src/lib/session-machines";
+import { waitingSessions } from "../src/lib/waiting-sessions";
 import { cachedMachineSessions, rememberMachineSessions } from "../src/lib/machine-cache";
 import {
   apiError,
@@ -197,7 +203,12 @@ const serve: FetchHandler = (request) => {
         };
       return { agentId: entry.agentId, ok: true, ...answer };
     });
-    return json({ results });
+    // Beside the pages: the person's archived conversations that wait (the server's waitingArchived).
+    const waiting = [...served]
+      .filter(([k]) => k.startsWith(`${request.machine ?? ""}|`))
+      .flatMap(([, rows]) => rows)
+      .filter((s) => s.archived && s.source === "user" && s.pendingApprovalCount > 0);
+    return json({ results, waiting });
   }
   const agentId = /\/agents\/([^/]+)\/sessions$/.exec(request.path)?.[1] ?? "";
   const k = key(request.machine, decodeURIComponent(agentId));
@@ -1332,6 +1343,29 @@ describe("a Session that becomes active", () => {
       ["a", 0],
       ["b", 1],
     ]);
+  });
+
+  it("the person's archived conversations that wait already are in the first list, and settle with a later one", async () => {
+    const asks = { source: "user", archived: true, pendingApprovalCount: 1 } as const;
+    const here = session("here", asks);
+    const there = session("there", asks);
+    served.set(key(null, "a1"), [here, session("filed", { source: "user", archived: true })]);
+    served.set(key("M1", "a1"), [there]);
+    const store = boot(["M1"]);
+    const waiting = () =>
+      waitingSessions(store.getState().sessions)
+        .map((s) => s.sessionId)
+        .sort();
+    await store.getState().reload();
+    expect(ids(store).sort()).toEqual(["here", "there"]);
+    expect(waiting()).toEqual(["here", "there"]);
+    expect(machineForSession("there")).toBe("M1");
+
+    // Both were answered while this window heard nothing (asleep); M1 cannot be asked yet.
+    here.pendingApprovalCount = there.pendingApprovalCount = 0;
+    served.delete(key("M1", "a1"));
+    await store.getState().reload();
+    expect(waiting()).toEqual(["there"]);
   });
 
   it("a reload already running when it was fetched keeps it", async () => {

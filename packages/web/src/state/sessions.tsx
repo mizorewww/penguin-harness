@@ -73,6 +73,7 @@ import type {
   SessionBackgroundTasks,
   SessionBatchPageRequest,
   SessionBatchResult,
+  SessionsBatchResponse,
   SessionCategory,
   SessionCategoryCounts,
   SessionInfo,
@@ -597,6 +598,8 @@ type PageAnswer = {
     hasMore: boolean;
   }>;
   answered: boolean;
+  /** On a source's first page: its archived conversations that wait (SessionsBatchResponse). */
+  waiting?: SessionInfo[];
 };
 
 /**
@@ -651,14 +654,19 @@ async function askPages(
   requests: SessionBatchPageRequest[],
   source: string | null,
   signal?: AbortSignal,
-): Promise<SessionBatchResult[]> {
+): Promise<SessionsBatchResponse> {
   const batches: SessionBatchPageRequest[][] = [];
   for (let i = 0; i < requests.length; i += BATCH_MAX)
     batches.push(requests.slice(i, i + BATCH_MAX));
   const answers = await Promise.all(
     batches.map((batch) => api.batchSessions(projectId, batch, source, signal)),
   );
-  return answers.flatMap((answer) => answer.results);
+  // Each part names the same conversations that wait, whatever pages it holds.
+  const waiting = answers[0]?.waiting;
+  return {
+    results: answers.flatMap((answer) => answer.results),
+    ...(waiting !== undefined ? { waiting } : {}),
+  };
 }
 
 /**
@@ -1005,7 +1013,7 @@ export function createSessionsStore() {
         await Promise.all(
           [...pagesBySource].map(async ([source, wants]): Promise<PageRead[]> => {
             try {
-              const answers = await askPages(
+              const { results: answers } = await askPages(
                 projectId,
                 wants.map((w) => ({
                   agentId: w.agentId,
@@ -1179,7 +1187,10 @@ export function createSessionsStore() {
               })),
               source,
             );
-            return wanted.map((w, i) => oneAnswer(w, source, res[i]));
+            return wanted.map((w, i) => ({
+              ...oneAnswer(w, source, res.results[i]),
+              ...(i === 0 && res.waiting !== undefined ? { waiting: res.waiting } : {}),
+            }));
           } catch {
             // The whole SOURCE failed to answer — this server mid-swap, a connection held to
             // a server that is not serving, the network. Nothing is applied for it below,
@@ -1290,6 +1301,19 @@ export function createSessionsStore() {
                 // which is why the map is in memory and this is the only place it is filled.
                 rememberSessionMachine(s.sessionId, r.source);
               }
+            }
+          }
+          // Archived conversations that wait for the person: no page holds them, and whoever says
+          // which ones do also says that no other one does.
+          const waitsKnown = new Set<string | null>();
+          for (const { source, waiting } of results) {
+            if (waiting === undefined) continue;
+            waitsKnown.add(source);
+            for (const s of waiting) {
+              if (seen.has(s.sessionId) || deleted.has(s.sessionId)) continue;
+              seen.add(s.sessionId);
+              nextSessions.push(s);
+              rememberSessionMachine(s.sessionId, source);
             }
           }
           for (const [agentId, parts] of countParts) {
@@ -1417,9 +1441,15 @@ export function createSessionsStore() {
           // for the page showing it (an open desk, an archived stub, a child opened from the
           // Agent panel) and no reload can bring it back: carry it over, or that page's writes
           // stop reaching it.
-          const held = get().sessions.filter(
-            (s) => !seen.has(s.sessionId) && (isOrgSession(s) || sessionCategory(s) !== "active"),
-          );
+          const held = get()
+            .sessions.filter(
+              (s) => !seen.has(s.sessionId) && (isOrgSession(s) || sessionCategory(s) !== "active"),
+            )
+            .map((s) =>
+              waitsForPerson(s) && waitsKnown.has(machineForSession(s.sessionId))
+                ? { ...s, pendingApprovalCount: 0, waitingSince: undefined }
+                : s,
+            );
           set({
             sessions: [...nextSessions, ...held].map((s) => withWaits(s, waitMark)),
             // Who could not say whether they hold a Session: the chat page must not take this
@@ -1581,7 +1611,7 @@ export function createSessionsStore() {
             ]),
           ].map((agentId) => ({ agentId, before: null as ActivityKey | null }));
           while (wants.length > 0) {
-            const answers = await askPages(
+            const { results: answers } = await askPages(
               projectId,
               wants.map((w) => ({
                 agentId: w.agentId,

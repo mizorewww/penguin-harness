@@ -851,6 +851,12 @@ export class SessionManager {
     return this.entries.get(sessionId)?.approvals.waitingSince;
   }
 
+  waitingIn(projectId: string): string[] {
+    return [...this.entries.values()].flatMap((entry) =>
+      entry.projectId === projectId && entry.approvals.size > 0 ? [entry.sessionId] : [],
+    );
+  }
+
   pendingApprovals(sessionId: string): PendingApproval[] {
     const direct = this.entries.get(sessionId)?.approvals.list() ?? [];
     if (direct.length > 0) return direct;
@@ -3972,6 +3978,7 @@ export abstract class Sessions {
   abstract statusOf(sessionId: string): SessionStatus;
   abstract pendingApprovalCount(sessionId: string): number;
   abstract waitingSince(sessionId: string): string | undefined;
+  abstract waitingIn(projectId: string): string[];
   abstract pendingApprovals(sessionId: string): PendingApproval[];
   /** Number of queued follow-up tasks (`queueIfBusy`) awaiting auto-start. */
   abstract pendingFollowUpCount(sessionId: string): number;

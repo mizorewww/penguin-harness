@@ -12,6 +12,8 @@
  *   to 0 (the interrupt denies both).
  * - Given an allow-all Session, a call that nobody is asked about publishes nothing.
  * - A stranger with a live channel and no access to the Project hears nothing.
+ * - Given an archived conversation that waits, the Project's batch names it beside the pages, as
+ *   long as it waits; one a program opened and nobody kept, and one not archived, it does not.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -141,6 +143,36 @@ describe("session_approvals on the user channel", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a list read later is told of the archived conversation that waits, and of no other", async () => {
+    const waits = async (source: "user" | "schedule", archived: boolean) => {
+      const sessionId = uniqueSessionId();
+      const row = { projectId: PROJECT, approvalMode: "always-ask" as const };
+      adoptSession(t.deps, approvingSession(sessionId, ["tc-1"]), row);
+      t.deps.sessionSources.set(sessionId, source);
+      if (archived) t.deps.sessionsRepo.setListing([sessionId], "archived", "2026-12-23T08:00:00Z");
+      await t.deps.manager.startTask(sessionId, [userText("go")]);
+      await waitFor(() => t.deps.manager.pendingApprovalCount(sessionId) === 1);
+      return sessionId;
+    };
+    const mine = await waits("user", true);
+    const others = [await waits("schedule", false), await waits("user", false)];
+    const batch = async () =>
+      (await api.post(`/api/projects/${PROJECT}/sessions/batch`, { requests: [] })).json();
+    expect((await batch()).waiting).toEqual([
+      expect.objectContaining({
+        sessionId: mine,
+        archived: true,
+        pendingApprovalCount: 1,
+        waitingSince: expect.any(String),
+      }),
+    ]);
+
+    for (const id of [mine, ...others]) {
+      await api.post(`/api/sessions/${id}/approvals/tc-1`, { decision: "allow" });
+    }
+    expect((await batch()).waiting).toEqual([]);
   });
 
   it("an interrupt that denies two waiting calls publishes one event, with the count 0", async () => {

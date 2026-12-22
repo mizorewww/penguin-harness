@@ -723,6 +723,20 @@ export class SessionService {
     return (await this.rowsInCategory(projectId, agentId, "active", view)).map(({ row }) => row);
   }
 
+  /**
+   * The archived conversations of one Project that wait for the person who opened them. Archiving
+   * stops no work, and no page of the active ones serves such a row, so the sidebar's batch carries
+   * them apart. What a program opened and nobody kept stays out, and an organization's Session.
+   */
+  async waitingArchived(projectId: string, view?: ListingView): Promise<SessionInfo[]> {
+    const rows = this.deps.manager
+      .waitingIn(projectId)
+      .flatMap((sessionId) => this.deps.sessions.findById(sessionId) ?? []);
+    // A Session that waits has run: it has a Trace.
+    const infos = await Promise.all(rows.map((row) => this.toInfo(row, true, undefined, view)));
+    return infos.filter((s) => s.archived && s.source === "user" && s.orgId === undefined);
+  }
+
   /** The walk archivedRows and activeRows share: the Agent's own rows in one category. */
   private async rowsInCategory(
     projectId: string,
