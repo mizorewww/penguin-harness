@@ -99,6 +99,18 @@ const PageBarContext = React.createContext<HTMLElement | null>(null)
 const PageIntroContext = React.createContext<HTMLElement | null>(null)
 
 /**
+ * An element and the ref that finds it. A page kept while hidden (Activity) has its refs let go of,
+ * and the element is still the one: a page that lost its bar would be built again on every return.
+ */
+function useKeptElement() {
+  const [element, setElement] = React.useState<HTMLElement | null>(null)
+  const ref = React.useCallback((next: HTMLElement | null) => {
+    if (next) setElement(next)
+  }, [])
+  return [element, ref] as const
+}
+
+/**
  * A page under one fixed top bar: for an app shell that keeps one row across the window's top, the
  * sidebar's controls and then the page's title and actions. The PageHeader inside it, wherever the
  * page renders it, is drawn in the bar: its title (at a ChatHeader's size), its mark and its actions
@@ -114,7 +126,7 @@ function PageBar({
   children,
   ...props
 }: React.ComponentProps<"div"> & { disabled?: boolean }) {
-  const [bar, setBar] = React.useState<HTMLElement | null>(null)
+  const [bar, setBar] = useKeptElement()
   return (
     <div
       data-slot="page-bar"
@@ -154,7 +166,7 @@ function PageHeader({
   collapseBelow?: "sm" | "md" | "lg"
 }) {
   const bar = React.useContext(PageBarContext)
-  const [intro, setIntro] = React.useState<HTMLElement | null>(null)
+  const [intro, setIntro] = useKeptElement()
   const inBar = size === "default" ? bar : null
   const header = (
     <header
