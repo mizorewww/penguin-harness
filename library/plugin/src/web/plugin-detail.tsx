@@ -25,6 +25,7 @@
 import {
   createContext,
   Fragment,
+  startTransition,
   useContext,
   useEffect,
   useRef,
@@ -430,6 +431,7 @@ export function PluginDetailSections({
   quickStart,
   openWorkbench,
   heading = (title) => <h2 className="text-base font-semibold">{title}</h2>,
+  opening = false,
 }: {
   row: PluginRow;
   head: PluginDetailHead;
@@ -440,6 +442,8 @@ export function PluginDetailSections({
   afterAbout?: ReactNode;
   /** Draws the name: the sheet passes its title, so the sheet is named after the plugin. */
   heading?: (title: string) => ReactNode;
+  /** The sheet around it has only just mounted: the overview is still to be built. */
+  opening?: boolean;
 } & PluginDetailExtras) {
   const version = rowVersion(row);
   const title = rowTitle(row, locale);
@@ -455,7 +459,7 @@ export function PluginDetailSections({
     )),
   ];
   const [filesVisited, setFilesVisited] = useState(false);
-  const overview = (
+  const overview = !opening && (
     <PluginOverview
       row={row}
       head={head}
@@ -1177,6 +1181,10 @@ export function PluginDetailModal({
   DialogPresenceProps) {
   const { locale } = useLocale();
   const readme = usePluginReadme(row, machineId);
+  // The overview is built once the sheet has set off, in slices that let its frames through: built
+  // with the sheet, all of it stood between the click and the sheet's first frame.
+  const [opening, setOpening] = useState(true);
+  useEffect(() => startTransition(() => setOpening(false)), []);
   return (
     <Sheet
       open={open}
@@ -1202,6 +1210,7 @@ export function PluginDetailModal({
           locale={locale}
           afterAbout={afterAbout}
           heading={(title) => <SheetTitle>{title}</SheetTitle>}
+          opening={opening}
           {...extras}
         />
         {footer !== null && (
