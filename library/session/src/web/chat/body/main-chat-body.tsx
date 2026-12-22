@@ -281,7 +281,7 @@ export function renderMainChatBody(scope: MainChatView, toolbar: ReactNode) {
                             the region between the toolbar and the composer — so clamping to
                             it keeps the launcher off both. On a phone it is tucked to a
                             tab in the transcript's own side padding, clear of every row. */}
-                        <div className="relative min-h-0 flex-1">
+                        <div data-chat-column="" className="relative min-h-0 flex-1">
                           {showCopy && copy.length === 0 ? (
                             <OfflineHistoryNote copy={{ items: copy }} />
                           ) : emptyChat ? (

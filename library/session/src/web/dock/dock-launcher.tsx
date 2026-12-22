@@ -318,7 +318,8 @@ function useColumnCrowding(
 ): boolean {
   const [crowded, setCrowded] = useState(false);
   useLayoutEffect(() => {
-    const host = wrapRef.current?.parentElement;
+    // The chat's column, whatever wraps the launcher inside it: a wrapper may have no box.
+    const host = wrapRef.current?.closest<HTMLElement>("[data-chat-column]");
     if (!host || typeof ResizeObserver === "undefined") return;
     const column = () => host.querySelector<HTMLElement>('[data-slot="message-scroller-content"]');
     const measure = () => {
