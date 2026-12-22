@@ -128,7 +128,8 @@ function server(initial: PluginModuleRequest[], stillListed?: string[]): FakeFet
 const decisions = (fake: FakeFetch) =>
   fake.requests.filter((r) => r.path === "/api/admin/plugin-modules/decide").map((r) => r.body);
 
-const rowText = () => document.querySelector(`[role="list"][aria-label="${words.title}"]`)?.textContent ?? "";
+const rowText = () =>
+  document.querySelector(`[role="list"][aria-label="${words.title}"]`)?.textContent ?? "";
 const toasts = () => toastStore.getState().items.map((t) => t.text);
 
 const open = () => mount(h(LocaleProvider, null, h(PluginModuleRequests, { machine: null })));
@@ -259,8 +260,9 @@ describe("the administrator's server module requests", () => {
     const zhTitle = zh.settings.moduleRequests.title;
     await waitFor(
       () =>
-        document.querySelector(`[role="list"][aria-label="${zhTitle}"]`)?.textContent?.includes("备份") ===
-        true,
+        document
+          .querySelector(`[role="list"][aria-label="${zhTitle}"]`)
+          ?.textContent?.includes("备份") === true,
     );
   });
 
