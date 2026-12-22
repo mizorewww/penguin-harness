@@ -18,6 +18,7 @@
  *    server re-sends still-pending requests.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type {
   GoalServerEvent,
   PendingFollowUpInfo,
@@ -62,6 +63,11 @@ export interface ElidedBodies {
 
 /** Minimum spacing between version commits: below one frame at 8fps, invisible as staleness, but ~8× fewer full re-parses of the growing message during a fast large-code stream. */
 const BUMP_MIN_INTERVAL_MS = 120;
+
+/** A hidden page draws nothing: a model change made while it is hidden waits for its return. */
+function documentHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
 
 export interface SessionStreamState {
   /**
@@ -258,9 +264,29 @@ export function useSessionStream(
   // the interval caps that at a bounded, invisible staleness. Inside the interval a single
   // trailing timer is armed (the flush): the final deltas always land even if no further push
   // ever arrives.
+  //
+  // While the document is hidden (the window hidden or minimized) nothing is committed: the
+  // controller keeps folding every event into the model, and the page catches up in one render
+  // when it is shown again. A hidden page's timers still fire (about once a second), so without
+  // this a session streaming behind a hidden window re-rendered the whole chat page — and the
+  // heap churn of it — every second.
+  const staleWhileHiddenRef = useRef(false);
+  /** Cancels the pending catch-up render (see the effect below); null when none is pending. */
+  const catchUpRef = useRef<(() => void) | null>(null);
   const bump = useCallback(() => {
+    if (documentHidden()) {
+      staleWhileHiddenRef.current = true;
+      return;
+    }
+    // The pending catch-up draws the model as it stands when it runs, this change included.
+    if (catchUpRef.current !== null) return;
     if (rafRef.current !== null || throttleRef.current !== null) return;
     const commit = () => {
+      // A flush armed before the page was hidden.
+      if (documentHidden()) {
+        staleWhileHiddenRef.current = true;
+        return;
+      }
       lastBumpAtRef.current = Date.now();
       setVersion((v) => v + 1);
     };
@@ -276,6 +302,65 @@ export function useSessionStream(
       rafRef.current = null;
       commit();
     });
+  }, []);
+
+  // The return: what arrived while hidden is drawn in one render, at normal priority, right after
+  // the first frame — the frame shows the window at once, and the render commits on its own rather
+  // than riding along with the first navigation after the return (the router renders those as
+  // transitions, and React renders pending transitions together). A press that comes before it
+  // draws it first, so what reads the model on `version` (a thinking switch held behind a
+  // compaction) is current by the time the press is handled.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const cancelCatchUp = () => {
+      catchUpRef.current?.();
+      catchUpRef.current = null;
+    };
+    const catchUp = () => {
+      cancelCatchUp();
+      lastBumpAtRef.current = Date.now();
+      setVersion((v) => v + 1);
+    };
+    const onPress = () => {
+      if (catchUpRef.current !== null) flushSync(catchUp);
+    };
+    const onVisibility = () => {
+      if (documentHidden()) {
+        // A frame or flush armed before the page hid: it would land on return as a second render.
+        if (rafRef.current !== null || throttleRef.current !== null) {
+          if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+          if (throttleRef.current !== null) window.clearTimeout(throttleRef.current);
+          rafRef.current = null;
+          throttleRef.current = null;
+          staleWhileHiddenRef.current = true;
+        }
+        if (catchUpRef.current !== null) {
+          cancelCatchUp();
+          staleWhileHiddenRef.current = true;
+        }
+        return;
+      }
+      if (!staleWhileHiddenRef.current || catchUpRef.current !== null) return;
+      staleWhileHiddenRef.current = false;
+      let frame: number | null = requestAnimationFrame(() => {
+        frame = null;
+        timer = window.setTimeout(catchUp, 0);
+      });
+      let timer: number | null = null;
+      window.addEventListener("keydown", onPress, true);
+      window.addEventListener("pointerdown", onPress, true);
+      catchUpRef.current = () => {
+        if (frame !== null) cancelAnimationFrame(frame);
+        if (timer !== null) window.clearTimeout(timer);
+        window.removeEventListener("keydown", onPress, true);
+        window.removeEventListener("pointerdown", onPress, true);
+      };
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelCatchUp();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   useEffect(() => {

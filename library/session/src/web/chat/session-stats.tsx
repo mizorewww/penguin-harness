@@ -35,19 +35,33 @@ interface ElapsedSource {
 /**
  * The Session's elapsed time in ms: while a Task runs it ticks once per second over the live
  * cumulative (settled cross-Task total + the running Task's wall clock so far, see
- * liveSessionElapsedMs); when idle no timer runs and it is exactly the settled total.
+ * liveSessionElapsedMs); when idle no timer runs and it is exactly the settled total. A hidden
+ * page draws nothing, so the clock stops while the page is hidden and re-anchors on its return.
  */
 function useSessionElapsedMs({ stats, taskOpen, taskStartLocalMs }: ElapsedSource): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!taskOpen) return;
-    // Load-bearing, not redundant: `now` still holds whatever the state last saw (mount time,
-    // or the final tick of a previous Task), and the first interval callback is a full second
-    // away. The first live render after a Task starts must not compute from that stale clock,
-    // so re-anchor immediately on entering the running state.
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
+    let id: ReturnType<typeof setInterval> | null = null;
+    const sync = () => {
+      if (document.visibilityState === "hidden") {
+        if (id !== null) clearInterval(id);
+        id = null;
+        return;
+      }
+      // Load-bearing, not redundant: `now` still holds whatever the state last saw (mount time,
+      // the final tick of a previous Task, the last tick before the page was hidden), and the
+      // first interval callback is a full second away. The first live render after a Task
+      // starts or the page returns must not compute from that stale clock, so re-anchor now.
+      setNow(Date.now());
+      id ??= setInterval(() => setNow(Date.now()), 1000);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      if (id !== null) clearInterval(id);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, [taskOpen]);
   return taskOpen
     ? liveSessionElapsedMs(stats, taskOpen, taskStartLocalMs, now)
