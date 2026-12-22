@@ -29,8 +29,9 @@ const recordsDir = (root) => path.join(root, "node_modules", ".cache", "penguin-
  * What a run takes from the workspace's manifests: each package's place and the declarations it
  * exports. Not the manifests themselves, or a version anywhere would be a change to every table.
  */
-function workspaceHash(packages) {
-  return sha256(JSON.stringify([...packages].map(([name, { dir, types }]) => [name, dir, types])));
+function workspaceHash(packages, root) {
+  const taken = [...packages].map(([name, pkg]) => [name, path.relative(root, pkg.dir), pkg.types]);
+  return sha256(JSON.stringify(taken));
 }
 
 /** The arguments with every path from `root`, so that a run counts from whichever directory. */
@@ -52,7 +53,7 @@ export async function tableRun({ argv, cwd = process.cwd(), root = ROOT, generat
     return generate({ packages, trace: { read() {} } });
   }
   const args = fromRoot(argv, cwd, root);
-  const workspace = workspaceHash(packages);
+  const workspace = workspaceHash(packages, root);
   const out = args[args.indexOf("--out") + 1];
   const name = `${flat(out)}+${sha256(JSON.stringify(args)).slice(0, 16)}.json`;
   const file = path.join(recordsDir(root), name);
@@ -95,7 +96,7 @@ export async function tableRun({ argv, cwd = process.cwd(), root = ROOT, generat
 export function currentRuns(dir, root = ROOT) {
   const records = recordsDir(root);
   if (!fs.existsSync(records)) return [];
-  const workspace = workspaceHash(workspacePackages(root));
+  const workspace = workspaceHash(workspacePackages(root), root);
   return fs
     .readdirSync(records)
     .filter((f) => f.startsWith(`${flat(posix(path.relative(root, dir)))}+`) && f.endsWith(".json"))

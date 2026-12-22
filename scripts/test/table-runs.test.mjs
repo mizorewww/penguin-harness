@@ -3,6 +3,7 @@
  *
  * - Given a run that wrote its output, when nothing changed, then the next run generates nothing
  *   and the output stays, from whichever directory and however the paths are written.
+ *   A copy of the tree counts as the same.
  * - Given a file it read, a file that appears where it looked and found none, a new file in a
  *   directory it listed, or a module of the generator, when that changes, then it runs again.
  * - Given its output was edited or deleted, then it runs again.
@@ -120,6 +121,19 @@ test("a plugin's tables are current when every output its build names is", async
   assert.equal(pluginTablesCurrent(dir, root), true);
   fs.rmSync(path.join(dir, "docs"), { recursive: true });
   assert.equal(pluginTablesCurrent(dir, root), false);
+});
+
+test("a table is kept in a copy of the tree", async () => {
+  fs.symlinkSync("src", path.join(root, "plugins/a/linked"));
+  await run({
+    generate: async () => (await generate(), fs.realpathSync(path.join(root, "plugins/a/linked"))),
+  });
+  const copy = fs.mkdtempSync(path.join(TMP, "copy-"));
+  fs.cpSync(root, copy, { recursive: true, verbatimSymlinks: true });
+  root = copy;
+  await run();
+  assert.equal(runs, 1);
+  assert.equal(pluginTablesCurrent(path.join(root, "plugins/a"), root), true);
 });
 
 test("a file changed back is the same file, whatever its date", async () => {

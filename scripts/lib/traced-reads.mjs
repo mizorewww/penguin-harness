@@ -6,7 +6,8 @@
  * paths were a file, a directory or nothing, where each link led. `traceReads` records those
  * answers while it runs, with the modules it was loaded from; `changedAnswer` asks again. A failed
  * lookup is an answer too, so a file that appears where a program would have looked first counts.
- * Nothing is compared by date, and the generator's own outputs are recorded as it left them.
+ * Nothing is compared by date, and the generator's own outputs are recorded as it left them. Every
+ * path is taken from the repository's root, so a record holds in a copy of the tree as well.
  *
  * Third-party packages are not asked about one file at a time: what is installed is what
  * `node_modules/.pnpm/lock.yaml` says, and that file is one of the answers.
@@ -53,9 +54,9 @@ const ANSWERS = {
       return null;
     }
   },
-  links(file) {
+  links(file, root) {
     try {
-      return posix(real.realpathSync(file));
+      return posix(path.relative(real.realpathSync(root), real.realpathSync(file)));
     } catch {
       return null;
     }
@@ -63,9 +64,9 @@ const ANSWERS = {
 };
 
 /** An answer that asking throws for is none, whatever it threw. */
-function ask(question, file) {
+function ask(question, file, root) {
   try {
-    return ANSWERS[question](file);
+    return ANSWERS[question](file, root);
   } catch {
     return null;
   }
@@ -119,7 +120,7 @@ export function traceReads(root, workspace) {
       return;
     }
     const rel = posix(path.relative(root, file)) || ".";
-    const now = answer === undefined ? ask(question, file) : answer;
+    const now = answer === undefined ? ask(question, file, root) : answer;
     if (rel in record[question] && record[question][rel] !== now && !written.has(file)) {
       sound = false;
     }
@@ -199,7 +200,7 @@ export function traceReads(root, workspace) {
           for (const known of Object.keys(record[question])) {
             const parent = known === "." ? "" : `${known}/`;
             if (known === rel || `${rel}/`.startsWith(parent)) {
-              record[question][known] = ask(question, path.join(root, known));
+              record[question][known] = ask(question, path.join(root, known), root);
             }
           }
         }
@@ -218,7 +219,7 @@ export const directoryAnswer = (dir) => ask("lists", dir);
 export function changedAnswer(root, record) {
   for (const question of Object.keys(ANSWERS)) {
     for (const [rel, answer] of Object.entries(record[question])) {
-      if (ask(question, path.resolve(root, rel)) !== answer) return rel;
+      if (ask(question, path.resolve(root, rel), root) !== answer) return rel;
     }
   }
   return null;
