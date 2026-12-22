@@ -107,6 +107,13 @@ it("draws a third party's mark white on its tile, and its picture until it fails
   expect(src(icons()[0]!)).toMatch(/models\.purple\.svg/)
 })
 
+it("keeps a mark white on its tile inside a menu row, whose focus recolours all it holds", () => {
+  const css = readFileSync(join(import.meta.dirname, "../src/styles/style-penguin.css"), "utf8")
+  // The rows' rule, by which a focused row would paint the mark in the row's ink.
+  expect(css).toMatch(/\.pk-dropdown-menu-item \{[^}]*focus:\*\*:text-accent-foreground/)
+  expect(css).toMatch(/\.pk-app-icon,\s*\.pk-app-icon \* \{\s*color: white !important;/)
+})
+
 it("draws an idea's own icon, and says under a card's name what it does and whether it is picked", () => {
   show(
     <DestinationCard aria-pressed>
