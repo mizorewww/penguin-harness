@@ -403,10 +403,7 @@ function ShellLayout({ renderRoute }: LayoutProps) {
           <SidebarInset
             render={<div />}
             data-has-banner={passwordBannerMounted ? "" : undefined}
-            className={cn(
-              "min-h-0 overflow-hidden",
-              background.image === null ? "bg-background" : "bg-transparent",
-            )}
+            className={cn("min-h-0 overflow-hidden", background.image !== null && "bg-transparent")}
           >
             {/* The outermost menu on a phone: it carries a dot for EITHER trail, so its wording
                 is the combined one — naming one of two updates would point at the wrong trail.
@@ -523,7 +520,7 @@ function SidebarColumn() {
  */
 function PhoneTopBar({ label, dot }: { label: string; dot: boolean }) {
   return (
-    <AppShellHeader className="h-12 gap-2 border-b bg-background px-2 md:hidden in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:absolute in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:start-0 in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:top-0 in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:w-auto in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:border-transparent in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:bg-transparent in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:pe-0">
+    <AppShellHeader className="h-12 gap-2 border-b bg-page px-2 md:hidden in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:absolute in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:start-0 in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:top-0 in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:w-auto in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:border-transparent in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:bg-transparent in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:pe-0">
       <SidebarTrigger aria-label={label} className="relative">
         <ControlIcon icon={PanelLeftOpenIcon} />
         {dot && <UpdateDot className="absolute end-1 top-1" />}

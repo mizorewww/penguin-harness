@@ -135,7 +135,7 @@ for (const themeMode of ["light", "dark"]) {
       for (const side of ["right", "bottom"]) {
         await page.goto(`${BASE}${chat}`);
         await page.getByTestId(`dock-toggle-${side}`).click();
-        await page.getByTestId(`dock-pick-${kind}`).click();
+        await page.getByTestId(`dock-pick-${kind}`).first().click();
         await check(`the ${kind} dock, ${side}`);
       }
     for (const path of PAGES) {
