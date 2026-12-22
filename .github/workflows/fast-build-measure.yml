@@ -1,0 +1,87 @@
+# On this branch only, never merged: the app built twice on one quiet machine, before and after the
+# change, one after the other, and compared file by file.
+name: Fast Build Measure
+on:
+  push:
+    branches: [kit/fast-build]
+  workflow_dispatch:
+concurrency:
+  group: fast-build-measure
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  BASE: 7c53d19ff35b32c3b3f7f2ae5492f24a6279f547
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+jobs:
+  trees:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: app
+            os: macos-latest
+          - what: switch off
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: corepack enable && pnpm --version
+        shell: bash
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: corepack enable && pnpm --version && node --version
+        shell: bash
+      - name: Two trees without Git, so neither build is stamped with its commit
+        shell: bash
+        run: |
+          NEW=$(cat .github/fast-build/new)
+          for t in "a $BASE" "b $NEW"; do
+            set -- $t; mkdir -p "$HOME/m/$1"; git archive "$2" | tar -x -C "$HOME/m/$1"
+            (cd "$HOME/m/$1" && pnpm install --frozen-lockfile --reporter=append-only | tail -3)
+          done
+      - name: Before
+        if: matrix.what == 'app'
+        shell: bash
+        run: .github/fast-build/measure.sh "$HOME/m/a" before
+      - name: After
+        if: matrix.what == 'app'
+        shell: bash
+        run: .github/fast-build/measure.sh "$HOME/m/b" after
+      - name: The two apps, file by file
+        if: matrix.what == 'app'
+        shell: bash
+        run: |
+          app() { ls -d "$HOME/m/$1"/packages/desktop/out/mac-arm64/*.app; }
+          node .github/fast-build/cmpapp.mjs "$(app a)" "$(app b)" "$HOME/m/dump" | tee "$HOME/m/compare.txt"
+          s=$(date +%s); codesign --force --deep -s - "$(app b)"; echo "codesign $(($(date +%s) - s)) s"
+          cat "$HOME"/m/out-*/summary.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: matrix.what == 'app' && always()
+        with:
+          name: measure
+          path: |
+            ~/m/out-*
+            ~/m/compare.txt
+            ~/m/dump
+      - name: Everything built with the switch off, before and after
+        if: matrix.what != 'app'
+        shell: bash
+        run: |
+          for t in a b; do
+            cd "$HOME/m/$t"; s=$(date +%s)
+            pnpm -r --workspace-concurrency=4 --filter '!./packages/landing' --filter '!./packages/kit-site' --filter '!penguin-harness' build >"$HOME/m/$t.log" 2>&1 || { tail -60 "$HOME/m/$t.log"; exit 1; }
+            echo "$t: $(($(date +%s) - s)) s"
+          done
+          cd "$HOME/m"
+          for t in a b; do
+            (cd $t && find packages library plugins -name node_modules -prune -o -type f -print0 | sort -z | xargs -0 sha256sum) > $t.sums
+            wc -l $t.sums; grep -c '\.d\.[cm]*ts$' $t.sums
+          done
+          echo "== files whose content differs, sources of the change included"
+          diff a.sums b.sums | cut -c1-2,68- | sort -k2 -u || true
