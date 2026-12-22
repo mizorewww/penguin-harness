@@ -304,7 +304,7 @@ export function OfflineSessionHistory(view: OfflineSessionView) {
       </div>
       <div
         data-wallpaper-surface="canvas"
-        className="shrink-0 border-t bg-background px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3"
+        className="shrink-0 border-t bg-page px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3"
       >
         {/* The input box's place, holding nothing but the cover. */}
         <Card role="status" className="mx-auto max-w-3xl">
