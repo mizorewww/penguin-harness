@@ -159,7 +159,7 @@ function read(key: string, storage?: SessionSeenStorage): SessionSeenState {
   return state;
 }
 
-function write(key: string, state: SessionSeenState, storage?: SessionSeenStorage): void {
+function save(key: string, state: SessionSeenState, storage?: SessionSeenStorage): void {
   const s = storageOf(storage);
   if (s) {
     try {
@@ -168,6 +168,10 @@ function write(key: string, state: SessionSeenState, storage?: SessionSeenStorag
       // Quota / private mode: the in-memory copy still serves this tab.
     }
   }
+}
+
+function write(key: string, state: SessionSeenState, storage?: SessionSeenStorage): void {
+  save(key, state, storage);
   seenStore.setState((prev) => ({ cache: new Map(prev.cache).set(key, state) }));
 }
 
@@ -192,6 +196,13 @@ export function noteSessionSeen(
   const seeded = current.seededAt === 0 ? { seededAt: Date.now(), seen: current.seen } : current;
   const next = markSessionSeen(seeded, sessionId, lastActiveAt);
   if (next === current) return;
+  if (current.seen.has(sessionId) && !isSessionUnread(current, sessionId, lastActiveAt)) {
+    // Read before and read now, only later: kept in place, as read() seeds, since it changes
+    // nothing any row shows, and every subscriber draws the whole list.
+    (current.seen as Map<string, number>).set(sessionId, next.seen.get(sessionId)!);
+    save(key, current, storage);
+    return;
+  }
   write(key, next, storage);
 }
 

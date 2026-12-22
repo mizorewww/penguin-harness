@@ -134,7 +134,7 @@ export function AppearancePage() {
     retryThemePack,
   } = useTheme();
   const { locale } = useLocale();
-  const packs = useThemePackList().value ?? [];
+  const packs = useThemePackList() ?? [];
   const sizes = useRef<HTMLDivElement>(null);
   const hold = useHoldInPlace(sizes);
 

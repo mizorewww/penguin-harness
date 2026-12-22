@@ -37,15 +37,24 @@ function set(next: PublishedAgent | null): void {
   for (const listener of [...listeners]) listener();
 }
 
+const same = (a: PageAgent, b: PageAgent) =>
+  a.projectId === b.projectId && a.agentId === b.agentId && a.machineId === b.machineId;
+
+let publication = 0;
+
 /**
  * Says which Agent the page works under; the returned call says the page is gone (a later
- * publication stands: leaving an older one changes nothing).
+ * publication stands: leaving an older one changes nothing). A page that takes over from another
+ * under the same Agent says nothing new, so the sidebar is not drawn again for it.
  */
 export function publishPageAgent(agent: PageAgent): () => void {
-  const entry: PublishedAgent = { agent, live: true };
-  set(entry);
+  const mine = ++publication;
+  if (current === null || !current.live || !same(current.agent, agent)) set({ agent, live: true });
   return () => {
-    if (current === entry) set({ agent, live: false });
+    // The page that takes over publishes in the same breath.
+    queueMicrotask(() => {
+      if (publication === mine) set({ agent, live: false });
+    });
   };
 }
 

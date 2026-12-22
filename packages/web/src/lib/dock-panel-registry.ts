@@ -71,6 +71,8 @@ interface Entry {
 const entries = new Map<PanelId, Entry>();
 const listeners = new Set<() => void>();
 let version = 0;
+let registered = 0;
+const registrations = new WeakMap<DockPanelDefinition, number>();
 
 function notify(): void {
   version += 1;
@@ -80,6 +82,19 @@ function notify(): void {
 // A kind whose contributor's server module stops (or starts) running leaves (or joins) every
 // surface at once, as if it were unregistered (lib/module-gate.ts).
 subscribeModuleGates(notify);
+
+/**
+ * Every answer a definition gives about where it is offered, as one value. Its feeds also speak
+ * when none of them moved (the terminal's hears every change of conversation), and what follows
+ * the registry is the whole app shell.
+ */
+function offeringOf(definition: DockPanelDefinition): string {
+  return [
+    definition.offered?.(),
+    definition.availableFromAppCenter?.({ isAdmin: true }),
+    definition.availableFromAppCenter?.({ isAdmin: false }),
+  ].join();
+}
 
 /** The entry of a kind that is registered and whose contributor is drawn now. */
 function live(id: PanelId): Entry | undefined {
@@ -102,13 +117,21 @@ export function registerDockPanel(
 ): () => void {
   entries.get(definition.id)?.stopOffered?.();
   entries.get(definition.id)?.stopAvailability?.();
+  let offering = offeringOf(definition);
+  const heard = () => {
+    const next = offeringOf(definition);
+    if (next === offering) return;
+    offering = next;
+    notify();
+  };
   const entry: Entry = {
     definition,
     from,
-    stopOffered: definition.subscribeOffered?.(notify) ?? null,
-    stopAvailability: definition.subscribeAppCenterAvailability?.(notify) ?? null,
+    stopOffered: definition.subscribeOffered?.(heard) ?? null,
+    stopAvailability: definition.subscribeAppCenterAvailability?.(heard) ?? null,
   };
   entries.set(definition.id, entry);
+  registrations.set(definition, ++registered);
   notify();
   return () => {
     // The id may have been registered again meanwhile; a stale unregister must not take the
@@ -182,9 +205,19 @@ export function panelIcon(id: PanelId): PanelDefinition["icon"] {
   return standsFor(id)?.definition.icon ?? PuzzleIcon;
 }
 
+/** A list of definitions as one value: replacing one under its id is a change like any other. */
+function idsOf(definitions: readonly DockPanelDefinition[]): string {
+  return definitions
+    .map((definition) => `${definition.id}@${registrations.get(definition)}`)
+    .join();
+}
+
 /** A scoped tool or its directory can be opened before a chat dock has mounted. */
 export function useSessionWorkbenchPanels(localSession = false): DockPanelDefinition[] {
   const isAdmin = useAuth().user?.isAdmin === true;
-  const revision = useSyncExternalStore(subscribeDockPanels, dockPanelsVersion);
-  return useMemo(() => dockPanels({ isAdmin, localSession }), [revision, isAdmin, localSession]);
+  // The whole shell reads this: it follows the list itself, not every change to the registry (a
+  // switch of conversation takes the terminal's local offer away and gives it back).
+  const list = () => dockPanels({ isAdmin, localSession });
+  const revision = useSyncExternalStore(subscribeDockPanels, () => idsOf(list()));
+  return useMemo(list, [revision, isAdmin, localSession]);
 }
