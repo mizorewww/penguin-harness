@@ -6,7 +6,8 @@
  * - the launcher's labels start on one line, its last command's too;
  * - a plugin's icon in Settings covers the plate the other rows' line icons stand on, whatever
  *   size the theme gives the plate;
- * - what a suggestion's card says is readable on the card (4.5:1), at rest and hovered.
+ * - what a suggestion's card says is readable on the card (4.5:1), at rest and hovered, and its time
+ *   breaks between words on a phone, in Chinese too.
  */
 import { expect, test } from "@playwright/test";
 import { ADMIN_ID, ADMIN_PASSWORD, login } from "./auth.mjs";
@@ -150,4 +151,20 @@ test("a suggestion's text is readable on its card, hovered too, in every theme",
         expect.soft(contrast, `${themeId} ${themeMode} ${state}`).toBeGreaterThanOrEqual(4.5);
       }
     }
+});
+
+test("a suggestion's time breaks between words on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page.request, ADMIN_ID, ADMIN_PASSWORD);
+  await setAccountPrefs(page.request, { lang: "zh", themeId: "modern", themeMode: "light" });
+  await page.goto("/agents/default_agent?tab=schedules");
+  const time = page.locator(".pk-destination-card-description", { hasText: "每个工作日 08:00" });
+  await expect(time).toBeVisible();
+  const lines = await time.evaluate((element) => {
+    const word = document.createRange();
+    word.setStart(element.firstChild, 0);
+    word.setEnd(element.firstChild, "每个工作日".length);
+    return new Set([...word.getClientRects()].map((rect) => Math.round(rect.y))).size;
+  });
+  expect(lines).toBe(1);
 });
