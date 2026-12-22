@@ -43,6 +43,7 @@ import {
   run,
   unmountAll,
   waitFor,
+  waitForMotion,
   watchText,
 } from "./helpers/dom";
 import { apiError, json, stubFetch, type FetchRequest } from "./helpers/fetch";
@@ -166,7 +167,8 @@ async function openPage(
   const s = server(me);
   s.listed = cached;
   await mount(shell(page));
-  await waitFor(() => document.body.textContent?.includes(T.title) === true);
+  // The Appearance page draws its cards a frame apart, and this group is its last.
+  await waitForMotion(() => document.body.textContent?.includes(T.title) === true);
   return s;
 }
 
