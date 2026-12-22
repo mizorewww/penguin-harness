@@ -1590,6 +1590,17 @@ describe("live statuses outlive the rows", () => {
     expect(live(store).get("own")).toBe("idle");
   });
 
+  it("a loaded row saying again what it says is remembered, and wakes nobody", () => {
+    const store = boot();
+    store.setState({ sessions: [session("own", { status: "idle" })] });
+    const woken = vi.fn();
+    store.subscribe(woken);
+    store.getState().setStatus("own", "idle");
+    expect(woken).not.toHaveBeenCalled();
+    store.setState({ sessions: [] });
+    expect(live(store).get("own")).toBe("idle");
+  });
+
   it("a resync forgets them: the flip that ended a run may be among the ones it lost", () => {
     const store = boot();
     store.setState({ reload: vi.fn(() => Promise.resolve()) });
