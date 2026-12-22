@@ -2,7 +2,7 @@
  * The alarm clock on the session list's rows (`SessionListModule.rowActions`): a conversation a
  * scheduled task will still run wears it.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMatch } from "react-router";
 import type { SessionInfo } from "@prismshadow/penguin-server/api";
 import {
@@ -17,6 +17,9 @@ import { useSchedulesAcross } from "./schedule-store";
 
 /** Standing "no Session is scheduled", so the first render has something to hold before any answer. */
 const NO_SCHEDULED_SESSIONS: ReadonlySet<string> = new Set();
+
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+  a.size === b.size && [...a].every((id) => b.has(id));
 
 function useScheduledLabel(): (s: SessionInfo) => string | null {
   const { currentProject } = useProject();
@@ -50,11 +53,16 @@ function useScheduledLabel(): (s: SessionInfo) => string | null {
   // marks on screen stand until a real answer replaces them, which is the standing the pin and
   // the relay glyph get for free by being fields of the row itself.
   const lastRef = useRef<ReadonlySet<string>>(NO_SCHEDULED_SESSIONS);
+  // The store lists them again on every navigation; the same Sessions are the same marks.
+  const scheduled =
+    pending === null || sameSet(pending, lastRef.current) ? lastRef.current : pending;
   useEffect(() => {
-    if (pending !== null) lastRef.current = pending;
-  }, [pending]);
-  const scheduled = pending ?? lastRef.current;
-  return (s) => (scheduled.has(s.sessionId) ? S.chat.sessionScheduled : null);
+    lastRef.current = scheduled;
+  }, [scheduled]);
+  return useCallback(
+    (s) => (scheduled.has(s.sessionId) ? S.chat.sessionScheduled : null),
+    [scheduled],
+  );
 }
 
 export const scheduledRowMark: RowAction = {
