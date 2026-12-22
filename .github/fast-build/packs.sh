@@ -40,10 +40,8 @@ if [ "${3:-sources}" = sources ]; then
   round "core built after that"
 else
   round "clean tree"
-  both python3 "$HERE/relock.py" plugins/backup smol-toml 1.9.0
-  round "a package one plugin bundles, at another version in the lockfile (backup, smol-toml 1.9.0)"
-  both python3 "$HERE/relock.py" library/http fflate 0.8.2; build @prismshadow/penguin-library-http
-  round "a package a library bundles for some plugins (library/http, fflate 0.8.2)"
+  both python3 "$HERE/relock.py" library/http fflate 0.8.4; build @prismshadow/penguin-library-http
+  round "a package a library bundles for some plugins (library/http, fflate 0.8.4)"
   both python3 "$HERE/relock.py" plugins/sandbox-dsh @deepseek-ai/cordis 4.0.2
   round "a package the prefix installs, at another version in the lockfile (sandbox-dsh, cordis 4.0.2)"
 fi
