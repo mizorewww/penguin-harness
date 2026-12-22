@@ -215,6 +215,27 @@ export function visibleLength(
 }
 
 /**
+ * The most text a reader missed that goes on screen in one step, in characters: some 5 to 10 ms of
+ * Markdown, React and layout.
+ */
+export const CATCH_UP_STEP = 1600;
+
+/**
+ * Where the next step of missed text ends, `from` characters being on screen: at most
+ * {@link CATCH_UP_STEP} on, at the last blank line within it, so no block is parsed in one step and
+ * again in the next. A longer block is cut where a character reveal could cut it.
+ */
+export function catchUpCut(text: string, from: number): number {
+  const end = from + CATCH_UP_STEP;
+  if (end >= text.length) return text.length;
+  const blank = text.slice(from, end).lastIndexOf("\n\n");
+  if (blank > 0) return from + blank + 2;
+  // One short of the end: a cut that would split a surrogate pair moves on by one.
+  const cut = revealCut(text, end - 1, "typewriter");
+  return cut > from ? cut : end;
+}
+
+/**
  * How often a paced reveal hands React a new prefix, ms, by the length on screen. Every prefix
  * re-parses the whole reply's Markdown, so the cadence falls as the reply grows: about 30 frames
  * a second up to ~3,300 characters, down to the stream's own ~8 a second (its 120 ms commit
