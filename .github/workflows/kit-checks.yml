@@ -58,6 +58,7 @@ jobs:
           pnpm --filter @prismshadow/penguin-kit-site test
 
       - name: Build server and plugins
+        id: build
         if: matrix.suite != 'Kit and docs'
         run: pnpm --filter "@prismshadow/penguin-server..." --filter "./plugins/**" build
 
@@ -70,8 +71,16 @@ jobs:
           pnpm --filter @prismshadow/penguin-web exec vitest run --shard=${{ matrix.shard }}
 
       - name: Test the Base UI patches
-        if: matrix.shard == '1/3'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.shard == '1/3' }}
         run: pnpm --filter @prismshadow/penguin-web exec vitest run -c vitest.patches.config.ts
+
+      # The other suites that read the UI's sources, themes or components: a minute in all, in the
+      # shard with the least to do. A failure above does not hide one here.
+      - name: Test what else a UI change can break
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.shard == '3/3' }}
+        run: |
+          pnpm --no-bail --filter @prismshadow/penguin-ui-gallery --filter @prismshadow/penguin-desktop --filter @prismshadow/penguin-docs --filter @prismshadow/penguin-landing --filter @prismshadow/penguin-theme-pack --filter @penguinharness/task-manager test
+          pnpm --filter @prismshadow/penguin-server exec vitest run test/themes.test.ts
 
       - name: Check Web and Gallery types
         if: matrix.suite == 'Gallery'
@@ -80,7 +89,7 @@ jobs:
           pnpm --filter @prismshadow/penguin-ui-gallery typecheck
 
       - name: Test UI compatibility
-        if: matrix.suite == 'Gallery'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.suite == 'Gallery' }}
         run: pnpm --filter @prismshadow/penguin-ui test
 
       - name: Build Gallery and install Chromium
