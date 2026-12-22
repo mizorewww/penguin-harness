@@ -65,6 +65,7 @@ import { FAR_SIDE_SCRIPTS } from "./far-side-scripts.mjs";
 import { DOCS_BUNDLE_NAME, DOCS_BUNDLE_SOURCE, ensureDocsBundle } from "./docs-bundle.mjs";
 import { buildBuiltinPlugins } from "./build-plugins.mjs";
 import { shippedCliPackages } from "./gen-cli-modules.mjs";
+import { pluginTablesCurrent } from "./lib/table-runs.mjs";
 import { archiveName, packArchive, prefixPackages } from "./asset-archives.mjs";
 import { nodeTypesPayload, typescriptPayload } from "./typescript-payload.mjs";
 import { deployRipgrepArchiveEntries } from "./ripgrep-payload.mjs";
@@ -276,11 +277,13 @@ function writeTables() {
   // The platform and the CLI each import their generated interface table; make sure both
   // are current.
   // So are the tables the CLI's shipped modules boot against (a plugin's `cli-ifaces.json`,
-  // which the CLI bundle inlines): each is written by its plugin's own build, rerun here so a
-  // push never carries the one an earlier build left.
+  // which the CLI bundle inlines): each is written by its plugin's own build, rerun here unless
+  // it would write the same, so a push never carries the one an earlier build left.
   const windows = process.platform === "win32";
   // One pnpm call for all of them: it orders them by their dependencies and runs several at once.
-  const shipped = shippedCliPackages(path.join(ROOT, "packages", "cli"));
+  const shipped = shippedCliPackages(path.join(ROOT, "packages", "cli")).filter(
+    (name) => !pluginTablesCurrent(path.join(ROOT, "plugins", path.posix.basename(name))),
+  );
   if (shipped.length > 0) {
     const filters = shipped.flatMap((name) => ["--filter", name]);
     execFileSync(windows ? "pnpm.cmd" : "pnpm", [...filters, "run", "build"], {
@@ -513,8 +516,7 @@ async function main() {
   }
 
   log("compiling platform + cli…");
-  if (skipTables) log("reusing the existing tables");
-  else writeTables();
+  writeTables();
   await Promise.all([
     compileEntry(PLATFORM_ENTRY, PLATFORM_BUNDLE),
     compileEntry(CLI_ENTRY, CLI_BUNDLE),
