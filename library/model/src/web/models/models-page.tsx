@@ -354,7 +354,7 @@ import {
 
 import { GroupBalance } from "./group-balance";
 import { DisconnectConfirm, GroupConfirm, GroupConnection } from "./group-connection";
-import { ProviderMark } from "../brand-mark";
+import { BrandTile, ProviderMark } from "../brand-mark";
 import {
   DetailsFold,
   MODEL_DIALOG_SLOTS,
@@ -2306,7 +2306,9 @@ export function ModelsPage() {
 
       {/* The add, confirm-first from both entries — the header button and the notice: the
           body is what an add does and leaves alone, over the list of exactly what it adds. */}
-      <DialogPresence when={presetDelta && syncConfirmOpen && presetHost ? { presetDelta, presetHost } : null}>
+      <DialogPresence
+        when={presetDelta && syncConfirmOpen && presetHost ? { presetDelta, presetHost } : null}
+      >
         {({ presetDelta, presetHost }, presence) => (
           <AddNewModelsConfirm
             {...presence}
@@ -2361,7 +2363,10 @@ export function ModelsPage() {
           title={S.models.aiAddTitle}
           intro={S.models.aiAddIntro}
           placeholder={S.models.aiAddPlaceholder}
-          examples={S.models.aiAddExamples}
+          examples={S.models.aiAddExamples.map((example) => ({
+            ...example,
+            icon: <BrandTile id={example.key} />,
+          }))}
           tail={S.models.aiAddTail(projectId)}
           agents={agents}
         />
@@ -4760,9 +4765,7 @@ function ModelDialog({
                   key={level}
                   value={level}
                   disabled={
-                    !optInByOverride &&
-                    chosenThinking.length <= 2 &&
-                    chosenThinking.includes(level)
+                    !optInByOverride && chosenThinking.length <= 2 && chosenThinking.includes(level)
                   }
                 >
                   {thinkingLevelName(chipRow, level)}

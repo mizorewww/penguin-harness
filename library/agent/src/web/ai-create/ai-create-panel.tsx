@@ -5,18 +5,22 @@
  * expert can take it elsewhere. Controlled and embeddable: AiCreateModal wraps it in a dialog, a
  * page may inline it. It sends nothing itself.
  */
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import type { AgentSummary } from "@prismshadow/penguin-server/api";
 import {
+  AppIcon,
   CopyButton,
+  DestinationCard,
+  DestinationCardDescription,
+  DestinationCardIcon,
+  DestinationCardTitle,
+  DestinationGrid,
+  DestinationItem,
   FieldError,
   Fold,
   FoldContent,
   FoldTrigger,
-  Item,
-  ItemDescription,
-  ItemTitle,
   Select,
   SelectContent,
   SelectItem,
@@ -28,18 +32,17 @@ import {
   TooltipTrigger,
   cn,
 } from "@prismshadow/penguin-kit";
-import {
-  S,
-  agentDisplayName,
-  isConversationAgent,
-} from "@prismshadow/penguin-web/internal";
+import { S, agentDisplayName, isConversationAgent } from "@prismshadow/penguin-web/internal";
 import { composeAiPrompt } from "./ai-create-prompt";
 
 export interface AiExample {
+  /** Names it among its surface's examples, and its icon: the kit's drawing `idea/<key>`. */
   key: string;
   label: string;
-  /** One muted line under the label. */
+  /** What it does, muted under the label. */
   description?: string;
+  /** The icon of an example about something that has one of its own: a plugin, a model service. */
+  icon?: ReactNode;
   /** Replaces the draft when the example is clicked. */
   prompt: string;
 }
@@ -190,50 +193,48 @@ export function AiCreatePanel({
   );
 }
 
-/** The same source choices in create and import dialogs; a click fills the editable draft. */
+/**
+ * The examples as cards in the App Center's style: the name, what it does, and an icon. The same
+ * choices in create and import dialogs; a press fills the editable draft, and the card wears the
+ * picked ring while the draft still is the example (the first edit unpicks it).
+ */
 export function AiExamples({
   examples,
   value,
   onChange,
   disabled,
 }: Pick<AiCreatePanelProps, "examples" | "value" | "onChange" | "disabled">) {
+  const titleId = useId();
   if (examples.length === 0) return null;
   return (
     <div>
-      <div className="mb-1.5 text-sm font-medium">{S.aiCreate.examplesTitle}</div>
-      {/* Two columns from the dialog's width; an odd last card takes the whole row, so none is
-          left alone beside a gap. */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
-        {examples.map((ex) => {
-          // Selected while the draft still IS the example; the first edit unselects it.
-          const selected = value === ex.prompt;
-          return (
-            <Item
-              key={ex.key}
-              variant="outline"
-              size="xs"
-              className={cn(
-                "min-w-0 flex-col flex-nowrap items-stretch gap-0 text-start disabled:pointer-events-none disabled:opacity-50",
-                selected ? "border-foreground bg-accent" : "hover:bg-muted",
-              )}
-              render={
-                // kit-native: the kit's Item as a button, the way the kit's own examples render one
-                <button
-                  type="button"
-                  aria-pressed={selected}
-                  disabled={disabled}
-                  onClick={() => onChange(ex.prompt)}
-                />
-              }
-            >
-              <ItemTitle className="block truncate">{ex.label}</ItemTitle>
-              {ex.description !== undefined && (
-                <ItemDescription className="line-clamp-2">{ex.description}</ItemDescription>
-              )}
-            </Item>
-          );
-        })}
+      <div id={titleId} className="mb-1.5 text-sm font-medium">
+        {S.aiCreate.examplesTitle}
       </div>
+      {/* From the dialog's full width, three across, or two when there are four, so that no card is
+          left alone on a row. */}
+      <DestinationGrid
+        aria-labelledby={titleId}
+        className={cn("gap-2", examples.length % 2 === 0 ? "sm:grid-cols-2" : "sm:grid-cols-3")}
+      >
+        {examples.map((ex) => (
+          <DestinationItem key={ex.key}>
+            <DestinationCard
+              aria-pressed={value === ex.prompt}
+              disabled={disabled}
+              onClick={() => onChange(ex.prompt)}
+            >
+              <DestinationCardTitle>{ex.label}</DestinationCardTitle>
+              {ex.description !== undefined && (
+                <DestinationCardDescription>{ex.description}</DestinationCardDescription>
+              )}
+              <DestinationCardIcon>
+                {ex.icon ?? <AppIcon app={`idea/${ex.key}`} size={40} />}
+              </DestinationCardIcon>
+            </DestinationCard>
+          </DestinationItem>
+        ))}
+      </DestinationGrid>
     </div>
   );
 }

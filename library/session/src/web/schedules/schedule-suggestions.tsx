@@ -1,22 +1,20 @@
 /**
  * The canned suggestions of the scheduled-tasks surfaces: four everyday schedules — a daily
- * brief, a weekly review, a follow-up reminder, an update monitor — each with a glyph, a
- * schedule hint and a one-line description, and two phrasings of its prompt: one for the
- * conversation on screen (the dock panel sends into the current Session) and one for an
- * agent as a whole (the settings tab opens a new Session). Picking one opens the AI creation
- * dialog with that prompt filled in, and the same rows are the dialog's clickable examples.
+ * brief, a weekly review, a follow-up reminder, an update monitor — each with an icon of the app
+ * icon set (`idea/<name>`), a schedule hint and a one-line description, and two phrasings of its
+ * prompt: one for the conversation on screen (the dock panel sends into the current Session) and
+ * one for an agent as a whole (the settings tab opens a new Session). Picking one opens the AI
+ * creation dialog with that prompt filled in, and the same cards are the dialog's examples.
  */
-import { useId, type ComponentType, type SVGProps } from "react";
-import { ActivityIcon, BellIcon, CalendarIcon, SunriseIcon } from "lucide-react";
+import { useId } from "react";
 import {
-  Button,
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
+  AppIcon,
+  DestinationCard,
+  DestinationCardDescription,
+  DestinationCardIcon,
+  DestinationCardTitle,
+  DestinationGrid,
+  DestinationItem,
 } from "@prismshadow/penguin-kit";
 import { S } from "@prismshadow/penguin-web/internal";
 import type { AiExample } from "@prismshadow/penguin-library-agent/web/ai-create";
@@ -28,19 +26,20 @@ export type SuggestionMode = "session" | "agent";
 
 export interface ScheduleSuggestion {
   key: ScheduleSuggestionKey;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
+  /** Its drawing in the app icon set. */
+  icon: `idea/${string}`;
   name: string;
   hint: string;
   description: string;
   prompt: string;
 }
 
-/** The rising sun is the daily brief, the bell a follow-up reminder, the pulse an update monitor. */
-const SUGGESTION_ICONS: Record<ScheduleSuggestionKey, ComponentType<SVGProps<SVGSVGElement>>> = {
-  dailyBrief: SunriseIcon,
-  weeklyReview: CalendarIcon,
-  followUp: BellIcon,
-  monitor: ActivityIcon,
+/** The sunrise is the daily brief, the calendar the week, the bell a reminder, the binoculars a watch. */
+const SUGGESTION_ICONS: Record<ScheduleSuggestionKey, ScheduleSuggestion["icon"]> = {
+  dailyBrief: "idea/daily-brief",
+  weeklyReview: "idea/weekly-review",
+  followUp: "idea/follow-up",
+  monitor: "idea/monitor",
 };
 
 const ORDER: readonly ScheduleSuggestionKey[] = [
@@ -71,13 +70,15 @@ export function scheduleExamples(mode: SuggestionMode): AiExample[] {
     key: s.key,
     label: s.name,
     description: s.hint,
+    icon: <AppIcon app={s.icon} size={40} />,
     prompt: s.prompt,
   }));
 }
 
 /**
- * The suggestions list: a kit ItemGroup, one Item per suggestion (icon, name with its schedule
- * hint, the description under) with a Use button that opens the AI dialog on its prompt.
+ * The suggestions as cards in the App Center's style: the name, what it does under it, the icon at
+ * the bottom with its schedule beside it. A press opens the AI dialog on the card's prompt. Two
+ * across, or all four where there is the room, so that no card is left alone on a row.
  */
 export function ScheduleSuggestions({
   mode,
@@ -88,39 +89,26 @@ export function ScheduleSuggestions({
 }) {
   const titleId = useId();
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-2">
+    <section aria-labelledby={titleId} className="@container flex flex-col gap-2">
       <h3 id={titleId} className="text-sm font-medium text-muted-foreground">
         {S.schedule.suggestionsTitle}
       </h3>
-      <ItemGroup className="gap-2">
-        {scheduleSuggestions(mode).map((s) => {
-          const Icon = s.icon;
-          return (
-            <Item key={s.key} variant="outline" size="sm">
-              <ItemMedia variant="icon">
-                <Icon />
-              </ItemMedia>
-              <ItemContent className="min-w-0">
-                <ItemTitle>
-                  {s.name}
-                  <span className="font-normal text-muted-foreground">{s.hint}</span>
-                </ItemTitle>
-                <ItemDescription>{s.description}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={`${S.schedule.useSuggestion}: ${s.name}`}
-                  onClick={() => onPick(s.prompt)}
-                >
-                  {S.schedule.useSuggestion}
-                </Button>
-              </ItemActions>
-            </Item>
-          );
-        })}
-      </ItemGroup>
+      <DestinationGrid aria-labelledby={titleId} className="grid-cols-2 @2xl:grid-cols-4">
+        {scheduleSuggestions(mode).map((s) => (
+          <DestinationItem key={s.key}>
+            <DestinationCard onClick={() => onPick(s.prompt)}>
+              <DestinationCardTitle>{s.name}</DestinationCardTitle>
+              <DestinationCardDescription>{s.description}</DestinationCardDescription>
+              <DestinationCardIcon className="w-full items-end gap-2">
+                <AppIcon app={s.icon} size={40} />
+                <span className="flex-1 text-end text-xs text-balance text-muted-foreground">
+                  {s.hint}
+                </span>
+              </DestinationCardIcon>
+            </DestinationCard>
+          </DestinationItem>
+        ))}
+      </DestinationGrid>
     </section>
   );
 }
