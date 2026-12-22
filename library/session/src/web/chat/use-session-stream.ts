@@ -70,6 +70,11 @@ export interface ElidedBodies {
 /** Minimum spacing between version commits: below one frame at 8fps, invisible as staleness, but ~8× fewer full re-parses of the growing message during a fast large-code stream. */
 const BUMP_MIN_INTERVAL_MS = 120;
 
+/** A hidden page draws nothing: a model change made while it is hidden waits for its return. */
+function documentHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
 export interface SessionStreamState {
   /**
    * The Session everything below describes (null: none, a draft). It trails the `sessionId`
@@ -327,9 +332,7 @@ function disposeParkedEntry(entry: ParkedEntry): void {
  */
 function isParkedEntryActive(entry: ParkedEntry): boolean {
   return (
-    entry.snapshot.taskState !== "idle" ||
-    entry.snapshot.loading ||
-    entry.controller.older.loading
+    entry.snapshot.taskState !== "idle" || entry.snapshot.loading || entry.controller.older.loading
   );
 }
 
@@ -686,9 +689,24 @@ export function useSessionStream(
   // the interval caps that at a bounded, invisible staleness. Inside the interval a single
   // trailing timer is armed (the flush): the final deltas always land even if no further push
   // ever arrives.
+  //
+  // While the document is hidden nothing is committed: the controller keeps folding every event
+  // into the model, and the page catches up in one render when it is shown again. A hidden page's
+  // timers still fire (about once a second), so without this a session streaming behind a
+  // hidden window re-rendered the whole chat page — and the heap churn of it — every second.
+  const staleWhileHiddenRef = useRef(false);
   const bump = useCallback(() => {
+    if (documentHidden()) {
+      staleWhileHiddenRef.current = true;
+      return;
+    }
     if (rafRef.current !== null || throttleRef.current !== null) return;
     const commit = () => {
+      // A flush armed before the page was hidden.
+      if (documentHidden()) {
+        staleWhileHiddenRef.current = true;
+        return;
+      }
       lastBumpAtRef.current = Date.now();
       setVersion((v) => v + 1);
     };
@@ -704,6 +722,20 @@ export function useSessionStream(
       rafRef.current = null;
       commit();
     });
+  }, []);
+
+  // The return: what arrived while hidden is drawn in one render. A transition, so the first frame
+  // and the first click after the return go ahead of it.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibility = () => {
+      if (documentHidden() || !staleWhileHiddenRef.current) return;
+      staleWhileHiddenRef.current = false;
+      lastBumpAtRef.current = Date.now();
+      startTransition(() => setVersion((v) => v + 1));
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
   useEffect(() => {
