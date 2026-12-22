@@ -222,6 +222,10 @@
   }
   :root[data-vibrancy]
     .ui-shell
+    [data-dock-row]:has(> .pk-dock[data-fullscreen="full"])
+    > [data-session-column],
+  :root[data-vibrancy]
+    .ui-shell
     [data-dock-bottom-area]:has(> .pk-dock[data-fullscreen="full"])
     > :not(.pk-dock) {
     visibility: hidden;
