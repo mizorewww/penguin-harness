@@ -133,11 +133,13 @@ export function useStreamReveal(
     // Text that replaced a longer one is already whole on screen (the render clamps to it).
     if (pacer.shown > text.length) pacer.shown = text.length;
     if (pacer.missed > text.length) pacer.missed = text.length;
+    let back = false;
     if (pacer.away && text !== pacer.state.text) {
       pacer.state = settledReveal(text, now);
       pacer.missed = text.length;
       pacer.arrivals = NONE;
       pacer.away = pageHidden();
+      back = !pacer.away;
     } else if (paced) {
       pacer.state = receiveText(pacer.state, text, now);
     } else {
@@ -191,7 +193,9 @@ export function useStreamReveal(
       if (pacer.shown < text.length) frame = requestAnimationFrame(tick);
       else letGo();
     };
-    if (pacer.shown < pacer.missed && !pageHidden()) catchUp();
+    // The return's own render takes the first step at once. The rest wait for their frames: text that
+    // streams on meanwhile runs this effect too, and on a busy machine more often than frames come.
+    if (back && pacer.shown < pacer.missed) catchUp();
     if (pacer.shown < text.length) frame = requestAnimationFrame(tick);
     else letGo();
     return () => {

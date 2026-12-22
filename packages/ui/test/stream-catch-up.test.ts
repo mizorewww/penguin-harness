@@ -12,6 +12,8 @@
  *   settles as a finished reply.
  * - Given a reply that came whole while the page was hidden, when it mounts as missed, then it
  *   mounts at its first step and catches up the same way.
+ * - Given text keeps coming while the reply catches up, and no frame does (a busy machine), then
+ *   nothing more goes on screen until a frame has passed.
  * - Given the reply streams on after the return, then what comes next is paced and fades in as
  *   before.
  * - Given a step (`catchUpCut`), it ends at the last blank line within CATCH_UP_STEP, or inside a
@@ -141,6 +143,23 @@ describe("the text missed behind a hidden window", () => {
       expect(Math.max(...steps())).toBeLessThanOrEqual(CATCH_UP_STEP);
     });
   }
+
+  it("takes no step without a frame, however often text comes meanwhile", async () => {
+    theme("fade");
+    const page = await comeBack((text, live) => h(Watch, { text, streaming: live }));
+    let text = SEEN + MISSED;
+    await page.rerender(h(Watch, { text, streaming: true }));
+    for (let i = 0; i < 5; i++) {
+      text += "And more. ";
+      await page.rerender(h(Watch, { text, streaming: true }));
+    }
+    expect(shown.at(-1)).toBeGreaterThan(SEEN.length);
+    expect(shown.at(-1)).toBeLessThanOrEqual(SEEN.length + CATCH_UP_STEP);
+    const before = shown.at(-1)!;
+    await frame();
+    expect(shown.at(-1)).toBeGreaterThan(before);
+    expect(shown.at(-1)! - before).toBeLessThanOrEqual(CATCH_UP_STEP);
+  });
 
   it("never fades in, and the text after it does again", async () => {
     theme("fade");
