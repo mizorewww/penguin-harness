@@ -8,7 +8,7 @@
  * evaluation then reads `null` from under a mounted provider. With no local runtime imports,
  * only an edit to this file can evaluate it again.
  */
-import { createContext, useContext } from "react";
+import { createContext, use } from "react";
 import type { SessionInfo } from "@prismshadow/penguin-server/api";
 import type { OpenPage, PageLayout } from "./page-layout";
 
@@ -52,7 +52,24 @@ export interface Workspace {
 }
 
 export const PageWorkspaceContext = createContext<Workspace | null>(null);
-export const usePageWorkspace = () => useContext(PageWorkspaceContext);
+export const usePageWorkspace = () => use(PageWorkspaceContext);
+
+/**
+ * Whether a page has the whole window. A context of its own for the shell around the pages, which
+ * would otherwise render, sidebar and all, for every change of address.
+ */
+export const FullScreenContext = createContext(false);
+export const useFullScreen = () => use(FullScreenContext);
+
+/**
+ * The open pages and the one on screen, for the sidebar, which lists them: the arrangement (focus,
+ * order of use) changes with every visit, a commit after the address, and is none of its business.
+ */
+export const OpenPagesContext = createContext<{
+  pages: readonly OpenPage[];
+  currentId: string | null;
+} | null>(null);
+export const useOpenPages = () => use(OpenPagesContext);
 
 /**
  * Latest mounted PageWorkspace snapshot for event-driven consumers (e.g. sidebar row context menus)

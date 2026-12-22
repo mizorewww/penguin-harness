@@ -52,17 +52,20 @@ function raised(layout: PageLayout, id: string) {
   };
 }
 
+/** Whether two records of one page say the same. */
+export const samePage = (a: OpenPage, b: OpenPage) =>
+  a.id === b.id &&
+  a.kind === b.kind &&
+  a.title === b.title &&
+  a.path === b.path &&
+  a.catalogDock === b.catalogDock &&
+  a.resourceHost === b.resourceHost &&
+  a.sessionHost === b.sessionHost;
+
 function withPage(layout: PageLayout, page: OpenPage): OpenPage[] {
   const before = layout.pages.find((item) => item.id === page.id);
   if (!before) return [...layout.pages, page];
-  if (
-    before.title === page.title &&
-    before.path === page.path &&
-    before.catalogDock === page.catalogDock &&
-    before.resourceHost === page.resourceHost &&
-    before.sessionHost === page.sessionHost
-  )
-    return layout.pages;
+  if (samePage(before, page)) return layout.pages;
   return layout.pages.map((item) => (item.id === page.id ? page : item));
 }
 

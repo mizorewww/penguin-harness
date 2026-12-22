@@ -1,4 +1,12 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { matchPath, useLocation, useNavigate } from "react-router";
 import { leaveWindow, pathWithAt, windowAt, windowInFront } from "./app-window-address";
 import { parseSessionWorkbenchPage } from "./session-workbenches";
@@ -14,6 +22,7 @@ import {
   closePage,
   emptyLayout,
   reorderPage,
+  samePage,
   visitPage,
   type OpenPage,
   type PageLayout,
@@ -37,6 +46,8 @@ import { focusSessionMachine, machineForSession } from "./session-machines";
 import { readsSession } from "./session-page";
 import { toastApiError } from "./toast-api-error";
 import {
+  FullScreenContext,
+  OpenPagesContext,
   PageWorkspaceContext as Context,
   setLatestPageWorkspace,
   type SessionLocation,
@@ -678,7 +689,7 @@ export function PageWorkspace({ children, dock }: { children?: ReactNode; dock: 
   const separate = (page: OpenPage) => {
     window.open(page.path, "_blank", "noopener");
   };
-  const value: Workspace = {
+  const now: Workspace = {
     address: path,
     layout,
     scope: lifetime.scope,
@@ -717,10 +728,64 @@ export function PageWorkspace({ children, dock }: { children?: ReactNode; dock: 
     openFromAppCenter,
     separate,
   };
-  setLatestPageWorkspace(value);
+  setLatestPageWorkspace(now);
   useLayoutEffect(() => {
-    setLatestPageWorkspace(value);
+    setLatestPageWorkspace(now);
     return () => setLatestPageWorkspace(null);
   });
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  // Every page reads this value, so it is a new one only when what it says has changed. Its
+  // actions are always this render's, whichever value they were taken from.
+  const latest = useRef(now);
+  latest.current = now;
+  const shownPage = useRef(current);
+  if (!(shownPage.current && current && samePage(shownPage.current, current)))
+    shownPage.current = current;
+  const page = shownPage.current;
+  const { scope, accountScope } = lifetime;
+  const canExit = now.exitFullScreen !== undefined;
+  const value = useMemo<Workspace>(
+    () => ({
+      address: path,
+      layout,
+      scope,
+      accountScope,
+      current: page,
+      ...actionsOf(latest),
+      ...(canExit ? { exitFullScreen: () => latest.current.exitFullScreen?.() } : {}),
+    }),
+    [path, layout, scope, accountScope, page, canExit],
+  );
+  const { pages } = layout;
+  const pageId = page?.id ?? null;
+  const open = useMemo(() => ({ pages, currentId: pageId }), [pages, pageId]);
+  return (
+    <Context.Provider value={value}>
+      <OpenPagesContext.Provider value={open}>
+        <FullScreenContext.Provider value={canExit}>{children}</FullScreenContext.Provider>
+      </OpenPagesContext.Provider>
+    </Context.Provider>
+  );
+}
+
+/** The workspace's actions, each one calling the latest render's. */
+function actionsOf(latest: RefObject<Workspace>) {
+  return {
+    pageForDrag: (id) => latest.current.pageForDrag(id),
+    resumeDraft: () => latest.current.resumeDraft(),
+    openBesideSession: (...args) => latest.current.openBesideSession(...args),
+    focus: (page) => latest.current.focus(page),
+    openPage: (page) => latest.current.openPage(page),
+    canDockRunningApp: (session, app) => latest.current.canDockRunningApp(session, app),
+    dockRunningApp: (session, app) => latest.current.dockRunningApp(session, app),
+    close: (id) => latest.current.close(id),
+    fullScreen: (page) => latest.current.fullScreen(page),
+    reorder: (id, before) => latest.current.reorder(id, before),
+    openAppCenterBesideSession: (id, source) =>
+      latest.current.openAppCenterBesideSession(id, source),
+    openFromAppCenter: (page, replace) => latest.current.openFromAppCenter(page, replace),
+    separate: (page) => latest.current.separate(page),
+  } satisfies Omit<
+    Workspace,
+    "address" | "layout" | "scope" | "accountScope" | "current" | "exitFullScreen"
+  >;
 }

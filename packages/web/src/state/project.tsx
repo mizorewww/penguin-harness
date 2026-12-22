@@ -210,7 +210,7 @@ function createProjectStore(initialProjectId?: string) {
       const named = scopedValue(get().agents, currentProjectId)?.find((a) => a.agentId === agentId);
       if (named !== undefined && !isConversationAgent(named)) return;
       if (currentProjectId) localStorage.setItem(agentKey(currentProjectId), agentId);
-      set({ currentAgentId: agentId });
+      if (agentId !== get().currentAgentId) set({ currentAgentId: agentId });
     },
   }));
 }
@@ -376,22 +376,37 @@ export function ProjectProvider({
     return () => window.removeEventListener(WORKBENCH_UPDATED_EVENT, changed);
   }, [store]);
 
+  // Every page reads this value, so it is a new one only when something in it is: a write that
+  // leaves the same Project, Agents and Agent (a list read again, another conversation of the
+  // same Agent opened) renders nothing.
+  const { currentProject, agents, currentAgent } = projectView(state);
+  const { projects, projectsLoading, agentsLoading } = state;
   const value = useMemo<ProjectContextValue>(() => {
-    const { currentProject, agents, currentAgent } = projectView(state);
+    const { setCurrentProjectId, reloadProjects, setCurrentAgentId, reloadAgents } =
+      store.getState();
     return {
-      projects: state.projects ?? NO_PROJECTS,
-      projectsLoading: state.projectsLoading,
-      noProjects: state.projects !== null && state.projects.length === 0,
+      projects: projects ?? NO_PROJECTS,
+      projectsLoading,
+      noProjects,
       currentProject,
-      setCurrentProjectId: state.setCurrentProjectId,
-      reloadProjects: state.reloadProjects,
+      setCurrentProjectId,
+      reloadProjects,
       agents,
-      agentsLoading: state.agentsLoading,
+      agentsLoading,
       currentAgent,
-      setCurrentAgentId: state.setCurrentAgentId,
-      reloadAgents: state.reloadAgents,
+      setCurrentAgentId,
+      reloadAgents,
     };
-  }, [state]);
+  }, [
+    store,
+    projects,
+    projectsLoading,
+    noProjects,
+    currentProject,
+    agents,
+    agentsLoading,
+    currentAgent,
+  ]);
 
   return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
 }
