@@ -1,128 +1,153 @@
+/**
+ * One thing has one icon, as a browser draws it (test/one-icon.test.ts holds the source to it):
+ *
+ * - a dock tool wears the same drawing in the launcher's menu, in the "+" menu and on its tab, and
+ *   the docked App Center's tab wears the App Center's;
+ * - the launcher's labels start on one line, its last command's too;
+ * - a plugin's icon in Settings covers the plate the other rows' line icons stand on, whatever
+ *   size the theme gives the plate;
+ * - what a suggestion's card says is readable on the card (4.5:1), at rest and hovered.
+ */
 import { expect, test } from "@playwright/test";
 import { ADMIN_ID, ADMIN_PASSWORD, login } from "./auth.mjs";
 import { setAccountPrefs } from "./account-prefs.mjs";
 
-const catalogKinds = ["terminal", "builtin-browser"];
-const kinds = ["workspace", ...catalogKinds, "agents", "trace", "memory"];
-const line = (root) => root.locator("svg.ui-glyph > [data-set=line]");
-// An app's icon, by its app id: a session tool's is its dock kind on every surface.
-const mark = (root, kind) => root.locator('[data-app-id="' + kind + '"]');
+const THEMES = ["modern", "github", "geek", "doodle"];
+const TOOLS = ["app-center", "agents", "terminal", "workspace", "memory", "trace"];
+const drawing = (root) => root.locator(".pk-app-icon > img").first().getAttribute("src");
+
+async function openChat(page) {
+  const { projects } = await (await page.request.get("/api/projects")).json();
+  const project = "/api/projects/" + projects[0].projectId;
+  const model = {
+    provider: "custom",
+    modelId: "claude-4-8",
+    baseUrl: process.env.MOCK_URL,
+    apiKey: "sk-test",
+    contextWindow: 200000,
+  };
+  const saved = await page.request.put(project + "/models", {
+    data: { defaultModel: model, models: [model] },
+  });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  const created = await page.request.post(project + "/agents/default_agent/sessions", { data: {} });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  await page.goto("/chat/" + (await created.json()).session.sessionId);
+}
 
 for (const [name, width, themeId, themeMode] of [
   ["desktop", 1280, "modern", "dark"],
   ["phone", 375, "doodle", "light"],
 ]) {
   test.describe(name, () => {
-    test.use({ viewport: { width, height: 800 }, hasTouch: name === "phone" });
+    test.use({ viewport: { width, height: 800 } });
 
-    test("session shortcuts, add menus and tabs share the theme glyph while app entries retain their own marks", async ({
-      page,
-    }) => {
+    test("a dock tool wears one drawing in the menus and on its tab", async ({ page }) => {
       await login(page.request, ADMIN_ID, ADMIN_PASSWORD);
       await setAccountPrefs(page.request, { lang: "en", themeId, themeMode });
-      const { projects } = await (await page.request.get("/api/projects")).json();
-      const project = "/api/projects/" + projects[0].projectId;
-      const model = {
-        provider: "custom",
-        modelId: "claude-4-8",
-        baseUrl: process.env.MOCK_URL,
-        apiKey: "sk-test",
-        contextWindow: 1000000,
-      };
-      await expect(
-        await page.request.put(project + "/models", {
-          data: { defaultModel: model, models: [model] },
+      await openChat(page);
+
+      // On a phone the ball rests behind its handle.
+      if (name === "phone") await page.locator('[data-slot="floating-ball-handle"]').click();
+      await page.getByTestId("dock-launcher-ball").click();
+      await expect(page.getByTestId("dock-launcher-hide")).toBeVisible();
+      const icons = new Map();
+      for (const tool of TOOLS)
+        icons.set(tool, await drawing(page.getByTestId("dock-launcher-open-" + tool)));
+      expect(new Set(icons.values()).size).toBe(TOOLS.length);
+
+      const starts = await page.getByTestId("dock-launcher-fan").evaluate((menu) =>
+        [...menu.querySelectorAll("[role=menuitem]")].map((row) => {
+          const label = document.createRange();
+          label.selectNode([...row.childNodes].find((node) => node.nodeType === Node.TEXT_NODE));
+          return Math.round(label.getBoundingClientRect().x * 10) / 10;
         }),
-      ).toBeOK();
-      await page.goto("/apps");
-      const catalog = page.locator('[data-workspace-page="catalog"]:visible');
-      const marks = new Map();
-      const shortcutsByKind = new Map();
-      for (const kind of catalogKinds) {
-        const tile = mark(catalog, kind);
-        await expect(tile).toBeVisible();
-        marks.set(kind, await tile.locator("svg").innerHTML());
-      }
-      const filesTile = catalog.locator('li[data-app="system_agent/session-tools-workspace"]');
-      await expect(filesTile).toHaveCount(0);
-      const ids = [];
-      const drawer = page.getByRole("banner").getByRole("button", { name: /^Sessions/ });
-      for (let i = 0; i < 2; i++) {
-        const created = await page.request.post(project + "/agents/default_agent/sessions", {
-          data: {},
-        });
-        await expect(created).toBeOK();
-        ids.push((await created.json()).session.sessionId);
-      }
-      for (const id of ids) {
-        // Use the workspace row for an in-app navigation so the first running tool stays mounted.
-        if (id === ids[0]) await page.goto("/chat/" + id);
-        else {
-          if (name === "phone") await drawer.click();
-          await page
-            .locator('[data-session-id="' + id + '"]:visible')
-            .first()
-            .click();
-        }
-        const shortcuts = page.getByRole("button", { name: "Shortcuts", exact: true });
-        await shortcuts.click();
-        for (const kind of kinds) {
-          const entry = page.getByTestId("dock-launcher-open-" + kind);
-          await expect(entry.locator("svg.ui-glyph").first()).toHaveAttribute(
-            "viewBox",
-            "0 0 24 24",
-          );
-          const glyph = await line(entry).innerHTML();
-          if (shortcutsByKind.has(kind)) expect(glyph).toBe(shortcutsByKind.get(kind));
-          else shortcutsByKind.set(kind, glyph);
-        }
-        expect(new Set(shortcutsByKind.values()).size).toBe(kinds.length);
-        if (id === ids[0]) {
-          await page.getByTestId("dock-launcher-open-app-center").click();
-          for (const kind of catalogKinds) {
-            await expect(mark(catalog, kind)).toBeVisible();
-            expect(await mark(catalog, kind).locator("svg").innerHTML()).toBe(marks.get(kind));
-          }
-          await expect(filesTile).toHaveCount(0);
-          const closeCatalog = page.getByRole("button", {
-            name: "Close panel: App Center",
-            exact: true,
-          });
-          const dock = page.getByTestId("dock").filter({ has: closeCatalog });
-          await dock.getByTestId("dock-add").click();
-          for (const kind of kinds) {
-            const entry = page.getByTestId("dock-add-" + kind);
-            await expect(entry).toBeVisible();
-            expect(await line(entry).innerHTML()).toBe(shortcutsByKind.get(kind));
-          }
-          await page.keyboard.press("Escape");
-          await closeCatalog.click();
-          await shortcuts.click();
-        }
-        const terminal = page.getByTestId("dock-launcher-open-terminal");
-        if (name === "phone") await terminal.tap();
-        else await terminal.click();
-        const tab = page.locator(
-          '[data-testid="dock-tab"][data-tab-id^=":app:session-tool/terminal"]:visible',
-        );
-        await expect(tab).toBeVisible();
-        expect(await line(tab).first().innerHTML()).toBe(shortcutsByKind.get("terminal"));
-      }
-      if (name === "phone") await drawer.click();
-      const running = page.getByRole("navigation", { name: "Apps", exact: true });
-      await expect(mark(running, "terminal")).toHaveCount(0);
-      await page.getByRole("link", { name: /^App Center(?: ·|$)/ }).click();
-      await catalog
-        .locator('li[data-app="system_agent/session-tools-terminal"] > button')
-        .first()
-        .click();
-      await expect(
-        page.getByRole("searchbox", { name: "Search Sessions with open terminals" }),
-      ).toBeVisible();
-      if (name === "phone") await drawer.click();
-      const terminalMark = mark(running, "terminal");
-      await expect(terminalMark).toBeVisible();
-      expect(await terminalMark.locator("svg").innerHTML()).toBe(marks.get("terminal"));
+      );
+      expect.soft(new Set(starts).size, starts.join(" ")).toBe(1);
+
+      await page.getByTestId("dock-launcher-open-app-center").click();
+      const tab = page.getByTestId("dock-tab").first();
+      await expect(tab).toBeVisible();
+      expect(await drawing(tab)).toBe(icons.get("app-center"));
+
+      await page.getByTestId("dock-add").first().click();
+      for (const tool of TOOLS)
+        expect(await drawing(page.getByTestId("dock-add-" + tool)), tool).toBe(icons.get(tool));
+      await page.getByTestId("dock-add-memory").click();
+      await expect
+        .poll(() => drawing(page.getByTestId("dock-tab").filter({ hasText: "Memory" })))
+        .toBe(icons.get("memory"));
     });
   });
 }
+
+test("a plugin's icon covers its row's plate in Settings, in every theme", async ({ page }) => {
+  await login(page.request, ADMIN_ID, ADMIN_PASSWORD);
+  for (const themeId of THEMES) {
+    await setAccountPrefs(page.request, { lang: "en", themeId, themeMode: "light" });
+    await page.goto("/settings/plugins");
+    const plate = page
+      .locator(".pk-item-media-variant-icon")
+      .filter({ has: page.locator(".pk-app-icon") })
+      .first();
+    await expect(plate).toBeVisible();
+    const box = await plate.boundingBox();
+    const icon = await plate.locator(".pk-app-icon").boundingBox();
+    for (const side of ["x", "y", "width", "height"])
+      expect.soft(Math.abs(icon[side] - box[side]), `${themeId} ${side}`).toBeLessThan(0.5);
+  }
+});
+
+/** The contrast of an element's ink on its card's fill, read from the card's own pixels. */
+async function inkOnCard(page, card, text) {
+  const png = (await card.screenshot({ animations: "disabled" })).toString("base64");
+  return text.evaluate(async (element, data) => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    canvas.width = image.width;
+    canvas.height = image.height;
+    context.drawImage(image, 0, 0);
+    // The middle of the lower edge: under the text, beside the icon. (A screenshot with animations
+    // off is of the finished hover.)
+    const at = [Math.round(image.width / 2), Math.round(image.height * 0.96)];
+    const fill = context.getImageData(...at, 1, 1).data;
+    context.fillStyle = getComputedStyle(element).color;
+    context.fillRect(...at, 1, 1);
+    const ink = context.getImageData(...at, 1, 1).data;
+    const light = ([r, g, b]) => {
+      const [x, y, z] = [r, g, b].map((v) =>
+        v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+      );
+      return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+    };
+    const [a, b] = [light(ink), light(fill)].sort((p, q) => q - p);
+    return (a + 0.05) / (b + 0.05);
+  }, png);
+}
+
+test("a suggestion's text is readable on its card, hovered too, in every theme", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await login(page.request, ADMIN_ID, ADMIN_PASSWORD);
+  for (const themeId of THEMES)
+    for (const themeMode of ["light", "dark"]) {
+      await setAccountPrefs(page.request, { lang: "en", themeId, themeMode });
+      await page.goto("/agents/default_agent?tab=schedules");
+      const card = page
+        .locator(".pk-destination-card")
+        .filter({ has: page.locator(".pk-destination-card-description") })
+        .first();
+      const text = card.locator(".pk-destination-card-description").first();
+      await expect(text).toBeVisible();
+      for (const state of ["at rest", "hovered"]) {
+        if (state === "hovered") await card.hover();
+        else await page.mouse.move(0, 0);
+        const contrast = await inkOnCard(page, card, text);
+        expect.soft(contrast, `${themeId} ${themeMode} ${state}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+});
