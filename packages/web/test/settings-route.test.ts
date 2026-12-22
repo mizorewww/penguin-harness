@@ -16,6 +16,8 @@
  * - Given the old plugins and sandbox keys, they land on plugin sources and the Agent sandbox.
  * - Given a phone, `/settings` is a page with its title, a search field and the categories; what is
  *   typed there shows results in the categories' place, and Enter opens the first.
+ * - Given `/settings` beside a sidebar, the last category or the first is drawn once, with the first
+ *   change of address, and the address follows.
  * - Notifications is one card: the switch and what this device allows.
  * - After the language is changed the language select has focus again, though the app is redrawn.
  * - After Escape closes the dialog that adds a user, the button that opened it has focus again.
@@ -421,6 +423,29 @@ describe("Settings as a route", () => {
     } finally {
       window.innerWidth = width;
     }
+  });
+
+  it("draws the first category with the address that leads to it, and once", async () => {
+    server(ADMIN_ME);
+    await open("/chat/abc");
+    const drawn: string[] = [];
+    const seen = new MutationObserver((changes) => {
+      for (const node of changes.flatMap((c) => [...c.addedNodes])) {
+        if (!(node instanceof HTMLElement)) continue;
+        const page =
+          node.closest("[data-settings-page]") ?? node.querySelector("[data-settings-page]");
+        if (page === node || (page !== null && node.contains(page))) {
+          drawn.push((page as HTMLElement).dataset.settingsPage!);
+        }
+      }
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+    await go("/settings?machine=m1");
+    await settle();
+    seen.disconnect();
+    expect(here()).toBe(`/settings/${drawn[0]}`);
+    expect(router!.state.location.search).toBe("?machine=m1");
+    expect(drawn).toHaveLength(1);
   });
 
   it("draws Notifications as one card", async () => {

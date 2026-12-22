@@ -112,21 +112,36 @@ export function SettingsRoutePage() {
     const to = `${path}${rest === "" ? "" : `?${rest}`}${hash !== "" ? `#${hash}` : location.hash}`;
     return <Navigate replace to={to} />;
   }
-  if (category === null) {
-    if (isMobile) return <SettingsIndex />;
-    const last = lastSettingsCategory();
-    const first = resolveSettingsCategory(last, model.categories);
-    return <Navigate replace to={`${settingsPath({ category: first })}${location.search}`} />;
-  }
+  if (category === null && isMobile) return <SettingsIndex />;
+  const shown = category ?? resolveSettingsCategory(lastSettingsCategory(), model.categories);
   // An unknown or forbidden category: the viewer's first, as if they had asked for nothing. A
   // category a contribution brings (Backup & move) is not known to be missing until the running
   // list is in: a direct visit or a reload waits for it rather than landing on Account.
-  if (category !== parsed.category) {
+  if (category !== null && category !== parsed.category) {
     if (!settled && broughtByContribution(parsed.category ?? "", model)) return null;
-    return <Navigate replace to={settingsPath({ category })} />;
   }
-  return <SettingsFrame model={model} category={category} sub={parsed.sub} machine={machine} />;
+  // The page is drawn with the change of address that leads to it, not after it: the second change
+  // comes from an effect, and what it draws is drawn in one piece, 10 ms of it.
+  const elsewhere = shown !== parsed.category;
+  return (
+    <>
+      {elsewhere && (
+        <Navigate
+          replace
+          to={`${settingsPath({ category: shown })}${category === null ? location.search : ""}`}
+        />
+      )}
+      <SettingsFrame
+        model={model}
+        category={shown}
+        sub={elsewhere ? NO_SUB : parsed.sub}
+        machine={machine}
+      />
+    </>
+  );
 }
+
+const NO_SUB: readonly string[] = [];
 
 /** The category list as a page of its own: a phone's `/settings`. */
 function SettingsIndex() {
