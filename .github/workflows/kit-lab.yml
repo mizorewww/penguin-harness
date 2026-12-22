@@ -14,8 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: web3, ref: 232f736b2601764e8035c5e980be510c3e0d3f3e }
-          - { what: scripts, ref: 73a77747626db933246535eb369ddd9ac9dfe708 }
+          - { what: gallery2, ref: 905c0208c5edbee7bc157ae2b03462018e449397 }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -33,12 +32,14 @@ jobs:
         with:
           node-version: 24
       - run: cd tree && pnpm install --frozen-lockfile --reporter=append-only | tail -3
-      - if: matrix.what == 'web3'
+      - if: matrix.what != 'scripts'
         env:
           PENGUIN_BUILD_JS_ONLY: "1"
         run: |
           cd tree; time node scripts/ci-build.mjs '@prismshadow/penguin-server...,./plugins/**' > $HOME/b.log 2>&1 || { tail -50 $HOME/b.log; exit 1; }
       - if: matrix.what == 'web3'
         run: lab/.github/lab/web3.sh "$PWD/tree"
+      - if: matrix.what == 'gallery2'
+        run: cd tree; bash scripts/install-playwright-browsers.sh @prismshadow/penguin-ui-gallery chromium; pnpm --filter @prismshadow/penguin-ui-gallery build | tail -3; ../lab/.github/lab/gallery2.sh "$PWD"
       - if: matrix.what == 'scripts'
         run: cd tree && node --test scripts/test/plugin-packs.test.mjs scripts/test/build-plugins.test.mjs scripts/test/table-runs.test.mjs scripts/test/declarations.test.mjs | tail -60
