@@ -215,6 +215,17 @@
       animation-range: exit-crossing calc(100% - var(--spacing) * 6.5 - 2px) exit-crossing 100%;
     }
   }
+  /* A dock grown over the page stands on the card in its place: once what it covers is not drawn,
+     it needs no fill, at either edge. */
+  :root[data-vibrancy] .ui-shell [data-fullscreen="full"] > [data-dock-content] {
+    background: none;
+  }
+  :root[data-vibrancy]
+    .ui-shell
+    [data-dock-bottom-area]:has(> .pk-dock[data-fullscreen="full"])
+    > :not(.pk-dock) {
+    visibility: hidden;
+  }
 }
 @keyframes head-cut {
   to {
