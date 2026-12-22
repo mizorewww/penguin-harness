@@ -395,6 +395,7 @@ export const MessageItem = memo(function MessageItem({
   last = false,
   stopped,
   images: followingImages = [],
+  missed = false,
 }: {
   item: ChatItem;
   ctx: StreamRenderContext;
@@ -415,6 +416,8 @@ export const MessageItem = memo(function MessageItem({
    * otherwise.
    */
   images?: readonly string[];
+  /** Whether the item came while the window was hidden: a long reply mounts in steps then. */
+  missed?: boolean;
 }) {
   switch (item.kind) {
     case "user_text": {
@@ -518,7 +521,7 @@ export const MessageItem = memo(function MessageItem({
       // card follows the text once it is fully revealed. How the Request ended is not the
       // text's to say: the retry line, error banner or stop marker that follows says it.
       return (
-        <ReplyMarkdown text={item.text} streaming={item.streaming}>
+        <ReplyMarkdown text={item.text} streaming={item.streaming} missed={missed}>
           {/* Nested models don't produce task_stats, so preserve their existing message-level file summaries. The root conversation renders one aggregated card from task_stats instead. */}
           {ctx.origin.length > 0 && !item.streaming && ctx.onOpenFile && ctx.statFiles && (
             <MessageFilesCard

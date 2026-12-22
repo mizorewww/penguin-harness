@@ -25,13 +25,16 @@ type BlockPluginsCache = Map<
 export const ReplyMarkdown = memo(function ReplyMarkdown({
   text,
   streaming,
+  missed = false,
   children,
 }: {
   text: string;
   streaming: boolean;
+  /** The reply mounts with text that came while the window was hidden (use-stream-reveal.ts). */
+  missed?: boolean;
   children?: ReactNode;
 }) {
-  const { revealed, arrivals } = useStreamReveal(text, streaming);
+  const { revealed, arrivals } = useStreamReveal(text, streaming, missed);
   const { reveal } = useStreamStyle();
   const live = streaming || revealed.length < text.length;
   const host = useRef<HTMLDivElement>(null);

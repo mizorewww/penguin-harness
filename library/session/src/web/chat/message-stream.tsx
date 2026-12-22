@@ -245,6 +245,7 @@ function captureAnchorBlock(
 }
 import { openLinkByContributor } from "./link-actions";
 import { stoppedTurnMessage, type StoppedMessage } from "./stopped-turn";
+import { useCatchUpRows } from "./catch-up-rows";
 
 /**
  * What a reply's rich blocks (```a2ui choices and forms) read from context: whether they take
@@ -407,6 +408,9 @@ export function MessageItems({ items, ctx }: { items: ChatItem[]; ctx: StreamRen
   const enterCtx = useContext(EnterRefContext);
   const virtualCtx = useContext(VirtualScrollContext);
   const topEnter = ctx.origin.length === 0 ? enterCtx?.enter : undefined;
+  // Back from a hidden window, the rows it missed mount in steps. A search needs them all.
+  const catchUp = useCatchUpRows(items);
+  const waits = virtualCtx?.disabled === true ? undefined : catchUp.waits;
   const paintedRef = enterCtx?.paintedRef;
   const risingParentsRef = enterCtx?.risingParentsRef;
   // A turn's footer enters on its own only into a turn already there: when the turn arrives with
@@ -436,12 +440,13 @@ export function MessageItems({ items, ctx }: { items: ChatItem[]; ctx: StreamRen
   const stopped = tail?.kind === "abort" ? stoppedTurnMessage(items, tailAt) : null;
 
   const renderSeg = (seg: Seg, i: number, suppressEnter = false): ReactNode =>
-    seg.type === "group" ? (
+    seg.type === "single" && waits?.(seg.item.id) === true ? null : seg.type === "group" ? (
       <SessionWorkGroup
         key={`wg-${seg.items[0]!.id}`}
         items={seg.items}
         ctx={ctx}
         isLast={i === segs.length - 1}
+        {...(waits !== undefined ? { waits } : {})}
       />
     ) : seg.item.kind === "assistant_text" && live !== undefined && still !== undefined ? (
       // Every reply gets a provider and only its value moves between the two: when the user
@@ -452,7 +457,7 @@ export function MessageItems({ items, ctx }: { items: ChatItem[]; ctx: StreamRen
         key={seg.item.id}
         value={seg.item === liveReply ? live : still.get(seg.item.id)!}
       >
-        <MessageItem item={seg.item} ctx={ctx} />
+        <MessageItem item={seg.item} ctx={ctx} missed={catchUp.missed(seg.item.id)} />
       </A2uiActionsProvider>
     ) : seg.item.kind === "task_stats" && topEnter !== undefined && !suppressEnter ? (
       // The turn's footer (its stats, copy and the Task's file and memory cards) lands in a turn
@@ -467,6 +472,7 @@ export function MessageItems({ items, ctx }: { items: ChatItem[]; ctx: StreamRen
         item={seg.item}
         ctx={ctx}
         last={seg.item === tail}
+        missed={catchUp.missed(seg.item.id)}
         {...(seg.item === tail && stopped !== null ? { stopped } : {})}
         {...(seg.images !== undefined ? { images: seg.images } : {})}
       />

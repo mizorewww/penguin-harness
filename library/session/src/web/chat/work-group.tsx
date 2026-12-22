@@ -90,11 +90,14 @@ export const SessionWorkGroup = memo(function SessionWorkGroup({
   items,
   ctx,
   isLast,
+  waits,
 }: {
   items: ChatItem[];
   ctx: StreamRenderContext;
   /** Whether this group is the last segment of the message stream (current turn still in progress): decides the default expanded/collapsed state. */
   isLast: boolean;
+  /** Whether a step's row is mounted later, on the return to a window that was hidden. */
+  waits?: (id: number) => boolean;
 }) {
   const originPrefix = ctx.origin.length > 0 ? `${ctx.origin.join("/")}:` : "";
   return (
@@ -104,11 +107,17 @@ export const SessionWorkGroup = memo(function SessionWorkGroup({
       ctx={ctx}
       renderStep={(item) => <MessageItem item={item} ctx={ctx} />}
       persistKey={items[0] ? `${originPrefix}wg-${items[0].id}` : undefined}
+      {...(waits !== undefined ? { waits } : {})}
     />
   );
 },
 (prev, next) => {
-  if (prev.isLast !== next.isLast || prev.ctx !== next.ctx || prev.items.length !== next.items.length) {
+  if (
+    prev.isLast !== next.isLast ||
+    prev.ctx !== next.ctx ||
+    prev.waits !== next.waits ||
+    prev.items.length !== next.items.length
+  ) {
     return false;
   }
   if (next.isLast || next.ctx.taskRunning) return false;

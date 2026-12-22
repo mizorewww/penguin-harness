@@ -117,6 +117,7 @@ export function SessionStepGroup({
   after = [],
   expandable = false,
   persistKey,
+  waits,
 }: {
   head: StepGroupHead;
   /** The group's steps in order: thinking, tool calls and in-turn retry notices. */
@@ -130,6 +131,8 @@ export function SessionStepGroup({
   expandable?: boolean;
   /** Stable key within the session for persisting expand/collapse state across unmounts. */
   persistKey?: string;
+  /** Whether a step's row is mounted later (catch-up-rows.ts). One that waits on the reader never is. */
+  waits?: (id: number) => boolean;
 }) {
   const appearance = useActivityAppearance();
   const toolAliases = appearance?.toolAliases ?? false;
@@ -138,8 +141,12 @@ export function SessionStepGroup({
   // this region, which can only see the rows while they are mounted.
   const revealedForFind = useContext(FindRevealContext);
   const { steps: count } = summarizeWork(steps);
+  const mounted =
+    waits === undefined
+      ? steps
+      : steps.filter((item) => !waits(item.id) || stepNeedsAction(item, ctx));
   const rows: ActivityGroupRow[] = [
-    ...steps.map((item) => ({
+    ...mounted.map((item) => ({
       key: item.id,
       summary: () => stepSummary(item, ctx, toolAliases),
       active: stepActive(item, ctx) || stepNeedsAction(item, ctx),
