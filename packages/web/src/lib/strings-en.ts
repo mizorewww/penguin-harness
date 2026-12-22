@@ -4853,7 +4853,7 @@ Example: Optimize the current app's interface so complete beginners with no tech
             : item?.errorCode === "compaction_interrupted"
               ? "aborted during compaction"
               : item?.errorCode === "server_shutdown"
-                ? "server restarted"
+                ? "PenguinHarness was closed or restarted"
                 : item?.errorCode === undefined
                   ? (item?.reason ?? "")
                   : "";
@@ -7037,6 +7037,19 @@ Example: Optimize the current app's interface so complete beginners with no tech
     copied: "Paths copied",
     copyFailed: "Could not copy; select the paths and copy them by hand",
     close: "OK",
+  },
+  /** The notice while the page cannot reach the server it came from. */
+  serverAway: {
+    title: "Can’t reach PenguinHarness",
+    /** While the page itself asked for the restart (an update being installed). */
+    restarting: "PenguinHarness is restarting",
+    /** One short line beside the title: the notice lies over the page and covers what it takes. */
+    trying: "It was closed, or the connection was lost. This page keeps trying.",
+    /** Once it has lasted: what the person can do. */
+    long: "If it doesn’t come back, start it again on the computer it runs on.",
+    longDesktop: "If it doesn’t come back, quit it and open it again.",
+    tryNow: "Try now",
+    tryingNow: "Trying…",
   },
   errors: {
     networkError: "Network error, please check your connection",

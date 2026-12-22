@@ -5049,7 +5049,7 @@ export const zh = {
             : item?.errorCode === "compaction_interrupted"
               ? "压缩过程中被中断"
               : item?.errorCode === "server_shutdown"
-                ? "服务器重启"
+                ? "PenguinHarness 关闭或重启了"
                 : item?.errorCode === undefined
                   ? (item?.reason ?? "")
                   : "";
@@ -7315,6 +7315,19 @@ export const zh = {
     copied: "已复制路径",
     copyFailed: "没能复制，请选中路径手动复制",
     close: "知道了",
+  },
+  /** The notice while the page cannot reach the server it came from. */
+  serverAway: {
+    title: "连不上 PenguinHarness",
+    /** While the page itself asked for the restart (an update being installed). */
+    restarting: "PenguinHarness 正在重启",
+    /** One short line beside the title: the notice lies over the page and covers what it takes. */
+    trying: "它已关闭，或者连接断了。页面会自动重试。",
+    /** Once it has lasted: what the person can do. */
+    long: "如果一直连不上，请在运行它的电脑上重新启动它。",
+    longDesktop: "如果一直连不上，请退出后重新打开。",
+    tryNow: "立即重试",
+    tryingNow: "正在重试…",
   },
   errors: {
     networkError: "网络错误，请检查连接",

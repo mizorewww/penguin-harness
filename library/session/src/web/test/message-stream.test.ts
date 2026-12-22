@@ -12,8 +12,8 @@
  * - Given an absolute path outside the Workspace, the click goes nowhere.
  * - Given an https link, it keeps its new tab.
  * An interrupted run's marker names its cause:
- * - Given a run the server's shutdown stopped, it reads 「[已中断]：服务器重启」 / "[Aborted]: server
- *   restarted", apart from a user's stop.
+ * - Given a run the server's shutdown stopped, it reads 「[已中断]：PenguinHarness 关闭或重启了」 /
+ *   "[Aborted]: PenguinHarness was closed or restarted", apart from a user's stop.
  * - Given a cause this build does not know (a newer server's), the raw code never shows: the marker
  *   keeps its free-text detail, and is bare without one.
  *
@@ -440,8 +440,8 @@ describe("an interrupted run's marker", () => {
   afterEach(() => setActiveStrings(zh));
 
   it.each([
-    [zh, "[已中断]：服务器重启", "[已中断]：用户中断"],
-    [en, "[Aborted]: server restarted", "[Aborted]: aborted by user"],
+    [zh, "[已中断]：PenguinHarness 关闭或重启了", "[已中断]：用户中断"],
+    [en, "[Aborted]: PenguinHarness was closed or restarted", "[Aborted]: aborted by user"],
   ])("names a server shutdown as a restart, apart from a user's stop", (dict, shutdown, stop) => {
     setActiveStrings(dict);
     expect(marker("server_shutdown")).toContain(shutdown);
