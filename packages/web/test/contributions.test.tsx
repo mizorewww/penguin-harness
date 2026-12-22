@@ -16,18 +16,23 @@
  * - A merged iframe page is routed at its path and draws a sandboxed frame of its src; a
  *   company-mode one draws it under the organization layout and from its rooted path alike.
  */
-import { createElement as h, type ComponentType } from "react";
+import { createElement as h, type ComponentType, type ReactNode } from "react";
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router";
 import type { ContributionsResponse } from "@prismshadow/penguin-server/api";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount, unmountAll } from "./helpers/dom";
+import { stubFetch } from "./helpers/fetch";
 import { contributedPagesOf, createContributionsStore } from "../src/web-app/contributions";
 import { PagesContext, type WebAppPagesValue } from "../src/lib/web-app-pages";
 import { OrgRoutes } from "@prismshadow/penguin-library-organization/web/company/org-routes";
 import { ShellRoutes } from "../src/web-app/router";
 import type { WebAppPage } from "../src/web-app";
+import { LocaleProvider } from "../src/state/locale";
+import { AuthProvider } from "../src/state/auth";
+import { CompanyContext, type CompanyContextValue } from "../src/lib/company-context";
+import { ProjectProvider } from "../src/state/project";
 import { ThemeProvider } from "../src/state/theme";
 import { orgPagesOf } from "@prismshadow/penguin-library-organization/web/company/use-org-pages";
 
@@ -37,6 +42,25 @@ afterEach(async () => {
   await unmountAll();
   vi.unstubAllGlobals();
 });
+
+/** What the theme and the language read when they start: nothing stored, no media query met. */
+function stubBrowser(): void {
+  vi.stubGlobal("localStorage", {
+    getItem: () => null,
+    setItem: () => undefined,
+    removeItem: () => undefined,
+  });
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+
+/** A frame takes its look from the theme and its words from the language, as in the app. */
+function InApp({ children }: { children?: ReactNode }) {
+  return h(LocaleProvider, null, h(ThemeProvider, null, children));
+}
 
 const COMPILED: WebAppPage[] = [
   {
@@ -205,8 +229,7 @@ describe("contributedPagesOf", () => {
   });
 
   it("keeps a page's nav name, glyph and parent when they are strings, and names its frame by its title", () => {
-    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined });
-    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    stubBrowser();
     const merged = contributedPagesOf(
       COMPILED,
       answer([
@@ -244,7 +267,7 @@ describe("contributedPagesOf", () => {
     expect(merged[3]).not.toHaveProperty("parent");
     expect(merged[3]).not.toHaveProperty("title");
     expect(merged[3]).not.toHaveProperty("icon");
-    const html = renderToStaticMarkup(h(ThemeProvider, null, h(merged[2]!.Component)));
+    const html = renderToStaticMarkup(h(InApp, null, h(merged[2]!.Component)));
     expect(html).toContain('title="Hello World"');
   });
 
@@ -303,8 +326,7 @@ describe("contributedPagesOf", () => {
   });
 
   it("routes an iframe page at its path and draws a sandboxed frame of its src", () => {
-    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined });
-    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    stubBrowser();
     const merged = contributedPagesOf(
       COMPILED,
       answer([
@@ -321,7 +343,7 @@ describe("contributedPagesOf", () => {
     );
     const html = renderToStaticMarkup(
       h(
-        ThemeProvider,
+        InApp,
         null,
         h(
           MemoryRouter,
@@ -357,7 +379,18 @@ describe("orgPagesOf", () => {
   });
 });
 
-/** OrgRoutes with the page table injected; the rest of the tree is the real thing. */
+/** What OrgLayout reads of the company store: organizations are on, the list has yet to arrive. */
+const COMPANY = {
+  available: true,
+  homePath: "/",
+  organizations: [],
+  orgsLoaded: false,
+  ticketDialog: null,
+  setWorkMode: () => undefined,
+  setCurrentOrg: () => undefined,
+} as unknown as CompanyContextValue;
+
+/** OrgRoutes with the page table and the company store injected; the rest is the real thing. */
 function OrgRoutesStub({ pages }: { pages: readonly WebAppPage[] }) {
   const value: WebAppPagesValue = {
     pages,
@@ -366,9 +399,15 @@ function OrgRoutesStub({ pages }: { pages: readonly WebAppPage[] }) {
     refresh: async () => null,
   };
   return (
-    <PagesContext.Provider value={value}>
-      <OrgRoutes />
-    </PagesContext.Provider>
+    <AuthProvider>
+      <ProjectProvider>
+        <CompanyContext.Provider value={COMPANY}>
+          <PagesContext.Provider value={value}>
+            <OrgRoutes />
+          </PagesContext.Provider>
+        </CompanyContext.Provider>
+      </ProjectProvider>
+    </AuthProvider>
   );
 }
 
@@ -388,9 +427,10 @@ function ShellRoutesStub({ pages }: { pages: readonly WebAppPage[] }) {
 }
 
 describe("the org pages' consumption chain", () => {
-  /** jsdom needs the theme's stored preference reads stubbed before any mount. */
-  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined });
-  vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+  beforeEach(() => {
+    stubBrowser();
+    stubFetch();
+  });
 
   const orgAnswer = () =>
     answer([
@@ -417,7 +457,7 @@ describe("the org pages' consumption chain", () => {
     const pages = table();
     const page = await mount(
       h(
-        ThemeProvider,
+        InApp,
         null,
         h(
           MemoryRouter,
@@ -438,7 +478,7 @@ describe("the org pages' consumption chain", () => {
     const pages = table();
     const page = await mount(
       h(
-        ThemeProvider,
+        InApp,
         null,
         h(
           MemoryRouter,

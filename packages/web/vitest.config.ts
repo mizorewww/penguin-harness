@@ -120,7 +120,7 @@ export default defineConfig({
     // cold-import load on hosted Windows runners, where the default 10 s hook deadline flakes.
     hookTimeout: 30_000,
     include: [
-      "test/**/*.test.ts",
+      "test/**/*.test.{ts,tsx}",
       "src/features/*/test/**/*.test.ts",
       "../../library/terminal/src/web/test/**/*.test.ts",
       "../../library/*/src/web/test/**/*.test.ts",
