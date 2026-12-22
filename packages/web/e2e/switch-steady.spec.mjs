@@ -18,7 +18,7 @@
  * - With a panel open beside it (the files, the start page) the same holds, and the transcript is
  *   as wide as it stays.
  * - The round button at the transcript's edge, or the handle it is tucked into, is there from the
- *   first frame.
+ *   first frame, also when a panel opened beside the page before had taken its room.
  * - While a reply is written the figures grow, and no button of the bar moves, wide or narrow.
  * - A message sent there still rises in.
  * - Given a compaction threshold above the model's window, the notice about it stands over the
@@ -111,6 +111,7 @@ const watch = (page, id) =>
       const composer = pane?.querySelector('[data-slot="composer"]');
       const box = composer?.getBoundingClientRect();
       const at = scroller?.getBoundingClientRect();
+      if (pane && !(at?.height && box?.height)) window.__empty += 1;
       if (!at?.height) return;
       const rows = {};
       for (const el of scroller.querySelectorAll("[data-stream-block]")) {
@@ -136,8 +137,7 @@ const watch = (page, id) =>
         if (!el) return `no ${part}`;
         const { x, y, height } = el.getBoundingClientRect();
         const area = el.closest('[data-slot="floating-ball"]').getBoundingClientRect();
-        // The kit places it for a 48 px button; a larger text size makes it a few pixels larger.
-        const middle = Math.abs(y + height / 2 - (area.top + area.height / 2)) < 6;
+        const middle = Math.abs(y + height / 2 - (area.top + area.height / 2)) < 1;
         return `${part} at ${Math.round(x)}, ${Math.round(y)}${middle ? ", half way down" : ""}, veiled by "${veils(el, pane)}"`;
       });
       frames.push({
@@ -153,6 +153,7 @@ const watch = (page, id) =>
     };
     window.__stopWatching = false;
     window.__frames = frames;
+    window.__empty = 0;
     // What is painted is what stands after the last of the page's own resize observers, which may
     // take several rounds in a frame. Each round goes only to elements deeper than those of the
     // one before, so the probes lie deeper than anything of the page and take no round from it.
@@ -181,14 +182,18 @@ const watch = (page, id) =>
 
 /** The frames, once the conversation has stood still for a second. */
 async function frames(page) {
-  await page.waitForFunction(() => {
-    const f = window.__frames;
-    if (f.length < 2) return false;
-    const { t, ...last } = f.at(-1);
-    const same = JSON.stringify(last);
-    const since = f.findLast(({ t: _, ...frame }) => JSON.stringify(frame) !== same)?.t ?? f[0].t;
-    return t - since > 1000;
-  });
+  await page.waitForFunction(
+    () => {
+      const f = window.__frames;
+      if (f.length < 2) return false;
+      const { t, ...last } = f.at(-1);
+      const same = JSON.stringify(last);
+      const since = f.findLast(({ t: _, ...frame }) => JSON.stringify(frame) !== same)?.t ?? f[0].t;
+      return t - since > 1000;
+    },
+    null,
+    { timeout: 120_000 },
+  );
   return page.evaluate(() => {
     window.__stopWatching = true;
     return window.__frames;
@@ -208,6 +213,9 @@ async function open(page, id, again = true) {
   const seen = await frames(page);
   const last = seen.at(-1);
   const moved = [];
+  // A conversation that is still in memory comes with its page, not after it.
+  const empty = await page.evaluate(() => window.__empty);
+  if (again && empty > 0) moved.push(`${empty} frames of its page without its content`);
   for (const [i, frame] of seen.entries()) {
     if (frame.box !== last.box)
       moved.push(`frame ${i}: message box ${frame.box} px, then ${last.box}`);
@@ -315,6 +323,31 @@ for (const [width, height, panels] of [
   });
 }
 
+test("a conversation left in the middle with words in its box comes back as it was", async ({
+  page,
+}) => {
+  test.setTimeout(600_000);
+  const projectId = await setUp(page);
+  const middle = await conversation(page, projectId, "Middle", 8, 150);
+  const other = await conversation(page, projectId, "Aside", 1, 5);
+  await page.goto(`${BASE}/chat/${middle}`);
+  const words = page.locator('[data-pane] [data-slot="composer"] textarea');
+  await page.locator("[data-pane] [data-find-region=conversation]").hover();
+  await page.mouse.wheel(0, -1500);
+  await words.fill("half a thought");
+  await watch(page, middle);
+  const left = (await frames(page)).at(-1);
+  for (const visit of ["first", "second"]) {
+    await open(page, other);
+    const back = await open(page, middle);
+    const at = (rows) => Object.entries(rows).map(([key, { bottom }]) => [key, bottom]);
+    expect(at(back.last.rows), `the rows, ${visit} return`).toEqual(at(left.rows));
+    expect(back.last.box, `the message box, ${visit} return`).toBe(left.box);
+    expect(back.moved, `${visit} return`).toEqual([]);
+    await expect(words).toHaveValue("half a thought");
+  }
+});
+
 test("quick clicks between two conversations keep the place in each", async ({ page }) => {
   test.setTimeout(600_000);
   const projectId = await setUp(page);
@@ -375,6 +408,26 @@ test("the round button stays where the reader put it, in every conversation", as
   await expect(page.locator('[data-pane] [data-slot="floating-ball-wrapper"]')).toHaveAttribute(
     "data-tucked",
   );
+});
+
+test("the round button is at rest at once on a page opened from beside a panel", async ({
+  page,
+}) => {
+  test.setTimeout(600_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const projectId = await setUp(page);
+  const one = await conversation(page, projectId, "One", 1, 5);
+  const two = await conversation(page, projectId, "Two", 1, 5);
+  await page.goto(`${BASE}/chat/${two}`);
+  await expect(row(page, one)).toBeVisible();
+  await open(page, one);
+  // Opened in this sitting, the panel takes the room of the button on its way in.
+  await page.locator("[data-pane]").getByTestId("dock-toggle-right").click();
+  await expect(page.locator("[data-pane]").getByTestId("dock-picker")).toBeVisible();
+  await page.waitForTimeout(1000);
+  const { moved, last } = await open(page, two);
+  expect(last.launcher).toMatch(/^ball at .* half way down.*; no handle$/);
+  expect(moved.filter((line) => /ball|handle/.test(line))).toEqual([]);
 });
 
 // The wide bar draws the figures, the narrow one only the icon that opens them.
