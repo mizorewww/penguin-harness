@@ -426,6 +426,12 @@ export function ActivityGroup({
     </TraceLine>
   );
 
+  // Defer instantiating collapsed step trees until this group has actually been opened once.
+  // Above the return below: a line that gains a body later must run the same hooks.
+  const everShownRef = useRef(shown);
+  if (shown) everShownRef.current = true;
+  const renderBody = shown || everShownRef.current;
+
   if (!expandable) {
     return (
       <div
@@ -445,11 +451,6 @@ export function ActivityGroup({
       </div>
     );
   }
-
-  // Defer instantiating collapsed step trees until this group has actually been opened once.
-  const everShownRef = useRef(shown);
-  if (shown) everShownRef.current = true;
-  const renderBody = shown || everShownRef.current;
 
   return (
     <div
