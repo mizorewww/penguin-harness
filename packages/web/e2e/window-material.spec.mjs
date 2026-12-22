@@ -5,6 +5,8 @@
  *   step less than the sidebar beside it, and no page-sized surface on it paints the page's colour
  *   again: that would lie over the desktop as a denser patch. Cards, a settings group, the composer
  *   and a terminal's screen are surfaces of their own and stay opaque.
+ * - Given a dock grown over the page, then it lets the desktop through as the page did, and what it
+ *   covers is not drawn.
  * - Given a window too narrow for the card, then the page takes the card's fill itself.
  * - Given "Reduce transparency", or a pack that asks for no material, then the page is opaque.
  */
@@ -138,6 +140,23 @@ for (const themeMode of ["light", "dark"]) {
         await dock.getByTestId(`dock-pick-${kind}`).click({ timeout: 20_000 });
         await onlyTheCard(page, `the ${kind} dock, ${side}`);
       }
+  });
+
+  test(`a dock over the whole page lets the desktop through: ${themeMode}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const chat = await open(page, `material_full_${themeMode}`, frost);
+    for (const side of ["right", "bottom"]) {
+      await page.evaluate(() => localStorage.removeItem("penguin.dock.layout"));
+      await page.goto(`${BASE}${chat}`);
+      await page.getByTestId(`dock-toggle-${side}`).click();
+      const dock = page.locator(`[data-testid="dock"][data-position="${side}"][data-open="true"]`);
+      await dock.getByTestId("dock-pick-workspace").click({ timeout: 20_000 });
+      await dock.getByTestId("dock-fullscreen").click();
+      await expect(dock).toHaveAttribute("data-fullscreen", "full");
+      await onlyTheCard(page, `a dock over the whole page, ${side}`);
+      // What it covers does not show through it.
+      await expect.soft(page.getByRole("textbox").first(), side).toBeHidden();
+    }
   });
 
   test(`only the card paints the page on every page: ${themeMode}`, async ({ page }) => {

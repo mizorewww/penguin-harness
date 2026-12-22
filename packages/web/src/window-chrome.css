@@ -819,6 +819,17 @@
   :root[data-vibrancy] .shell-card[data-recessed] {
     background-color: color-mix(in srgb, var(--surface) 25%, var(--background-vibrant));
   }
+  /* A dock grown over the page stands on the card in its place: once what it covers is not drawn,
+     it needs no fill, at either edge. */
+  :root[data-vibrancy] .ui-shell [data-fullscreen="full"] > [data-dock-content] {
+    background: none;
+  }
+  :root[data-vibrancy]
+    .ui-shell
+    [data-dock-bottom-area]:has(> .pk-dock[data-fullscreen="full"])
+    > :not(.pk-dock) {
+    visibility: hidden;
+  }
 }
 @keyframes head-cut {
   to {
