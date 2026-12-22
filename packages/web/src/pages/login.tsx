@@ -70,7 +70,7 @@ function ForgotAdminNote() {
   return (
     <>
       {S.auth.forgotAdminNote}
-      <span className="-mx-6 flex items-center justify-center gap-0.5">
+      <span className="-mx-6 flex items-center justify-center gap-1">
         <code className="min-w-0 font-mono text-xs text-foreground">{RESET_ADMIN_COMMAND}</code>
         <CopyButton
           value={RESET_ADMIN_COMMAND}

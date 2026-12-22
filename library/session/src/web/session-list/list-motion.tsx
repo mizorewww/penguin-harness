@@ -211,7 +211,7 @@ const glides = new WeakMap<Element, Animation>();
 function settle(li: HTMLElement): void {
   li.style.removeProperty("z-index");
   li.style.removeProperty("background-color");
-  li.style.removeProperty("transition");
+  li.style.removeProperty("transition-property");
 }
 
 /**
@@ -289,7 +289,7 @@ export class GlidingRows extends Component<{ order: readonly string[]; children:
       li.style.zIndex = layer("raised");
       li.style.backgroundColor = "var(--sidebar-cover, var(--sidebar))";
       // At once: the kit's fade between a row's fills would last half the glide.
-      li.style.transition = "none";
+      li.style.transitionProperty = "none";
       const lower = () => {
         if (glides.get(li) === glide) settle(li);
       };
