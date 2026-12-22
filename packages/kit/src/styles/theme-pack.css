@@ -137,6 +137,15 @@
     --background: var(--ui-shell-main-vibrant-solid, var(--ui-shell-main-bg));
     --sidebar-border: color-mix(in srgb, var(--sidebar-foreground) 8%, transparent);
   }
+
+  /* The current row's fill takes from the contrast of what is secondary on it. */
+  :root[data-theme][data-vibrancy] [data-sidebar="menu-button"][data-active] {
+    --muted-foreground: color-mix(
+      in srgb,
+      var(--ui-shell-fg-muted-vibrant, var(--ui-fg-muted)) 75%,
+      var(--ui-fg)
+    );
+  }
 }
 
 :root[data-theme]:lang(zh) {

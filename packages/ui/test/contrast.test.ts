@@ -47,6 +47,7 @@
  * A pair a theme cannot meet yet goes in EXCEPTIONS with the reason and the wave that fixes it; an
  * exception that has started passing fails the suite until it is removed.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   INITIAL_THEME_ID,
@@ -452,6 +453,13 @@ const NATIVE_SIDEBAR: Readonly<Record<ThemeModeName, readonly string[]>> = {
  * Frost card stands 1.16 off its chrome in light and 1.17 in dark.
  */
 const CARD_LIFT: Readonly<Record<ThemeModeName, number>> = { light: 1.08, dark: 1.1 };
+/** How much of the muted ink the kit leaves in secondary text on the sidebar's current row. */
+const CURRENT_ROW_MUTED =
+  Number(
+    readFileSync(new URL("../../kit/src/styles/theme-pack.css", import.meta.url), "utf8").match(
+      /\[data-vibrancy\] \[data-sidebar="menu-button"\]\[data-active\] \{\s*--muted-foreground:\s*color-mix\(\s*in srgb,[^%]*?(\d+)%/,
+    )?.[1] ?? 100,
+  ) / 100;
 /** How far a colour moves between the backdrops: the widest channel's range, out of 255. */
 const backdropSpread = (colors: readonly Rgba[]) =>
   Math.max(
@@ -489,7 +497,12 @@ describe("the navigation column over the macOS material", () => {
           expect(contrastRatio(ink, current), seen).toBeGreaterThanOrEqual(4.5);
           expect(contrastRatio(label, column), seen).toBeGreaterThanOrEqual(4.5);
           expect(contrastRatio(muted, column), seen).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(muted, hover), seen).toBeGreaterThanOrEqual(4.5);
+          // A mark on the current row keeps the muted ink; small text there is a step stronger.
           expect(contrastRatio(muted, current), seen).toBeGreaterThanOrEqual(3);
+          const small = composite({ ...muted, a: CURRENT_ROW_MUTED }, ink);
+          expect(contrastRatio(small, current), seen).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(ink, small), seen).toBeGreaterThanOrEqual(1.4);
           expect(contrastRatio(current, hover), seen).toBeGreaterThanOrEqual(1.15);
           for (const tint of ICON_TINT_NAMES) {
             const hue = read(`--ui-icon-tint-${tint}` as TokenName)!;
