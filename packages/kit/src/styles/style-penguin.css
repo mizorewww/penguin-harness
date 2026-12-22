@@ -374,13 +374,14 @@
     padding-inline-end: --spacing(5);
   }
 
-  /* A card that says what it does: the name takes the lines it has, and the card its height. */
+  /* A card that says what it does: the name takes the lines it has, and the card its height. The
+     ink is darker than muted text's, to stay readable on the card's fill, hovered too. */
   .pk-destination-card-description {
     margin-top: --spacing(-2);
     font-size: var(--text-xs);
     line-height: var(--leading-snug);
-    text-wrap: balance;
-    color: var(--muted-foreground);
+    text-wrap: pretty;
+    color: color-mix(in oklab, var(--muted-foreground), var(--foreground) 35%);
   }
 
   .pk-destination-card:has(> .pk-destination-card-description) {

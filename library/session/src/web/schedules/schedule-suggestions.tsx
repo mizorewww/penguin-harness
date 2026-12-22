@@ -101,9 +101,9 @@ export function ScheduleSuggestions({
               <DestinationCardDescription>{s.description}</DestinationCardDescription>
               <DestinationCardIcon className="w-full items-end gap-2">
                 <AppIcon app={s.icon} size={40} />
-                <span className="flex-1 text-end text-xs text-balance text-muted-foreground">
+                <DestinationCardDescription className="mt-0 flex-1 text-end text-balance">
                   {s.hint}
-                </span>
+                </DestinationCardDescription>
               </DestinationCardIcon>
             </DestinationCard>
           </DestinationItem>
