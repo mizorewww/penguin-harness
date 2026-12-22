@@ -32,9 +32,20 @@ type Page = PluginPage<SettingsSectionCode>;
  * the Plugins category's list. A plugin the library does not list is drawn from what its settings
  * group carries.
  */
-export function PluginPageIcon({ page, size }: { page: Page; size: number }) {
+export function PluginPageIcon({
+  page,
+  size,
+}: {
+  page: Page;
+  /** Box edge in px, or `fill` for all of a row's plate, whose size is the theme's. */
+  size: number | "fill";
+}) {
   const plugin = page.library ?? { package: page.package, icon: page.icon };
-  return <PluginIcon plugin={plugin} size={size} />;
+  return size === "fill" ? (
+    <PluginIcon plugin={plugin} style={{ width: "100%", height: "100%" }} />
+  ) : (
+    <PluginIcon plugin={plugin} size={size} />
+  );
 }
 
 /** The plugin's version as the page shows it ('v0.2.21'), or nothing when it has none. */
