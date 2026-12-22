@@ -64,13 +64,19 @@ export function useNarrow() {
  * effects.default, drawn over what leaves, which is gone within a few frames (effects.through).
  * Reduced motion keeps both (`!` outranks the kit's jump).
  *
+ * A page that leaves is not made inert, nor closed to the pointer, before it is hidden: every element
+ * in it inherits either, so a long conversation was styled again as a whole (20 ms and more each) in
+ * the frame that the next page needs. It lies under the page arriving, which takes the presses; it
+ * gives up the focus; and `data-leaving` tells whoever looks for what is on screen. Once hidden it
+ * is out of the layout, and inert at no cost.
+ *
  * A view transition, when the router plays one, photographs the change instead (styles.css turns
  * this off meanwhile), so the two never fade the same page twice.
  */
 const SLOT_ENTER =
   "transition-opacity starting:opacity-0 duration-(--duration-spring-effects-default) ease-(--ease-spring-effects-default) motion-reduce:duration-(--duration-spring-effects-fast)! motion-reduce:ease-(--ease-spring-effects-fast)! in-data-page-wait:not-data-stands:opacity-0";
 const SLOT_LEAVE =
-  "pointer-events-none transition-opacity opacity-0 duration-(--duration-spring-effects-through)! ease-(--ease-spring-effects-through) data-stands:opacity-100";
+  "transition-opacity opacity-0 duration-(--duration-spring-effects-through)! ease-(--ease-spring-effects-through) data-stands:opacity-100";
 const SLOT_AT_ONCE = "in-data-page-switch:transition-none!";
 
 /** Positioned siblings keep their React and iframe instances when they change sides. */
@@ -160,6 +166,11 @@ export function PageSlot({
   // An app docked beside a conversation is drawn in its dock's box, and leaves from that box.
   const dockBox = useRef<typeof bounds>(null);
   if (shown) dockBox.current = docked ? bounds : null;
+  // It gives the focus up at once, as an inert page would.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (!shown && active instanceof HTMLElement && slotRef.current?.contains(active)) active.blur();
+  }, [shown]);
   const box = hidden ? null : dockBox.current;
   const style: CSSProperties = box
     ? {
@@ -175,6 +186,7 @@ export function PageSlot({
   // A page leaves under the one arriving (the page area is its own stacking context). A docked app
   // leaves in front, in its own box: the conversation behind it may be staying.
   if (!shown && !box) style.zIndex = layer("behind");
+  if (!shown && box) style.pointerEvents = "none";
   if (veiled) style.opacity = 0;
   const activate = () => {
     if (page && shown && !focused) workspace.focus(page);
@@ -186,7 +198,8 @@ export function PageSlot({
       data-pane={shown ? (pair ? (docked ? "right" : "left") : "full") : undefined}
       ref={slotRef}
       className={`absolute inset-0 min-w-0 ${shown ? SLOT_ENTER : SLOT_LEAVE} ${SLOT_AT_ONCE} ${hidden ? "invisible" : ""}`}
-      inert={!shown}
+      data-leaving={!shown && !hidden ? "" : undefined}
+      inert={hidden}
       style={style}
       onPointerDownCapture={({ target }) => {
         if (!(target instanceof Element && target.hasAttribute("data-dock-edge"))) activate();

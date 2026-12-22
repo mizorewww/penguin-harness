@@ -2,8 +2,10 @@
 /**
  * PageSlot (lib/page-slot.tsx) as what is on screen changes:
  * - Both fades start together: no entrance waits, and what leaves goes on the short
- *   effects.through, inert, under what arrives. Under the mark of a change of page
+ *   effects.through, under what arrives. Under the mark of a change of page
  *   (page-switch.ts) neither fades.
+ * - What leaves is marked and gives up the focus at once, but is made inert only when it is hidden:
+ *   each element in it inherits that, so a long conversation would be styled again as a whole.
  * - What leaves stays drawn until what arrives has faded in, then hides; a page that stands in for
  *   the arriving one stays for as long as it does.
  * - An app docked beside a conversation leaves from its dock's box, never from the whole page.
@@ -124,9 +126,28 @@ describe("PageSlot", () => {
     expect(slot(agents)!.hasAttribute("inert")).toBe(false);
     expect(classes(a)).toEqual(expect.arrayContaining(["opacity-0", through, atOnce]));
     expect(classes(agents)).toContain(atOnce);
-    expect(slot(a)!.hasAttribute("inert")).toBe(true);
     expect(slot(a)!.style.zIndex).toBe(layer("behind"));
     expect(slot(agents)!.style.zIndex).toBe("");
+  });
+
+  it("marks what leaves, and makes it inert only once it is hidden", () => {
+    show(a, [a, agents]);
+    expect(slot(a)!.hasAttribute("data-leaving")).toBe(false);
+    const field = slot(a)!.appendChild(document.createElement("input"));
+    field.focus();
+    expect(document.activeElement).toBe(field);
+    show(agents, [a, agents]);
+    expect(document.activeElement).toBe(document.body);
+    expect(slot(a)!.hasAttribute("data-leaving")).toBe(true);
+    expect(slot(a)!.hasAttribute("inert")).toBe(false);
+    expect(classes(a)).not.toContain("pointer-events-none");
+    expect(slot(a)!.style.pointerEvents).toBe("");
+    act(() => void vi.advanceTimersByTime(232));
+    expect(slot(a)!.hasAttribute("data-leaving")).toBe(false);
+    expect(slot(a)!.hasAttribute("inert")).toBe(true);
+    show(a, [a, agents]);
+    expect(slot(a)!.hasAttribute("inert")).toBe(false);
+    expect(slot(agents)!.hasAttribute("data-leaving")).toBe(true);
   });
 
   it("hides the page that left once the arriving one has faded in", () => {
@@ -156,7 +177,8 @@ describe("PageSlot", () => {
     );
     expect(box).toEqual(["600px", "0px", "400px", "700px"]);
     show(b, [a, b, app], { pageSwitch: "conversation" });
-    expect(slot(app)!.hasAttribute("inert")).toBe(true);
+    // It leaves in front of the page arriving, so it lets the presses through.
+    expect(slot(app)!.style.pointerEvents).toBe("none");
     expect(
       ["left", "top", "width", "height"].map((side) => slot(app)!.style.getPropertyValue(side)),
     ).toEqual(box);

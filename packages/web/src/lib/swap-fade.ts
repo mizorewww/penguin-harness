@@ -137,8 +137,8 @@ function inViewTransition(): boolean {
  * at, and goes. Frames inside are dropped first, since putting one back would load it again.
  *
  * Nothing happens when the box was not removed after all (a development remount), was not on
- * screen (hidden, or already faded out: read from what is drawn, since a page slot turns inert
- * while its fade still runs), leaves under a view transition (the photograph fades it), or is to
+ * screen (hidden, or already faded out: read from what is drawn, since a page slot is
+ * marked as leaving while its fade still runs), leaves under a view transition (the photograph fades it), or is to
  * go at once (`cut`, asked once the change is done).
  */
 export function leaveInPlace(

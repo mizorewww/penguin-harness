@@ -70,12 +70,12 @@ const FOCUSABLE =
  * keyboard can reach: not one in an inert part (a card's closed Save row is there before its
  * fields), nor one out of the tab order (a number's step buttons). False when none has taken it
  * yet. Focus that is somewhere else by now (a field, a dialog) is left alone;
- * focus still on the page this one replaces, inert from this commit on, is not anywhere else: the
- * browser is about to drop it.
+ * focus still on the page this one replaces, marked as leaving from this commit on, is not anywhere
+ * else: that page is about to give it up.
  */
 function focusControl(target: HTMLElement, scroller: HTMLElement): boolean {
   const active = document.activeElement;
-  const leaving = active?.closest("[inert]") != null;
+  const leaving = active?.closest("[inert], [data-leaving]") != null;
   if (active !== null && active !== document.body && !leaving && !scroller.contains(active)) {
     return true;
   }
