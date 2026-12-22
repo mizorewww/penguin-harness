@@ -11,7 +11,6 @@ concurrency:
 permissions:
   contents: read
 env:
-  BASE: 30b0f3d3e
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 jobs:
   trees:
@@ -19,57 +18,72 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Tree "c" is <new>. Tree "a" is <new> with the scripts of <old>, or <old> itself where whole.
         include:
-          - what: locks
-            os: ubuntu-latest
-          - what: packs
-            os: ubuntu-latest
-          - what: app
-            os: ubuntu-latest
-    runs-on: ${{ matrix.os }}
+          - { what: ui-packs, run: packs, new: 1125c9f541cf8735124eeda59477ce3b244904b5, old: 30b0f3d3e }
+          - { what: ui-locks, run: locks, new: 1125c9f541cf8735124eeda59477ce3b244904b5, old: 30b0f3d3e }
+          - { what: ui-app, run: app, new: 1125c9f541cf8735124eeda59477ce3b244904b5, old: 30b0f3d3e }
+    runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - run: corepack enable && pnpm --version
-        shell: bash
       - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: corepack enable && pnpm --version && node --version
-        shell: bash
       - name: Two trees without Git, so neither build is stamped with its commit
+        if: matrix.run != 'tests'
         shell: bash
         run: |
-          # The same sources twice, but for scripts/: "a" has the scripts of $BASE.
-          PACK=$(cat .github/fast-build/pack)
           for t in a c; do
-            mkdir -p "$HOME/m/$t"; git archive "$PACK" | tar -x -C "$HOME/m/$t"
-            if [ $t = a ]; then rm -rf "$HOME/m/a/scripts"; git archive "$BASE" scripts tsconfig.ifaces.json | tar -x -C "$HOME/m/a"; fi
+            mkdir -p "$HOME/m/$t"; from=${{ matrix.new }}
+            if [ $t = a ] && [ "${{ matrix.whole }}" = true ]; then from=${{ matrix.old }}; fi
+            git archive "$from" | tar -x -C "$HOME/m/$t"
+            if [ $t = a ] && [ "${{ matrix.whole }}" != true ]; then rm -rf "$HOME/m/a/scripts"; git archive "${{ matrix.old }}" scripts tsconfig.ifaces.json | tar -x -C "$HOME/m/a"; fi
             (cd "$HOME/m/$t" && pnpm install --frozen-lockfile --reporter=append-only | tail -3)
           done
       - name: The scripts' own tests
-        if: matrix.what == 'packs'
+        if: matrix.run == 'packs'
         shell: bash
-        run: cd "$HOME/m/c" && node --test scripts/test/{table-runs,plugin-packs,declarations,build-plugins,offline-archives}.test.mjs
+        run: cd "$HOME/m/c" && node --test scripts/test/{table-runs,plugin-packs,declarations,build-plugins,offline-archives,ci-plan,ci-build,ci-gate}.test.mjs
       - name: The builtin prefix after each change, by both scripts
-        if: matrix.what != 'app'
+        if: ${{ !cancelled() && (matrix.run == 'packs' || matrix.run == 'locks') }}
         shell: bash
-        run: .github/fast-build/packs.sh "$HOME/m/a" "$HOME/m/c" ${{ matrix.what == 'locks' && 'locks' || 'sources' }}
+        run: .github/fast-build/packs.sh "$HOME/m/a" "$HOME/m/c" ${{ matrix.run == 'locks' && 'locks' || 'sources' }}
       - name: Before
-        if: matrix.what == 'app'
+        if: matrix.run == 'app'
         shell: bash
         run: .github/fast-build/measure.sh "$HOME/m/a" before "--linux dir --x64"
       - name: After
-        if: matrix.what == 'app'
+        if: matrix.run == 'app'
         shell: bash
         run: .github/fast-build/measure.sh "$HOME/m/c" after "--linux dir --x64"
       - name: The two apps, file by file
-        if: matrix.what == 'app'
+        if: matrix.run == 'app'
         shell: bash
         run: |
           app() { ls -d "$HOME/m/$1"/packages/desktop/out/linux-unpacked; }
           node .github/fast-build/cmpapp.mjs "$(app a)" "$(app c)" "$HOME/m/dump" | tee "$HOME/m/compare.txt"
           node .github/fast-build/why.mjs "$HOME/m/dump"
           cat "$HOME"/m/out-*/summary.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Without the switch, everything both workspaces' builds write
+        if: matrix.run == 'full'
+        shell: bash
+        run: .github/fast-build/full.sh "$HOME/m/a" "$HOME/m/c"
+      - name: Types, lint and format of the new tree
+        if: ${{ !cancelled() && matrix.run == 'full' }}
+        shell: bash
+        run: cd "$HOME/m/c" && pnpm -r --workspace-concurrency=2 typecheck && pnpm lint && pnpm format:check
+      - name: A checkout for the tests, built without declarations
+        if: matrix.run == 'tests'
+        shell: bash
+        run: |
+          git worktree add "$HOME/m/t" ${{ matrix.new }} && cd "$HOME/m/t" && pnpm install --frozen-lockfile --reporter=append-only | tail -3
+          PENGUIN_BUILD_JS_ONLY=1 node scripts/ci-build.mjs "*"
+      - name: All packages' tests, as CI runs them, without declarations
+        if: matrix.run == 'tests'
+        shell: bash
+        run: cd "$HOME/m/t" && PENGUIN_BUILD_JS_ONLY=1 pnpm -r --no-bail --workspace-concurrency=2 --reporter=append-only --filter '!penguin-harness' test

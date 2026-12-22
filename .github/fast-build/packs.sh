@@ -38,15 +38,30 @@ if [ "${3:-sources}" = sources ]; then
   stage "$N" "$R/n"; say "== core changed and not built yet: $SECS s, not kept: $(grep -c "not kept" "$R/n.log" || true)"
   build @prismshadow/penguin-core
   round "core built after that"
+  both sh -c 'echo "export const probe = \"two builds\";" >> plugins/sandbox-wsl/src/index.ts'
+  # Another build of the same plugin in the same tree, over and over, while five builds pack it.
+  touch "$R/other"; (cd "$N/plugins/sandbox-wsl" && while [ -e "$R/other" ]; do npx tsup >/dev/null 2>&1 || true; done) & OTHER=$!
+  stopped=0; for i in 1 2 3 4 5; do
+    if ! (cd "$N" && node scripts/build-plugins.mjs) >"$R/two.log" 2>&1; then
+      grep -q "Does another build run in this checkout" "$R/two.log" || { cat "$R/two.log"; exit 1; }
+      stopped=$((stopped + 1)); grep -m1 "Does another build" "$R/two.log"
+    fi
+    echo "// $i" >>"$N/plugins/sandbox-wsl/src/index.ts"
+  done
+  rm "$R/other"; wait $OTHER || true
+  cp "$N/plugins/sandbox-wsl/src/index.ts" "$O/plugins/sandbox-wsl/src/index.ts"
+  say "== two builds at once in one tree: $stopped of 5 stopped with the line"
+  round "after that"
 else
   round "clean tree"
   both perl -0pi -e 's/(    format: \["esm"\],\n)/$1    minify: true,\n/' packages/core/tsup.config.ts; both grep -c "minify: true" packages/core/tsup.config.ts; build @prismshadow/penguin-core
   round "core built another way from the same sources (minify)"
   both sh -c 'echo "one more line" >> LICENSE'
   round "the root LICENSE, which pnpm packs into plugins without their own"
-  both python3 "$HERE/relock.py" library/http fflate 0.8.4; build @prismshadow/penguin-library-http
-  round "a package a library bundles for some plugins (library/http, fflate 0.8.4)"
-  both python3 "$HERE/relock.py" plugins/sandbox-dsh @deepseek-ai/cordis 4.0.2
-  round "a package the prefix installs, at another version in the lockfile (sandbox-dsh, cordis 4.0.2)"
+  both python3 "$HERE/relock.py" fflate 0.8.3 0.8.4 sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==
+  round "a changed lockfile: a package several plugins bundle (fflate 0.8.4)"
+  both python3 "$HERE/relock.py" @deepseek-ai/cordis 4.0.1 4.0.2 sha512-asOnXP1TzFSFQlHb1iegDZp0z/8WD1c7YNrwJR/Tx2bzNuMXfcekE/I67Iv6SQXeLB4csxqCngzQKANP7gdw0g==
+  round "a changed lockfile: a package the prefix installs (cordis 4.0.2)"
+  python3 "$HERE/lockcheck.py" "$R/n" @deepseek-ai/cordis 4.0.2 | tee -a "$R/summary.txt"
 fi
 cat "$R/summary.txt" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; echo; cat "$R/summary.txt"

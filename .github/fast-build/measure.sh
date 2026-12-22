@@ -10,6 +10,7 @@ export PENGUIN_BUILD_JS_ONLY=1 npm_config_verify_deps_before_run=false
   build >"$O/build.ndjson" 2>"$O/build.err" || { tail -c 3000 "$O/build.ndjson"; cat "$O/build.err"; exit 1; }
 say packages "$2"; cat "$O/time"
 node "$HERE/table.mjs" "$O/build.ndjson" s | tee "$O/table.txt"
+node "$HERE/order.mjs" "$O/build.ndjson" "$([ "$2" = after ] && echo check)" | tee -a "$O/summary.txt"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
 cd packages/desktop
 node scripts/preflight.mjs >"$O/preflight.log" 2>&1 || { cat "$O/preflight.log"; exit 1; }
 say preflight "$2"
