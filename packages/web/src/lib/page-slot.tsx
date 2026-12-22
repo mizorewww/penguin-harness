@@ -50,14 +50,21 @@ export function useNarrow() {
 }
 
 /**
- * The slot's cross-fade: a page coming on screen fades in, and the one it replaces fades out
- * where it stands before it hides, both on the kit's effects.default spring (effects.fast under
- * reduced motion, `!` so it outranks the kit's reduced-motion jump: ML5 keeps a plain fade). A
- * view transition, when the router plays one, photographs the change instead (styles.css turns
+ * A change of page is a fade-through (DESIGN.md §Motion). Both fades start on the same frame: the
+ * page arriving comes in on effects.default, drawn over the one leaving, which is gone within a few
+ * frames (effects.through). Reduced motion keeps both (`!` outranks the kit's jump).
+ *
+ * The page area marks two changes for as long as they take (`data-page-switch`, page-switch.ts), and
+ * both bring the new page in on effects.fast. In a "conversation" switch, the frequent one, often
+ * from the keyboard, what leaves goes at once, the app docked beside it included.
+ *
+ * A view transition, when the router plays one, photographs the change instead (styles.css turns
  * this off meanwhile), so the two never fade the same page twice.
  */
-const SLOT_FADE =
-  "transition-opacity duration-(--duration-spring-effects-default) ease-(--ease-spring-effects-default) motion-reduce:duration-(--duration-spring-effects-fast)! motion-reduce:ease-(--ease-spring-effects-fast)! starting:opacity-0";
+const SLOT_ENTER =
+  "duration-(--duration-spring-effects-default) ease-(--ease-spring-effects-default) in-data-page-switch:duration-(--duration-spring-effects-fast) in-data-page-switch:ease-(--ease-spring-effects-fast) motion-reduce:duration-(--duration-spring-effects-fast)! motion-reduce:ease-(--ease-spring-effects-fast)!";
+const SLOT_LEAVE =
+  "pointer-events-none opacity-0 duration-0 ease-(--ease-spring-effects-through) not-in-data-[page-switch=conversation]:duration-(--duration-spring-effects-through)!";
 
 /**
  * A page under the window's top row, with its header on that row (the kit's `PageBar`, placed by
@@ -95,13 +102,16 @@ export function PageSlot({
         ? !!bounds && bounds.width > 0 && bounds.height > 0 && !contextualDockPage(pair.app.path)
         : side >= 0 && (!!pair || id === layout.focus));
   const focused = shown && layout.focus === id;
-  // A page leaving stays drawn (its Activity visible) until its fade has run.
   const slotRef = useRef<HTMLDivElement>(null);
   // A slot its parent drops while it is on screen (an app's window closed, a stand-in replaced)
-  // fades out where it stood rather than vanishing.
+  // fades out where it stood rather than vanishing, except in a switch of conversation.
   useLayoutEffect(() => {
     const slot = slotRef.current;
-    return () => leaveInPlace(slot);
+    return () =>
+      leaveInPlace(
+        slot,
+        (area) => area instanceof HTMLElement && area.dataset.pageSwitch === "conversation",
+      );
   }, []);
   const [lingering, setLingering] = useState(false);
   const [wasShown, setWasShown] = useState(shown);
@@ -112,25 +122,18 @@ export function PageSlot({
     setLingering(!shown);
     if (shown) setArrival((n) => n + 1);
   }
+  // A page leaving stays drawn (its Activity visible) until the arriving one has faded in, though
+  // its own fade ends well before: hiding it tears down the effects of a whole transcript, work
+  // that would otherwise land in the arriving page's frames.
   useLayoutEffect(() => {
     if (!lingering) return;
-    const slot = slotRef.current;
-    if (typeof CSSTransition !== "function" || typeof slot?.getAnimations !== "function") {
+    const wait = slotRef.current ? springMs(slotRef.current, "effects-default") : 0;
+    if (!wait) {
       setLingering(false);
       return;
     }
-    // Defer getAnimations() out of the React commit task into rAF so hiding a page never forces
-    // synchronous style recalc of its whole DOM subtree inside commitLayoutEffects.
-    const raf = requestAnimationFrame(() => {
-      const live = slotRef.current;
-      const fading =
-        live !== null &&
-        live
-          .getAnimations()
-          .some((a) => a instanceof CSSTransition && a.transitionProperty === "opacity");
-      if (!fading) setLingering(false);
-    });
-    return () => cancelAnimationFrame(raf);
+    const timer = setTimeout(() => setLingering(false), wait);
+    return () => clearTimeout(timer);
   }, [lingering]);
   // An app's window drawn by the page area rather than by the running app is its stand-in while
   // the app starts: the running app's own slot replaces it a moment later. It stays clear for one
@@ -148,19 +151,25 @@ export function PageSlot({
     return () => clearTimeout(timer);
   }, [standIn]);
   const veiled = standIn && !standInDue;
-  const style: CSSProperties =
-    docked && bounds
-      ? {
-          left: bounds.left,
-          top: bounds.top,
-          right: "auto",
-          bottom: "auto",
-          width: bounds.width,
-          height: bounds.height,
-          zIndex: layer("raised"),
-        }
-      : {};
   const hidden = !shown && !lingering;
+  // An app docked beside a conversation is drawn in its dock's box, and leaves from that box.
+  const dockBox = useRef<typeof bounds>(null);
+  if (shown) dockBox.current = docked ? bounds : null;
+  const box = hidden ? null : dockBox.current;
+  const style: CSSProperties = box
+    ? {
+        left: box.left,
+        top: box.top,
+        right: "auto",
+        bottom: "auto",
+        width: box.width,
+        height: box.height,
+        zIndex: layer("raised"),
+      }
+    : {};
+  // A page leaves under the one arriving (the page area is its own stacking context). A docked app
+  // leaves in front, in its own box: the conversation behind it may be staying.
+  if (!shown && !box) style.zIndex = -1;
   if (veiled) style.opacity = 0;
   // In a dock the page is a panel's content, and a full page has no row over it.
   const content = <PageUnderRow off={docked || fullScreen}>{children}</PageUnderRow>;
@@ -173,17 +182,9 @@ export function PageSlot({
       data-workspace-page={id}
       data-pane={shown ? (pair ? (docked ? "right" : "left") : "full") : undefined}
       ref={slotRef}
-      className={`absolute inset-0 min-w-0 ${SLOT_FADE} ${shown ? "" : hidden ? "pointer-events-none invisible opacity-0" : "pointer-events-none opacity-0"}`}
+      className={`absolute inset-0 min-w-0 transition-opacity starting:opacity-0 ${shown ? SLOT_ENTER : SLOT_LEAVE} ${hidden ? "invisible" : ""}`}
       inert={!shown}
       style={style}
-      onTransitionEnd={(event) => {
-        if (event.target === event.currentTarget && event.propertyName === "opacity" && !shown)
-          setLingering(false);
-      }}
-      onTransitionCancel={(event) => {
-        if (event.target === event.currentTarget && event.propertyName === "opacity")
-          setLingering(false);
-      }}
       onPointerDownCapture={activate}
       onFocusCapture={activate}
     >
