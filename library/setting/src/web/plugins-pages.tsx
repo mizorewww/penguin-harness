@@ -220,7 +220,7 @@ export function PluginsDirectory({
               <SettingsLinkRow
                 key={page.key}
                 label={page.title}
-                media={<PluginPageIcon page={page} size={20} />}
+                media={<PluginPageIcon page={page} size={36} />}
                 value={pluginVersionLabel(page)}
                 to={settingsPath({ category: "plugins", sub: [page.package] })}
               />
@@ -282,7 +282,7 @@ export function SandboxPages({
             <SettingsLinkRow
               key={page.key}
               label={page.title}
-              media={<PluginPageIcon page={page} size={20} />}
+              media={<PluginPageIcon page={page} size={36} />}
               value={pluginVersionLabel(page)}
               to={settingsPath({ category: "sandbox", sub: [page.package] })}
             />
