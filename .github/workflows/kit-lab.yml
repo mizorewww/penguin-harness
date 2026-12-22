@@ -1,0 +1,42 @@
+# On this branch only, never merged: where Kit Checks' time goes, on one quiet machine.
+name: Kit Lab
+on:
+  push:
+    branches: [kit/fast-build]
+permissions:
+  contents: read
+jobs:
+  lab:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [web, gallery]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: c04d6dc30ba867dd8327688f33880a85eb4d67a9
+          path: tree
+      - uses: actions/checkout@v5
+        with:
+          path: lab
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: tree/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: cd tree && time pnpm install --frozen-lockfile --reporter=append-only | tail -3
+      - name: Build, as Kit Checks does, and without declarations
+        run: |
+          cd tree; F='--filter @prismshadow/penguin-server... --filter ./plugins/**'
+          if [ ${{ matrix.what }} = web ]; then time pnpm $F --reporter=ndjson build > $HOME/full.ndjson; node ../lab/.github/fast-build/table.mjs $HOME/full.ndjson | tail -50; git status --short | head; fi
+          export PENGUIN_BUILD_JS_ONLY=1; time pnpm $F --reporter=ndjson build > $HOME/js.ndjson; node ../lab/.github/fast-build/table.mjs $HOME/js.ndjson | tail -50
+      - if: matrix.what == 'web'
+        run: lab/.github/lab/web.sh "$PWD/tree"
+      - if: matrix.what == 'gallery'
+        run: |
+          cd tree; time pnpm --filter @prismshadow/penguin-ui-gallery build | tail -3; time pnpm --filter @prismshadow/penguin-ui-gallery exec playwright install chromium; time pnpm --filter @prismshadow/penguin-ui-gallery exec playwright install-deps chromium | tail -3; google-chrome --version; ls ~/.cache/ms-playwright
+          ../lab/.github/lab/gallery.sh "$PWD"
