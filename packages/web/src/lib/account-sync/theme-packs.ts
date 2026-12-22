@@ -105,13 +105,13 @@ export function acceptThemePacks(list: ThemePackDto[]): void {
   store.accept(LIST, list);
 }
 
-/** The list as last read, without asking: what the theme provider follows. */
-export function useThemePackList(): ReadState<ThemePackDto[]> {
-  return useSyncExternalStore(
-    (listener) => store.subscribe(LIST, listener),
-    () => store.get(LIST),
-    () => store.get(LIST),
-  );
+/**
+ * The list as last read, without asking: what the theme provider follows, and with it all that
+ * reads the theme. So it is the list alone: that a read is on its way changes nothing here.
+ */
+export function useThemePackList(): ThemePackDto[] | null {
+  const list = () => store.get(LIST).value;
+  return useSyncExternalStore((listener) => store.subscribe(LIST, listener), list, list);
 }
 
 /** The list, read again on mount unless it was just read (stale-while-revalidate). */

@@ -213,7 +213,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // The server's imported packs, as this browser last read them. A list that changed may name
   // the stored pack (it arrived) or no longer name it (it was removed, which shows Frost): the
   // stored theme and accent are read again. Neither is ever rewritten for it.
-  const packs = useThemePackList().value ?? NO_PACKS;
+  const packs = useThemePackList() ?? NO_PACKS;
   useEffect(() => {
     setThemeIdState(readThemeId(localStorage));
     setAccentState(readAccent(localStorage));

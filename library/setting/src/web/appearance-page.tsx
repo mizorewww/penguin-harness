@@ -128,7 +128,7 @@ export function AppearancePage() {
     retryThemePack,
   } = useTheme();
   const { locale } = useLocale();
-  const packs = useThemePackList().value ?? [];
+  const packs = useThemePackList() ?? [];
 
   const themeOptions: ReadonlyArray<{ value: ThemeMode; label: string }> = [
     { value: "light", label: S.settings.themeLight },
