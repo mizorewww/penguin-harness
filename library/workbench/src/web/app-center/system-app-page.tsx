@@ -74,7 +74,7 @@ export function SystemAppPage() {
   return (
     // A window of its own (`isolate`), as an Agent workbench's full page is; the theme's canvas
     // shows through a page that paints no background of its own.
-    <div className="relative isolate h-full w-full bg-background pt-(--window-band-height,0px)">
+    <div className="relative isolate h-full w-full bg-page pt-(--window-band-height,0px)">
       {/* The page's heading is the app's name; what the app draws is inside its frame. */}
       {title !== null && <h1 className="sr-only">{title}</h1>}
       {app?.frame !== undefined && title !== null ? (
