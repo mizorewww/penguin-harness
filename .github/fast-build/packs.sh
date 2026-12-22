@@ -26,21 +26,25 @@ round() { # <name>
 both() { for t in "$O" "$N"; do (cd "$t" && "$@") || exit 1; done; }
 build() { both pnpm --filter "$1" run build >"$R/build.log" 2>&1 || { tail -40 "$R/build.log"; exit 1; }; }
 both pnpm -r --workspace-concurrency=4 --filter '@penguinharness/*...' --filter '!penguin-harness' build >"$R/build.log" 2>&1 || { tail -60 "$R/build.log"; exit 1; }
-present o1; present o2; say "== the present script twice"; compare o1 o2
-round "clean tree"
-stage "$N" "$R/n"; say "== nothing changed: $SECS s, $(grep "builtin plugins:" "$R/n.log")"
-both sh -c 'echo "export const probe = \"one plugin\";" >> plugins/computer-use/src/index.ts'
-round "one changed plugin (computer-use)"
-both sh -c 'echo "(globalThis as Record<string, unknown>).probeHttp = 1;" >> library/http/src/errors.ts'; build @prismshadow/penguin-library-http
-round "a library source that some bundle (library/http)"
-both sh -c 'echo "(globalThis as Record<string, unknown>).probeCore = 1;" >> packages/core/src/kernel/markers.ts'
-stage "$N" "$R/n"; say "== core changed and not built yet: $SECS s, not kept: $(grep -c "not kept" "$R/n.log" || true)"
-build @prismshadow/penguin-core
-round "core built after that"
-both python3 "$HERE/relock.py" plugins/backup smol-toml 1.9.0
-round "a package one plugin bundles, at another version in the lockfile (backup, smol-toml 1.9.0)"
-both python3 "$HERE/relock.py" library/http fflate 0.8.2; build @prismshadow/penguin-library-http
-round "a package a library bundles for some plugins (library/http, fflate 0.8.2)"
-both python3 "$HERE/relock.py" plugins/sandbox-dsh @deepseek-ai/cordis 4.0.2
-round "a package the prefix installs, at another version in the lockfile (sandbox-dsh, cordis 4.0.2)"
+if [ "${3:-sources}" = sources ]; then
+  present o1; present o2; say "== the present script twice"; compare o1 o2
+  round "clean tree"
+  stage "$N" "$R/n"; say "== nothing changed: $SECS s, $(grep "builtin plugins:" "$R/n.log")"
+  both sh -c 'echo "export const probe = \"one plugin\";" >> plugins/computer-use/src/index.ts'
+  round "one changed plugin (computer-use)"
+  both sh -c 'echo "(globalThis as Record<string, unknown>).probeHttp = 1;" >> library/http/src/errors.ts'; build @prismshadow/penguin-library-http
+  round "a library source that some bundle (library/http)"
+  both sh -c 'echo "(globalThis as Record<string, unknown>).probeCore = 1;" >> packages/core/src/kernel/markers.ts'
+  stage "$N" "$R/n"; say "== core changed and not built yet: $SECS s, not kept: $(grep -c "not kept" "$R/n.log" || true)"
+  build @prismshadow/penguin-core
+  round "core built after that"
+else
+  round "clean tree"
+  both python3 "$HERE/relock.py" plugins/backup smol-toml 1.9.0
+  round "a package one plugin bundles, at another version in the lockfile (backup, smol-toml 1.9.0)"
+  both python3 "$HERE/relock.py" library/http fflate 0.8.2; build @prismshadow/penguin-library-http
+  round "a package a library bundles for some plugins (library/http, fflate 0.8.2)"
+  both python3 "$HERE/relock.py" plugins/sandbox-dsh @deepseek-ai/cordis 4.0.2
+  round "a package the prefix installs, at another version in the lockfile (sandbox-dsh, cordis 4.0.2)"
+fi
 cat "$R/summary.txt" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; echo; cat "$R/summary.txt"

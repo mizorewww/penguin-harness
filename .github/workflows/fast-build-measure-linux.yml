@@ -20,9 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - what: app
-            os: ubuntu-latest
-          - what: packs
+          - what: locks
             os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
@@ -52,9 +50,9 @@ jobs:
         shell: bash
         run: cd "$HOME/m/c" && node --test scripts/test/{table-runs,plugin-packs,declarations,build-plugins,offline-archives}.test.mjs
       - name: The builtin prefix after each change, by both scripts
-        if: matrix.what == 'packs'
+        if: matrix.what != 'app'
         shell: bash
-        run: .github/fast-build/packs.sh "$HOME/m/a" "$HOME/m/c"
+        run: .github/fast-build/packs.sh "$HOME/m/a" "$HOME/m/c" ${{ matrix.what == 'locks' && 'locks' || 'sources' }}
       - name: Before
         if: matrix.what == 'app'
         shell: bash
