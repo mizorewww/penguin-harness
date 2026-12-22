@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: kit-lab
+  group: kit-lab-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   lab:
@@ -14,13 +14,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [web, gallery]
+        what: [web2]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: c04d6dc30ba867dd8327688f33880a85eb4d67a9
+          ref: 8449ee479982839490d4755483133ad7693a5d6c
           path: tree
       - uses: actions/checkout@v5
         with:
@@ -37,6 +37,8 @@ jobs:
           set -f; cd tree; F='--filter @prismshadow/penguin-server... --filter ./plugins/**'
           if [ ${{ matrix.what }} = web ]; then time pnpm $F --reporter=ndjson build > $HOME/full.ndjson; node ../lab/.github/fast-build/table.mjs $HOME/full.ndjson | tail -50; git status --short | head; fi
           export PENGUIN_BUILD_JS_ONLY=1; time pnpm $F --reporter=ndjson build > $HOME/js.ndjson; node ../lab/.github/fast-build/table.mjs $HOME/js.ndjson | tail -50
+      - if: matrix.what == 'web2'
+        run: lab/.github/lab/web2.sh "$PWD/tree"
       - if: matrix.what == 'web'
         run: lab/.github/lab/web.sh "$PWD/tree"
       - if: matrix.what == 'gallery'
