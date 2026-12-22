@@ -11,6 +11,7 @@
 import { test, expect } from "@playwright/test";
 import { provisionAndLogin } from "./auth.mjs";
 import { setAccountPrefs } from "./account-prefs.mjs";
+import { standInBridge } from "./window-bridge.mjs";
 
 const BASE = process.env.BASE_URL;
 const PASSWORD = "password123";
@@ -38,24 +39,6 @@ const PAGES = [
 ];
 
 test.use({ viewport: { width: 1280, height: 800 } });
-
-/** The desktop shell's window bridge (packages/desktop/src/preload.ts), with the material on. */
-function standInBridge() {
-  window.penguinWindow = {
-    platform: "darwin",
-    bandHeight: 38,
-    isMaximized: () => false,
-    onMaximizedChange: () => () => {},
-    minimize() {},
-    toggleMaximize() {},
-    close() {},
-    placeWindowButtons() {},
-    setVibrancy() {},
-    isVibrant: () => true,
-    onVibrancyChange: () => () => {},
-    setAppearance() {},
-  };
-}
 
 /** The card's fill, the sidebar's, and what in the card paints the page's colour over a wide part. */
 function readSurfaces({ pageSized, ownSurfaces }) {
