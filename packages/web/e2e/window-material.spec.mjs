@@ -23,6 +23,7 @@ const OWN_SURFACES = [
   '[data-testid="dock-terminal-body"]',
   '[data-slot="card"]',
   '[data-slot="inset-group-content"]',
+  '[data-slot="item-group"].bg-card',
   '[data-slot="prompt-input-group"]',
 ].join(",");
 
