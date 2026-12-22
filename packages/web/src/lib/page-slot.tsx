@@ -11,7 +11,7 @@ import { PageBar, useIsMobile } from "@prismshadow/penguin-kit";
 import { layer } from "@prismshadow/penguin-ui";
 import { useDockBounds, sessionAppPair, slotDomId, contextualDockPage } from "./session-app-dock";
 import { PaneFocus, PageArrival, PageIdentity } from "./page-focus";
-import { usePageWorkspace } from "./page-workspace-context";
+import { PageWorkspaceContext, usePageWorkspace } from "./page-workspace-context";
 import { leaveInPlace, springMs } from "./swap-fade";
 
 const narrowQuery = "(max-width: 767px)";
@@ -54,15 +54,15 @@ export function useNarrow() {
  * page arriving comes in on effects.default, drawn over the one leaving, which is gone within a few
  * frames (effects.through). Reduced motion keeps both (`!` outranks the kit's jump).
  *
- * The page area marks two changes for as long as they take (`data-page-switch`, page-switch.ts), and
- * both bring the new page in on effects.fast. In a "conversation" switch, the frequent one, often
- * from the keyboard, what leaves goes at once, the app docked beside it included.
+ * A switch of conversation, the frequent one, often from the keyboard, is quicker: the page area
+ * marks it for as long as it takes (`data-page-switch`, page-switch.ts), what leaves goes at once,
+ * the app docked beside it included, and the new page comes in on effects.fast.
  *
  * A view transition, when the router plays one, photographs the change instead (styles.css turns
  * this off meanwhile), so the two never fade the same page twice.
  */
 const SLOT_ENTER =
-  "duration-(--duration-spring-effects-default) ease-(--ease-spring-effects-default) in-data-page-switch:duration-(--duration-spring-effects-fast) in-data-page-switch:ease-(--ease-spring-effects-fast) motion-reduce:duration-(--duration-spring-effects-fast)! motion-reduce:ease-(--ease-spring-effects-fast)!";
+  "duration-(--duration-spring-effects-default) ease-(--ease-spring-effects-default) in-data-[page-switch=conversation]:duration-(--duration-spring-effects-fast) in-data-[page-switch=conversation]:ease-(--ease-spring-effects-fast) motion-reduce:duration-(--duration-spring-effects-fast)! motion-reduce:ease-(--ease-spring-effects-fast)!";
 const SLOT_LEAVE =
   "pointer-events-none opacity-0 duration-0 ease-(--ease-spring-effects-through) not-in-data-[page-switch=conversation]:duration-(--duration-spring-effects-through)!";
 
@@ -152,6 +152,10 @@ export function PageSlot({
   }, [standIn]);
   const veiled = standIn && !standInDue;
   const hidden = !shown && !lingering;
+  // A page leaving stays in the workspace it was last shown in: a conversation keeps the dock beside
+  // it, and is not laid out again under its own fade.
+  const lastShownIn = useRef(workspace);
+  if (shown) lastShownIn.current = workspace;
   // An app docked beside a conversation is drawn in its dock's box, and leaves from that box.
   const dockBox = useRef<typeof bounds>(null);
   if (shown) dockBox.current = docked ? bounds : null;
@@ -171,8 +175,8 @@ export function PageSlot({
   // leaves in front, in its own box: the conversation behind it may be staying.
   if (!shown && !box) style.zIndex = -1;
   if (veiled) style.opacity = 0;
-  // In a dock the page is a panel's content.
-  const content = <PageUnderRow off={docked}>{children}</PageUnderRow>;
+  // In a dock the page is a panel's content, also while it leaves from there.
+  const content = <PageUnderRow off={docked || box !== null}>{children}</PageUnderRow>;
   const activate = () => {
     if (page && shown && !focused) workspace.focus(page);
   };
@@ -188,17 +192,19 @@ export function PageSlot({
       onPointerDownCapture={activate}
       onFocusCapture={activate}
     >
-      <PageIdentity.Provider value={page}>
-        <PaneFocus.Provider value={focused}>
-          <PageArrival.Provider value={arrival}>
-            {keepRunning ? (
-              content
-            ) : (
-              <Activity mode={shown || lingering ? "visible" : "hidden"}>{content}</Activity>
-            )}
-          </PageArrival.Provider>
-        </PaneFocus.Provider>
-      </PageIdentity.Provider>
+      <PageWorkspaceContext.Provider value={hidden ? workspace : lastShownIn.current}>
+        <PageIdentity.Provider value={page}>
+          <PaneFocus.Provider value={focused}>
+            <PageArrival.Provider value={arrival}>
+              {keepRunning ? (
+                content
+              ) : (
+                <Activity mode={shown || lingering ? "visible" : "hidden"}>{content}</Activity>
+              )}
+            </PageArrival.Provider>
+          </PaneFocus.Provider>
+        </PageIdentity.Provider>
+      </PageWorkspaceContext.Provider>
     </div>
   );
 }
