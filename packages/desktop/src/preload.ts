@@ -1,6 +1,7 @@
 /**
- * The main window's preload: the window-controls bridge and the downloads bridge, and nothing else. It runs sandboxed with
- * context isolation, and the page sees only what `contextBridge` hands it as `window.penguinWindow`:
+ * The main window's preload: the window-controls bridge, the downloads bridge and the application
+ * menu's (`window.penguinMenu`, menu-bridge.ts), and nothing else. It runs sandboxed with context
+ * isolation, and the page sees only what `contextBridge` hands it. As `window.penguinWindow`:
  *
  * - `minimize()`, `toggleMaximize()` and `close()`, and `bringForward()`, for a notification that
  *   was clicked while the window is hidden;
@@ -28,6 +29,7 @@ import type { WindowControlAction } from "./title-bar.js";
 import { WINDOW_CONTROL_CHANNEL } from "./window-controls.js";
 import { DOWNLOAD_CHANNEL } from "./download-channel.js";
 import type { ShellDownload, ShellDownloadAction } from "./download-channel.js";
+import { menuBridge } from "./menu-bridge.js";
 
 let maximized = false;
 const listeners = new Set<(maximized: boolean) => void>();
@@ -55,6 +57,7 @@ ipcRenderer.on(DOWNLOAD_CHANNEL.update, (_event, download: ShellDownload) => {
   for (const listener of downloadListeners) listener(download);
 });
 
+contextBridge.exposeInMainWorld("penguinMenu", menuBridge(ipcRenderer));
 contextBridge.exposeInMainWorld("penguinWindow", {
   platform: process.platform,
   bandHeight: TITLE_BAR_HEIGHT,
