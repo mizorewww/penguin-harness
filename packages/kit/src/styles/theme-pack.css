@@ -129,11 +129,13 @@
 /* Over a desktop window's own material (`data-vibrancy`, AppShell) secondary text sits on a colour
    the desktop decides, so the pack gives it an ink of its own there. The page's colour is then the
    opaque one that its card comes to: only the card is see-through, and what still paints the page
-   to hide something is no patch on it. */
+   to hide something is no patch on it. The sidebar's rules are its own ink, thinned: an opaque
+   grey can match the column. */
 @media not (prefers-reduced-transparency: reduce) {
   :root[data-theme][data-vibrancy] {
     --muted-foreground: var(--ui-shell-fg-muted-vibrant, var(--ui-fg-muted));
     --background: var(--ui-shell-main-vibrant-solid, var(--ui-shell-main-bg));
+    --sidebar-border: color-mix(in srgb, var(--sidebar-foreground) 8%, transparent);
   }
 }
 
