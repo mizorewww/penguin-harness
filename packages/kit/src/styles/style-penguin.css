@@ -4708,8 +4708,9 @@
      app only once the window says the material is there): the page is clear from the window down
      to the shell, the shell lays the chrome's translucent fill (--sidebar-vibrant) over the
      material, and the sidebar paints nothing of its own over it, so the sidebar, the title bar
-     and the gaps around a sheet are one plane. Everything on the content side keeps its opaque
-     fill. Never under "Reduce transparency". */
+     and the gaps around a sheet are one plane. The page lays its own fill (--background-vibrant)
+     on that plane once: what is page-sized inside it (`bg-page`) is clear. Never under "Reduce
+     transparency". */
   @media not (prefers-reduced-transparency: reduce) {
     :root[data-vibrancy]:has(&),
     :root[data-vibrancy] &:has(.pk-app-shell) {
@@ -4722,6 +4723,11 @@
 
     :root[data-vibrancy] & .pk-app-shell-body [data-slot="sidebar-container"] {
       --sidebar: transparent;
+    }
+
+    :root[data-vibrancy] & .pk-app-shell-body > [data-slot="sidebar-inset"] {
+      --page: transparent;
+      background-color: var(--background-vibrant);
     }
   }
 

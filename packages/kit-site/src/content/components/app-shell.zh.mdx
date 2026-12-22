@@ -6,7 +6,7 @@ base: base
 component: true
 ---
 
-{/* en: sha256:1284f23274c3 */}
+{/* en: sha256:b013d7b5dec0 */}
 
 <ComponentPreview name="app-shell-demo" type="block" />
 
@@ -107,7 +107,11 @@ SidebarProvider
 
 如果桌面窗口背后有自己的材质（如 macOS 的 vibrancy），在窗口报告材质已就绪后，给根元素设置 `data-vibrancy`。页面会一路透明到外壳，外壳在材质上铺一层 `--sidebar-vibrant`，侧边栏自身不再绘制底色。
 
-主栏、Dock 和所有浮层保持不透明。只在主题给 `--sidebar-vibrant` 指定了颜色时设置它。开启“减少透明度”（`prefers-reduced-transparency`）时这些规则不生效。
+主栏在上面再铺一层 `--background-vibrant`：它是不透明的页面颜色，或者一个半透明的颜色，让桌面也从页面里淡淡地透出来。浮层保持不透明。
+
+主栏里和页面一样大的区域请用 `bg-page`。它在别处就是页面颜色，在这里是透明的，因为再填充一次会显示为一块更实的色块。固定在滚动文字上方的横条仍用 `bg-background`。
+
+只在主题给 `--sidebar-vibrant` 指定了颜色时设置这个属性。开启“减少透明度”（`prefers-reduced-transparency`）时这些规则不生效。
 
 ## API 参考 \{#api-reference\}
 

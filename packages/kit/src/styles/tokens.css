@@ -88,6 +88,7 @@
 
   --color-chrome: var(--chrome);
   --color-background: var(--background);
+  --color-page: var(--page, var(--background));
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -549,6 +550,8 @@
      `none`: the chrome stays opaque. Read only while the root says the material is there
      (`data-vibrancy`, AppShell); a theme pack opts in by giving it a colour. */
   --sidebar-vibrant: none;
+  /* The page's fill on top of that one: translucent, the desktop shows through the page too. */
+  --background-vibrant: var(--background);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);

@@ -156,6 +156,8 @@
   --ui-shell-nav-vibrant: none;
   --ui-shell-fg-muted-vibrant: var(--ui-fg-muted);
   --ui-shell-main-bg: var(--ui-canvas);
+  --ui-shell-main-vibrant: var(--ui-shell-main-bg);
+  --ui-shell-main-vibrant-solid: var(--ui-shell-main-bg);
   --ui-shell-line: transparent;
   --ui-shell-gap: 0.5rem 0 0;
   --ui-shell-radius: 1.375rem 0 0;

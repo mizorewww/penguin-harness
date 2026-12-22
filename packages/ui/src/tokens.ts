@@ -367,14 +367,19 @@ export const TOKEN_GROUPS = [
     // inset, corner and shadow when it floats. Primer's values are today's rendering.
     // `--ui-shell-nav-vibrant` is the field laid translucent over the desktop window's own
     // material (macOS vibrancy) where the pack wants the material behind its navigation column,
-    // or `none` where the column stays opaque. `--ui-shell-fg-muted-vibrant` is the muted ink of
-    // the whole app while that material is on.
+    // or `none` where the column stays opaque; `--ui-shell-main-vibrant` is the page's fill laid
+    // on top of that one, the opaque page colour where only the column is see-through. What has to
+    // hide something there (a bar pinned over the text) takes `--ui-shell-main-vibrant-solid`, the
+    // opaque colour the two come to.
+    // `--ui-shell-fg-muted-vibrant` is the muted ink of the whole app while that material is on.
     names: [
       "--ui-shell-field",
       "--ui-shell-nav-bg",
       "--ui-shell-nav-vibrant",
       "--ui-shell-fg-muted-vibrant",
       "--ui-shell-main-bg",
+      "--ui-shell-main-vibrant",
+      "--ui-shell-main-vibrant-solid",
       "--ui-shell-line",
       "--ui-shell-gap",
       "--ui-shell-radius",

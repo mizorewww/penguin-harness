@@ -126,6 +126,7 @@ Depth follows Microsoft Fluent 2. Two ideas, kept apart:
 
 - **Layering** is which plane a region belongs to, told by fill and a 1px edge. There are two layers: the **base layer** (`chrome`: the title bar and the sidebar, one plane, no rule between them) and the **content layer** (`background`: the main pane, a sheet on the chrome). Recessed areas (`surface`: code wells) sit inside the content layer.
 - **Elevation** is how far a surface floats above its plane, told by shadow size. Only things that float are elevated: cards that act, flyouts, tooltips, toasts, sheets and dialogs.
+- **One fill per layer.** Over a desktop window's own material (`data-vibrancy`) both layers are translucent, so a region that paints its layer again shows as a denser patch. The sheet paints `background` once; anything page-sized on it is `bg-page`, which is the same colour everywhere else and clear there. What has to hide something (a bar pinned over text, a cut-out around a badge) keeps `bg-background`, which is opaque in every mode.
 
 The shadow ramp is Fluent's, named by the key shadow's blur. Each step is a sharp key shadow (y offset half the blur) over a soft ambient halo on all four sides; only the two colours (`shadow-ambient`, `shadow-key`) change by mode, and dark doubles them. No tinted shadows, no inner highlight.
 

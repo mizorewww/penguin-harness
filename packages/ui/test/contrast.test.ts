@@ -447,6 +447,11 @@ const NATIVE_SIDEBAR: Readonly<Record<ThemeModeName, readonly string[]>> = {
   light: ["#eeedec", "#ecebe9", "#f6e8e6", "#eaebf4"],
   dark: ["#2f2b27", "#2b2723", "#342520", "#2b272d"],
 };
+/**
+ * How far the page's card stands off the column beside it, before its shadow and edge. An opaque
+ * Frost card stands 1.16 off its chrome in light and 1.17 in dark.
+ */
+const CARD_LIFT: Readonly<Record<ThemeModeName, number>> = { light: 1.08, dark: 1.1 };
 /** How far a colour moves between the backdrops: the widest channel's range, out of 255. */
 const backdropSpread = (colors: readonly Rgba[]) =>
   Math.max(
@@ -513,9 +518,70 @@ describe("the navigation column over the macOS material", () => {
   }
 });
 
+describe("the page's card over the macOS material", () => {
+  // The card's fill lies on the column's, which lies on the material, so the desktop reaches the
+  // text by way of both.
+  for (const id of THEME_IDS) {
+    const theme = themeAnalysis(id);
+    if (theme === null) continue;
+    for (const mode of THEME_MODES) {
+      const read = (name: TokenName) =>
+        parseColor(resolveThemeValue(name, mode, theme, baseTheme) ?? "");
+      const nav = read("--ui-shell-nav-vibrant");
+      // `none`: the pack asks for no material.
+      if (nav === null) continue;
+      const card = read("--ui-shell-main-vibrant")!;
+      const solid = read("--ui-shell-main-vibrant-solid")!;
+      const muted = read("--ui-shell-fg-muted-vibrant")!;
+      const inkOf = (name: TokenName) => (name === "--ui-fg-muted" ? muted : read(name)!);
+      const planes = Object.entries(SIDEBAR_MATERIAL[mode]).map(([backdrop, color]) => {
+        const column = composite(nav, parseColor(color)!);
+        return { backdrop, column, page: composite(card, column) };
+      });
+
+      for (const { backdrop, column, page } of planes) {
+        const seen = `${formatColor(page)} over ${backdrop}`;
+
+        it(`${id} ${mode} over ${backdrop}: every ink and mark of the canvas reads on the card`, () => {
+          for (const { fg, bg, min } of pairsFor(mode)) {
+            if (bg !== "--ui-canvas") continue;
+            const ratio = contrastRatio(composite(inkOf(fg), page), page);
+            expect(ratio, `${fg} on ${seen}`).toBeGreaterThanOrEqual(min);
+          }
+        });
+
+        it(`${id} ${mode} over ${backdrop}: the card lifts off the column`, () => {
+          expect(contrastRatio(page, column), seen).toBeGreaterThanOrEqual(CARD_LIFT[mode]);
+        });
+
+        it(`${id} ${mode} over ${backdrop}: what has to hide something shows no patch on the card`, () => {
+          // A bar pinned over the text takes the solid colour, a few steps of 255 off the card.
+          for (const channel of ["r", "g", "b"] as const) {
+            const off = Math.abs(solid[channel] - page[channel]);
+            expect(off, `${channel}, ${formatColor(solid)} on ${seen}`).toBeLessThanOrEqual(6);
+          }
+        });
+      }
+
+      it(`${id} ${mode}: lets the desktop through, less than the column does`, () => {
+        const focused = planes.filter(({ backdrop }) => backdrop !== "inactive");
+        const spread = backdropSpread(focused.map(({ page }) => page));
+        expect(spread).toBeGreaterThanOrEqual(4);
+        expect(spread).toBeLessThan(backdropSpread(focused.map(({ column }) => column)) / 2);
+      });
+
+      it(`${id} ${mode}: the muted ink over the material reads on the page's own surfaces too`, () => {
+        for (const surface of [...PAGE_SURFACES, "--ui-overlay" as const]) {
+          expect(contrastRatio(muted, read(surface)!), surface).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+    }
+  }
+});
+
 describe("the material tokens under a pack built on Frost", () => {
   // Such a pack takes every value it leaves out from Frost. Its own page, chrome and ink still
-  // decide what lies over the material.
+  // decide what lies over the material: Frost's white card on a sepia pack would not be its page.
   const pack = analyzeThemeFile(
     `@layer ui-theme { :root[data-theme="sepia"] {
       --ui-shell-field: #e8d9b8; --ui-shell-main-bg: #fbf0d9; --ui-canvas: #fbf0d9;
@@ -523,10 +589,15 @@ describe("the material tokens under a pack built on Frost", () => {
     } }`,
     "sepia",
   );
-  it("the column and the muted ink follow the pack's own colours", () => {
+  it("the column, the card and the muted ink follow the pack's own colours", () => {
     const read = (name: TokenName) =>
       parseColor(resolveThemeValue(name, "light", pack, baseTheme) ?? "")!;
-    for (const name of ["--ui-shell-nav-vibrant", "--ui-shell-fg-muted-vibrant"] as const) {
+    for (const name of [
+      "--ui-shell-nav-vibrant",
+      "--ui-shell-main-vibrant",
+      "--ui-shell-main-vibrant-solid",
+      "--ui-shell-fg-muted-vibrant",
+    ] as const) {
       const { r, b } = read(name);
       expect(r - b, `${name} keeps the pack's warmth`).toBeGreaterThan(5);
     }

@@ -61,6 +61,7 @@
   /* Sidebar: one plane with the chrome */
   --sidebar: var(--chrome);
   --sidebar-vibrant: var(--ui-shell-nav-vibrant, none);
+  --background-vibrant: var(--ui-shell-main-vibrant, var(--ui-shell-main-bg));
   --sidebar-foreground: var(--ui-fg);
   --sidebar-primary: var(--ui-accent);
   --sidebar-primary-foreground: var(--ui-accent-fg);
@@ -126,10 +127,13 @@
 }
 
 /* Over a desktop window's own material (`data-vibrancy`, AppShell) secondary text sits on a colour
-   the desktop decides, so the pack gives it an ink of its own there. */
+   the desktop decides, so the pack gives it an ink of its own there. The page's colour is then the
+   opaque one that its card comes to: only the card is see-through, and what still paints the page
+   to hide something is no patch on it. */
 @media not (prefers-reduced-transparency: reduce) {
   :root[data-theme][data-vibrancy] {
     --muted-foreground: var(--ui-shell-fg-muted-vibrant, var(--ui-fg-muted));
+    --background: var(--ui-shell-main-vibrant-solid, var(--ui-shell-main-bg));
   }
 }
 

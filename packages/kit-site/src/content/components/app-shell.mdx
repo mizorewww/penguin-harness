@@ -105,7 +105,11 @@ Keep it one row when the sidebar folds to icons: the title and the actions stay 
 
 On a desktop window with a material of its own behind it, such as macOS vibrancy, set `data-vibrancy` on the root once the window reports that the material is there. The page then clears down to the shell, which lays `--sidebar-vibrant` over the material, and the sidebar paints nothing of its own.
 
-The main column, the dock and every overlay keep their opaque fills. Set it only while the theme gives `--sidebar-vibrant` a colour. The rules do not apply under "Reduce transparency" (`prefers-reduced-transparency`).
+The main column lays `--background-vibrant` over that: the opaque page colour, or a translucent one that lets the desktop show faintly through the page too. Overlays stay opaque.
+
+Give a page-sized box inside the main column `bg-page`. It is the page's colour everywhere else and clear here, where a second fill would show as a denser patch. A bar pinned over scrolling text keeps `bg-background`.
+
+Set the attribute only while the theme gives `--sidebar-vibrant` a colour. The rules do not apply under "Reduce transparency" (`prefers-reduced-transparency`).
 
 ## API Reference
 

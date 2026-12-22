@@ -197,6 +197,7 @@
 @source inline("bg-current");
 @source inline("bg-foreground");
 @source inline("bg-muted");
+@source inline("bg-page");
 @source inline("bg-popover");
 @source inline("bg-sidebar");
 @source inline("bg-transparent");
