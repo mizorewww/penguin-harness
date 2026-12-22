@@ -519,10 +519,18 @@ function rememberStatus(
 ): ReadonlyMap<string, SessionStatus> {
   if (live.get(sessionId) === status) return live;
   const next = new Map(live);
-  next.delete(sessionId);
-  next.set(sessionId, status);
-  while (next.size > LIVE_STATUS_MAX) next.delete(next.keys().next().value!);
+  recordStatus(next, sessionId, status);
   return next;
+}
+
+function recordStatus(
+  live: Map<string, SessionStatus>,
+  sessionId: string,
+  status: SessionStatus,
+): void {
+  live.delete(sessionId);
+  live.set(sessionId, status);
+  while (live.size > LIVE_STATUS_MAX) live.delete(live.keys().next().value!);
 }
 
 /**
@@ -1566,7 +1574,12 @@ export function createSessionsStore() {
           target.lastActiveAt === lastActiveAt &&
           target.hasTrace === hasTrace
         ) {
-          if ("liveStatuses" in patch) set(patch);
+          // A loaded row's own status is the one shown (liveSessionStatuses), so saying it again
+          // (every conversation opened says it) is put on record without a render of all that
+          // follows the list. An organization's row speaks for nothing: there it is news.
+          if (!("liveStatuses" in patch)) return;
+          if (isOrgSession(target)) set(patch);
+          else recordStatus(get().liveStatuses as Map<string, SessionStatus>, sessionId, status);
           return;
         }
         set({
