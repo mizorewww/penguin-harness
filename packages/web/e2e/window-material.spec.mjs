@@ -7,7 +7,7 @@
  *   and a terminal's screen are surfaces of their own and stay opaque.
  * - Given a dock grown over the page, then it lets the desktop through as the page did, and what it
  *   covers is not drawn.
- * - Given a window too narrow for the card, then the page takes the card's fill itself.
+ * - Given a window too narrow for a card, then the page keeps the card's fill.
  * - Given "Reduce transparency", or a pack that asks for no material, then the page is opaque.
  */
 import { test, expect } from "@playwright/test";
@@ -71,16 +71,15 @@ function readSurfaces({ pageSized, ownSurfaces }) {
   };
   const fill = (el) => rgba(getComputedStyle(el).backgroundColor);
   const shell = document.querySelector(".ui-shell");
-  const card = document.querySelector(".shell-card");
-  const inset = shell.querySelector('[data-slot="sidebar-inset"]');
-  const box = inset.getBoundingClientRect();
+  const card = shell.querySelector('[data-slot="sidebar-inset"]');
+  const box = card.getBoundingClientRect();
   const root = getComputedStyle(document.documentElement);
   const page = ["--background", "--ui-shell-main-bg", "--ui-canvas"].map((name) =>
     rgba(root.getPropertyValue(name)),
   );
   const near = (a, b) => a.every((channel, i) => Math.abs(channel - b[i]) <= 2);
   const patches = [];
-  for (const el of inset.querySelectorAll("*")) {
+  for (const el of card.querySelectorAll("*")) {
     if (el.closest(ownSurfaces)) continue;
     const r = el.getBoundingClientRect();
     if (r.width * r.height < box.width * box.height * pageSized) continue;
@@ -91,8 +90,7 @@ function readSurfaces({ pageSized, ownSurfaces }) {
   }
   return {
     material: document.documentElement.hasAttribute("data-vibrancy"),
-    card: getComputedStyle(card).display === "none" ? null : fill(card)[3] / 255,
-    inset: fill(inset)[3] / 255,
+    card: fill(card)[3] / 255,
     sidebar: fill(shell)[3] / 255,
     patches,
   };
@@ -134,7 +132,6 @@ async function onlyTheCard(page, where) {
   expect.soft(seen.material, where).toBe(true);
   expect.soft(seen.card, `${where}: the card lets the desktop through`).toBeLessThan(0.9);
   expect.soft(seen.card, `${where}: less than the sidebar`).toBeGreaterThan(seen.sidebar + 0.1);
-  expect.soft(seen.inset, where).toBe(0);
   expect.soft(seen.patches, where).toEqual([]);
 }
 
@@ -187,14 +184,13 @@ for (const themeMode of ["light", "dark"]) {
   });
 }
 
-test("a narrow window's page takes the card's fill", async ({ page }) => {
+test("a narrow window's page keeps the card's fill", async ({ page }) => {
   await open(page, "material_narrow", { themeId: "modern", themeMode: "light" });
   await page.setViewportSize({ width: 700, height: 800 });
   await page.waitForTimeout(400);
   const seen = await surfaces(page);
-  expect(seen.card).toBeNull();
-  expect(seen.inset).toBeGreaterThan(0.5);
-  expect(seen.inset).toBeLessThan(0.9);
+  expect(seen.card).toBeGreaterThan(0.5);
+  expect(seen.card).toBeLessThan(0.9);
   expect(seen.patches).toEqual([]);
 });
 
