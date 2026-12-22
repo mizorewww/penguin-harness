@@ -306,21 +306,33 @@ export async function buildBuiltinPlugins({ log = () => {}, root = ROOT, env = p
         log(`plugin ${pin.name}@${pin.version}: ${source}, sha512 verified`);
       }
       const packedByDirectory = new Map();
-      const tarballs = [];
-      for (const plugin of plugins) {
-        // The package's own build, then the package as npm would publish it (`files` honored,
-        // `workspace:` ranges rewritten) — nothing this script decides.
-        await run("pnpm", ["--filter", plugin.name, "run", "build"], root, env);
-        await run("pnpm", ["pack", "--pack-destination", packed], plugin.dir, env);
-        const tarball = (await fsp.readdir(packed)).find(
-          (f) => f.endsWith(".tgz") && !tarballs.some((t) => path.basename(t) === f),
-        );
-        if (tarball === undefined) throw new Error(`pnpm pack left no tarball for ${plugin.name}`);
-        const file = path.join(packed, tarball);
-        tarballs.push(file);
-        packedByDirectory.set(plugin.dir, file);
-        log(`plugin ${plugin.name}@${plugin.version}: packed`);
+      // The packages' own builds, then each package as npm would publish it (`files` honored,
+      // `workspace:` ranges rewritten) — nothing this script decides. One pnpm call for all the
+      // builds: it orders them by their dependencies and runs several at once.
+      if (plugins.length > 0) {
+        const filters = plugins.flatMap((plugin) => ["--filter", plugin.name]);
+        await run("pnpm", [...filters, "run", "build"], root, env);
       }
+      const queue = [...plugins.entries()];
+      const tarballs = [];
+      const packer = async () => {
+        for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+          const [i, plugin] = next;
+          // A directory each, so a tarball is known by where it lies.
+          const into = path.join(packed, `plugin-${i}`);
+          await fsp.mkdir(into);
+          await run("pnpm", ["pack", "--pack-destination", into], plugin.dir, env);
+          const tarball = (await fsp.readdir(into)).find((f) => f.endsWith(".tgz"));
+          if (tarball === undefined)
+            throw new Error(`pnpm pack left no tarball for ${plugin.name}`);
+          tarballs[i] = path.join(into, tarball);
+          packedByDirectory.set(plugin.dir, tarballs[i]);
+          log(`plugin ${plugin.name}@${plugin.version}: packed`);
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(plugins.length, os.availableParallelism()) }, packer),
+      );
       // The manifest names what is shipped — how the loader tells the plugins from what npm
       // installs beside them — and --no-save below keeps npm from rewriting it.
       // `overrides` pins every package of the native closure, transitive ones included, to the
