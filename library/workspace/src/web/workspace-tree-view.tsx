@@ -5,6 +5,7 @@
  * directory uploads land in standing in for a selection while no file is open, and the three
  * things an empty row list can mean.
  */
+import { memo } from "react";
 import { S, formatBytes, formatDateTime } from "@prismshadow/penguin-web/internal";
 import type { TreeRow } from "@prismshadow/penguin-web/internal";
 
@@ -15,7 +16,9 @@ function spacedBytes(n: number): string {
 
 import { FileTree } from "./files/file-tree";
 
-export function WorkspaceTreeView({
+/** Drawn again for the tree's own news only: the panel around it renders for every step a preview
+ * takes (its text, its outline, the width it was given), and the tree is most of its rows. */
+export const WorkspaceTreeView = memo(function WorkspaceTreeView({
   rows,
   selectedPath,
   currentDir,
@@ -85,4 +88,4 @@ export function WorkspaceTreeView({
       ) : null}
     </FileTree>
   );
-}
+});

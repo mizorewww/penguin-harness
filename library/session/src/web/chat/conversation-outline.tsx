@@ -34,7 +34,14 @@
  * fragments and later goal rounds carry anchors too, and crossing one of those must
  * highlight the entry that covers it rather than nothing.
  */
-import { memo, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import {
+  memo,
+  startTransition,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 
 import { TableOfContentsIcon } from "lucide-react";
 import {
@@ -195,8 +202,12 @@ export function useOutlineRailFit(
         : el.clientWidth - padLeft - (parseFloat(style.paddingRight) || 0);
       if (inner <= 0 && height === 0) return;
       const gutterOk = padLeft + Math.max(0, inner - COLUMN_MAX_REM * rem) / 2 >= GUTTER_MIN_PX;
-      setFit((prev) =>
-        prev.gutterOk === gutterOk && prev.height === height ? prev : { gutterOk, height },
+      // The whole page renders for it, while a panel is opening beside the conversation or the
+      // window is being sized: in slices that let those frames through.
+      startTransition(() =>
+        setFit((prev) =>
+          prev.gutterOk === gutterOk && prev.height === height ? prev : { gutterOk, height },
+        ),
       );
     };
     const hasNativeRO =
