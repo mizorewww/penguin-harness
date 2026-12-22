@@ -1,8 +1,7 @@
 # On this branch only, never merged: where Kit Checks' time goes, on one quiet machine.
 name: Kit Lab
 on:
-  push:
-    branches: [kit/fast-build]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

@@ -1,0 +1,126 @@
+name: Kit Lab Red
+
+on:
+  push:
+    branches: [kit/fast-build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.repository == 'mizorewww/penguin-harness'
+    name: ${{ matrix.suite }} ${{ matrix.broken }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: Types and app
+            build: full
+            broken: css
+          # The type checks read the declarations of the packages; no other job's step does.
+          - suite: Types and app
+            build: full
+          - suite: Gallery
+            build: javascript
+            chromium: true
+          - suite: Web 1
+            shard: 1/2
+            build: javascript
+          - suite: Web 2
+            shard: 2/2
+            build: javascript
+    env:
+      PENGUIN_BUILD_JS_ONLY: ${{ matrix.build == 'javascript' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 14f3aa7f1831a62e2bc4a4cb4a1adeab91e4bf94
+      - name: Break one thing
+        run: |
+          case "${{ matrix.suite }} ${{ matrix.broken }}" in
+            Web*) printf 'import { expect, it } from "vitest";\nit("lab: broken on purpose", () => expect(1).toBe(2));\n' > packages/web/test/lab-broken.test.ts ;;
+            Gallery*) echo 'export const = ;' >> plugins/storage/src/index.ts ;;
+            *css) echo '@import "./lab-missing.css";' | cat - packages/web/src/styles.css > x && mv x packages/web/src/styles.css ;;
+            Types*) echo 'export const lab: number = "broken on purpose";' >> packages/web/src/lib/file-path.ts ;;
+          esac
+          git status --short
+      - uses: ./.github/actions/setup
+        with:
+          build: ${{ matrix.build && '@prismshadow/penguin-server...,./plugins/**' || '' }}
+          # It downloads while the build runs.
+          alongside: ${{ matrix.chromium && 'bash scripts/install-playwright-browsers.sh @prismshadow/penguin-ui-gallery chromium' || '' }}
+
+      - name: Verify styles, public imports and Kit budgets
+        if: matrix.suite == 'Kit and docs'
+        run: |
+          pnpm --filter @prismshadow/penguin-kit check:css
+          pnpm --filter @prismshadow/penguin-kit lint:styles
+          pnpm exec oxlint --config packages/kit/oxlint.consumers.json packages/web/src library/*/src/web plugins/*/src/web
+          node packages/web/scripts/check-kit-native.mjs --all
+          pnpm --filter @prismshadow/penguin-kit check:limits
+
+      - name: Verify the kit and docs
+        if: matrix.suite == 'Kit and docs'
+        run: |
+          pnpm --filter @prismshadow/penguin-kit typecheck
+          pnpm --filter @prismshadow/penguin-kit test
+          pnpm --filter @prismshadow/penguin-kit-site typecheck
+          pnpm --filter @prismshadow/penguin-kit-site test
+
+      - name: Test Web
+        if: matrix.shard != ''
+        # `test` also runs the Base UI patches, which need one shard only (the step after this one),
+        # so the shards call vitest themselves. It takes one worker less than there are processors
+        # unless told, and the main process has little to do once the first files are through.
+        run: |
+          pnpm --filter @prismshadow/penguin-web exec node scripts/gen-web-table.mjs --tests
+          pnpm --filter @prismshadow/penguin-web exec vitest run --shard=${{ matrix.shard }} --maxWorkers=4
+
+      - name: Test the Base UI patches
+        if: matrix.shard == '1/2'
+        run: pnpm --filter @prismshadow/penguin-web exec vitest run -c vitest.patches.config.ts
+
+      - name: Check Web and Gallery types
+        if: matrix.suite == 'Types and app'
+        run: |
+          pnpm --filter @prismshadow/penguin-web typecheck
+          pnpm --filter @prismshadow/penguin-ui-gallery typecheck
+
+      - name: Test UI compatibility
+        if: matrix.suite == 'Types and app'
+        run: pnpm --filter @prismshadow/penguin-ui test
+
+      # Its last step refuses CSS it cannot place; only the production build takes it.
+      - name: Build the Web App for production
+        if: matrix.suite == 'Types and app'
+        run: pnpm --filter @prismshadow/penguin-web build
+
+      - name: Build Gallery
+        if: matrix.suite == 'Gallery'
+        run: pnpm --filter @prismshadow/penguin-ui-gallery build
+
+      - name: Test interactions, themes and Gallery snapshots
+        if: matrix.suite == 'Gallery'
+        env:
+          GALLERY_SERVE: build
+        # A trace costs a picture a third of its time, so only the repeat of a failed one records
+        # it. A picture that passes on the repeat is named in the run's summary.
+        run: |
+          pnpm --filter @prismshadow/penguin-ui-gallery test:e2e chat-layers.spec.mjs composer-phone.spec.mjs kit-prebuilt.spec.mjs kit-themes.spec.mjs narrow-content.spec.mjs --workers=2
+          pnpm --filter @prismshadow/penguin-ui-gallery test:e2e kit-snapshots.spec.mjs --fully-parallel --workers=4 --max-failures=10 --retries=1 --trace=on-first-retry --reporter=list,./e2e/repeated-reporter.mjs
+
+      # Also those of a picture that passed on the repeat.
+      - name: Preserve failed comparisons and traces
+        if: ${{ !cancelled() && matrix.suite == 'Gallery' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-diagnostics
+          path: packages/ui-gallery/test-results
+          if-no-files-found: ignore
+          retention-days: 7
