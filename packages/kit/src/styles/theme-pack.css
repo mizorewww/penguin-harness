@@ -138,6 +138,16 @@
     --sidebar-border: color-mix(in srgb, var(--sidebar-foreground) 8%, transparent);
   }
 
+  /* On the page too: the light greys it tints and rules with are its ink, thinned. Over a dark
+     desktop the card comes down to them. In dark they lie well above any card. */
+  :root:not(.dark)[data-theme][data-vibrancy] [data-slot="sidebar-inset"] {
+    --border: color-mix(in srgb, var(--foreground) 10%, transparent);
+    --muted: color-mix(in srgb, var(--foreground) 5.5%, transparent);
+    --secondary: var(--muted);
+    --surface: color-mix(in srgb, var(--foreground) 4%, transparent);
+    --code: var(--surface);
+  }
+
   /* The current row's fill takes from the contrast of what is secondary on it. */
   :root[data-theme][data-vibrancy] [data-sidebar="menu-button"][data-active] {
     --muted-foreground: color-mix(

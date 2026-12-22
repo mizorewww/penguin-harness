@@ -448,12 +448,25 @@ const NATIVE_SIDEBAR: Readonly<Record<ThemeModeName, readonly string[]>> = {
   light: ["#eeedec", "#ecebe9", "#f6e8e6", "#eaebf4"],
   dark: ["#2f2b27", "#2b2723", "#342520", "#2b272d"],
 };
+const KIT_THEME_PACK = readFileSync(
+  new URL("../../kit/src/styles/theme-pack.css", import.meta.url),
+  "utf8",
+);
 /** How much of the muted ink the kit leaves in secondary text on the sidebar's current row. */
 const CURRENT_ROW_MUTED =
   Number(
-    readFileSync(new URL("../../kit/src/styles/theme-pack.css", import.meta.url), "utf8").match(
+    KIT_THEME_PACK.match(
       /\[data-vibrancy\] \[data-sidebar="menu-button"\]\[data-active\] \{\s*--muted-foreground:\s*color-mix\(\s*in srgb,[^%]*?(\d+)%/,
     )?.[1] ?? 100,
+  ) / 100;
+/** How much ink a light page over the material tints and rules with, in place of a grey. */
+const pageInk = (token: string) =>
+  Number(
+    KIT_THEME_PACK.match(
+      new RegExp(
+        `\\[data-vibrancy\\] \\[data-slot="sidebar-inset"\\] \\{[^}]*?--${token}: color-mix\\(in srgb, var\\(--foreground\\) ([\\d.]+)%`,
+      ),
+    )?.[1],
   ) / 100;
 /**
  * How far the page's card stands off the column beside it, before its shadow and edge. An opaque
@@ -562,6 +575,19 @@ describe("the page's card over the macOS material", () => {
             expect(ratio, `${fg} on ${seen}`).toBeGreaterThanOrEqual(min);
           }
         });
+
+        // In dark the page keeps its greys, which lie well above any card.
+        it.runIf(mode === "light")(
+          `${id} ${mode} over ${backdrop}: the page's tints and rules show on the card, and text reads on them`,
+          () => {
+            const ink = read("--ui-fg")!;
+            const tint = composite({ ...ink, a: pageInk("muted") }, page);
+            expect(contrastRatio(tint, page), seen).toBeGreaterThanOrEqual(1.08);
+            expect(contrastRatio(muted, tint), seen).toBeGreaterThanOrEqual(4.5);
+            const rule = composite({ ...ink, a: pageInk("border") }, page);
+            expect(contrastRatio(rule, page), seen).toBeGreaterThanOrEqual(1.15);
+          },
+        );
 
         it(`${id} ${mode} over ${backdrop}: the card lifts off the column`, () => {
           expect(contrastRatio(page, column), seen).toBeGreaterThanOrEqual(CARD_LIFT[mode]);

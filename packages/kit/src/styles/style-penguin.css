@@ -3246,7 +3246,7 @@
      copy buttons, chevrons, figures and the end of the user's bubbles. Two classes, so it
      outranks any Button variant passed to it. */
   .pk-message-scroller-button.pk-button {
-    @apply inset-x-0 mx-auto z-3 rounded-full border-border bg-popover text-popover-foreground shadow-sm hover:bg-muted hover:text-foreground dark:border-border dark:bg-popover dark:hover:bg-muted;
+    @apply inset-x-0 mx-auto z-3 rounded-full border-border bg-popover text-popover-foreground shadow-sm hover:bg-[color-mix(in_srgb,var(--foreground)_6%,var(--popover))] hover:text-foreground dark:border-border dark:bg-popover dark:hover:bg-[color-mix(in_srgb,var(--foreground)_6%,var(--popover))];
   }
 
   /* As wide as its label ("2 new messages"), never the column it is centred on; an icon button's
