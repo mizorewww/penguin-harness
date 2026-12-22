@@ -89,7 +89,7 @@ test("minimap ticks + hover preview + jump, five-turn gate, sticky group header,
 
   // Below five turns neither outline shape renders: no rail ticks even though the gutter
   // fits them…
-  const ticks = page.locator("[data-outline-tick]");
+  const ticks = page.locator("[data-pane] [data-outline-tick]");
   const menuButton = page.getByRole("button", { name: "对话索引" });
   await expect(ticks).toHaveCount(0);
   // …and no toolbar fallback either while a docked panel eats the gutter. Wait until the
@@ -98,7 +98,9 @@ test("minimap ticks + hover preview + jump, five-turn gate, sticky group header,
   await page.getByTestId("dock-toggle-right").click();
   await page.getByTestId("dock-pick-workspace").click();
   await page.waitForFunction(() => {
-    const c = document.querySelector("[data-outline-anchor]")?.closest(".overflow-y-auto");
+    const c = document
+      .querySelector("[data-pane] [data-outline-anchor]")
+      ?.closest(".overflow-y-auto");
     return c ? (c.clientWidth - 768) / 2 < 56 : false;
   });
   await page.evaluate(
@@ -114,14 +116,16 @@ test("minimap ticks + hover preview + jump, five-turn gate, sticky group header,
   await send("第五问：回顾结论", 5);
   const card = page.locator("[data-outline-card]");
   await expect(ticks).toHaveCount(5);
-  await expect(page.locator("[data-outline-overflow]")).toHaveCount(0);
+  await expect(page.locator("[data-pane] [data-outline-overflow]")).toHaveCount(0);
   // Park at the live bottom explicitly before asserting "bottom → newest tick active":
   // that mapping is the semantic under test, not auto-follow's timing under load.
   await page.evaluate(() => {
-    const c = document.querySelector("[data-outline-anchor]").closest(".overflow-y-auto");
+    const c = document
+      .querySelector("[data-pane] [data-outline-anchor]")
+      .closest(".overflow-y-auto");
     c.scrollTop = c.scrollHeight;
   });
-  await expect(page.locator("[data-outline-tick][aria-current]")).toHaveAttribute(
+  await expect(page.locator("[data-pane] [data-outline-tick][aria-current]")).toHaveAttribute(
     "aria-label",
     /第 5 轮/,
   );
@@ -136,13 +140,15 @@ test("minimap ticks + hover preview + jump, five-turn gate, sticky group header,
 
   // Clicking a tick jumps the stream to that turn and moves the active tick.
   await ticks.first().click();
-  await expect(page.locator("[data-outline-tick][aria-current]")).toHaveAttribute(
+  await expect(page.locator("[data-pane] [data-outline-tick][aria-current]")).toHaveAttribute(
     "aria-label",
     /第 1 轮/,
   );
   const jumpDelta = await page.evaluate(() => {
-    const container = document.querySelector("[data-outline-anchor]").closest(".overflow-y-auto");
-    const first = document.querySelector("[data-outline-anchor]");
+    const container = document
+      .querySelector("[data-pane] [data-outline-anchor]")
+      .closest(".overflow-y-auto");
+    const first = document.querySelector("[data-pane] [data-outline-anchor]");
     return first.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
   expect(Math.abs(jumpDelta)).toBeLessThan(40);
@@ -219,7 +225,9 @@ test("minimap ticks + hover preview + jump, five-turn gate, sticky group header,
   // tool row pinned right below it (top-4 = the header's offset plus its height) — the bar
   // directly above the content is the section being read, never a skipped level.
   const stuck = await page.evaluate(() => {
-    const container = document.querySelector("[data-outline-anchor]").closest(".overflow-y-auto");
+    const container = document
+      .querySelector("[data-pane] [data-outline-anchor]")
+      .closest(".overflow-y-auto");
     const head = document.querySelector("[data-group-header]");
     const card = head.parentElement;
     container.scrollTop = card.offsetTop + 400;
@@ -241,7 +249,9 @@ test("minimap ticks + hover preview + jump, five-turn gate, sticky group header,
   // Collapsing from the stuck header lands the view back on the group, not on unrelated content.
   await header.click();
   const landed = await page.evaluate(() => {
-    const container = document.querySelector("[data-outline-anchor]").closest(".overflow-y-auto");
+    const container = document
+      .querySelector("[data-pane] [data-outline-anchor]")
+      .closest(".overflow-y-auto");
     const card = document.querySelector("[data-group-header]").parentElement;
     return card.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
@@ -269,32 +279,34 @@ test("the tick rail windows to the turns around the reading position on long con
   // Parked at the live bottom the active turn is the newest, and the rail shows the LAST
   // 41 turns: labels keep their GLOBAL numbers (the first visible tick is turn 5, not a
   // renumbered turn 1) and the ellipsis dots mark the turns hidden above — none below.
-  const ticks = page.locator("[data-outline-tick]");
+  const ticks = page.locator("[data-pane] [data-outline-tick]");
   await page.evaluate(() => {
-    const c = document.querySelector("[data-outline-anchor]").closest(".overflow-y-auto");
+    const c = document
+      .querySelector("[data-pane] [data-outline-anchor]")
+      .closest(".overflow-y-auto");
     c.scrollTop = c.scrollHeight;
   });
   await expect(ticks).toHaveCount(WINDOW);
-  await expect(page.locator("[data-outline-tick][aria-current]")).toHaveAttribute(
+  await expect(page.locator("[data-pane] [data-outline-tick][aria-current]")).toHaveAttribute(
     "aria-label",
     /第 45 轮/,
   );
   await expect(ticks.first()).toHaveAttribute("aria-label", /第 5 轮/);
   await expect(ticks.last()).toHaveAttribute("aria-label", /第 45 轮/);
-  await expect(page.locator('[data-outline-overflow="above"]')).toHaveCount(1);
-  await expect(page.locator('[data-outline-overflow="below"]')).toHaveCount(0);
+  await expect(page.locator('[data-pane] [data-outline-overflow="above"]')).toHaveCount(1);
+  await expect(page.locator('[data-pane] [data-outline-overflow="below"]')).toHaveCount(0);
 
   // Jumping to the earliest visible tick (turn 5) recenters the window at the start:
   // turns 1–41 render and the hidden turns move below the window.
   await ticks.first().click();
-  await expect(page.locator("[data-outline-tick][aria-current]")).toHaveAttribute(
+  await expect(page.locator("[data-pane] [data-outline-tick][aria-current]")).toHaveAttribute(
     "aria-label",
     /第 5 轮/,
   );
   await expect(ticks.first()).toHaveAttribute("aria-label", /第 1 轮/);
   await expect(ticks.last()).toHaveAttribute("aria-label", /第 41 轮/);
-  await expect(page.locator('[data-outline-overflow="above"]')).toHaveCount(0);
-  await expect(page.locator('[data-outline-overflow="below"]')).toHaveCount(1);
+  await expect(page.locator('[data-pane] [data-outline-overflow="above"]')).toHaveCount(0);
+  await expect(page.locator('[data-pane] [data-outline-overflow="below"]')).toHaveCount(1);
 
   // The toolbar dropdown (shown once the docked panel hides the rail) still lists EVERY
   // turn — the window is rail-only; the dropdown list scrolls instead.

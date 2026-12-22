@@ -13,6 +13,9 @@ import { setAccountPrefs } from "./account-prefs.mjs";
 
 const composer = '[data-slot="composer"] textarea';
 const slot = (page, id) => page.locator(`[data-workspace-page="${id}"]`);
+/** Off screen a page may stay mounted, transparent and laid out: `data-pane` is what it loses. */
+const away = (page, id) =>
+  expect(page.locator(`[data-workspace-page="${id}"][data-pane]`)).toHaveCount(0);
 const sessionRow = (page, key) => page.locator(`button[data-session-id="${key.slice(5)}"]:visible`);
 const apps = (page) => page.getByRole("navigation", { name: "Apps", exact: true });
 
@@ -82,7 +85,7 @@ test("two Sessions keep their own drafts and attachments without splitting the p
   });
   await sessionRow(page, second).click();
   await expect(two).toHaveAttribute("data-pane", "full");
-  await expect(one).not.toBeVisible();
+  await away(page, first);
   await two.locator(composer).fill("Second conversation draft");
   await sessionRow(page, first).click();
   await expect(one.locator(composer)).toHaveValue("First conversation draft");
@@ -142,7 +145,7 @@ for (const width of [1280, 375]) {
         .locator('[data-app-row="' + key + '"]')
         .click();
       await expect(slot(page, "app:" + key)).toHaveAttribute("data-pane", "full");
-      await expect(chat).not.toBeVisible();
+      await away(page, owner);
       expect(new URL(page.url()).searchParams.has("beside")).toBe(false);
     }
     await page.goBack();
@@ -212,7 +215,7 @@ test("a workbench shares the session viewport and its iframe survives changing p
   await original.evaluate(() => (window.workspaceContinuity = "initial frame"));
   await sessionRow(page, second).click();
   await expect(slot(page, second)).toHaveAttribute("data-pane", "full");
-  await expect(chat).not.toBeVisible();
+  await away(page, id);
   await expect(frame).not.toBeVisible();
   await apps(page).locator('[data-app-row="penguin_support/support"]').click();
   await expect(chat).toHaveAttribute("data-pane", "left");
@@ -238,7 +241,7 @@ test("dragging a running app previews the right dock that receives it", async ({
   await document.evaluate(() => (window.dropContinuity = "running"));
   // Hide the right dock the app opened in: it keeps running behind its sidebar row.
   await chat.getByTestId("dock-toggle-right").click();
-  await expect(app).not.toBeVisible();
+  await away(page, "app:penguin_support/support");
   const row = apps(page).locator('[data-app-row="penguin_support/support"]');
   const source = await row.boundingBox();
   const host = chat.locator("[data-dock-row]");
@@ -257,7 +260,7 @@ test("dragging a running app previews the right dock that receives it", async ({
   await expect(overlay).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await expect(app).not.toBeVisible();
+  await away(page, "app:penguin_support/support");
   await expect(chat.locator(composer)).toHaveValue("Preserve this draft across the drop");
   await dragFromSidebar();
   await expect(overlay).toBeVisible();
@@ -318,14 +321,14 @@ test("a phone switches between full conversations in the drawer", async ({ page 
   await sessionRow(page, first).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(slot(page, first)).toBeVisible();
-  await expect(slot(page, second)).not.toBeVisible();
+  await away(page, second);
   await page
     .getByRole("banner")
     .getByRole("button", { name: /^Sessions/ })
     .click();
   await sessionRow(page, second).click();
   await expect(slot(page, second)).toBeVisible();
-  await expect(slot(page, first)).not.toBeVisible();
+  await away(page, first);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -464,7 +467,9 @@ test("machine-qualified chats read their own session and leave an existing same-
     await page.goto(
       "/chat/" + id + "?" + new URLSearchParams({ project: local.session.projectId, machine }),
     );
-    const editor = page.locator('[data-workspace-page^="scoped-chat:"]:visible').locator(composer);
+    const editor = page
+      .locator('[data-workspace-page^="scoped-chat:"][data-pane]')
+      .locator(composer);
     await expect(page.getByRole("heading", { name: name + " session", exact: true })).toBeVisible();
     await expect(editor).toBeVisible();
     await expect(editor).toHaveValue("");

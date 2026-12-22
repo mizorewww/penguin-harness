@@ -121,7 +121,7 @@ test("many visited conversations and repeated launches use only their own sideba
   await fromRow(page, models, "Full screen");
   await expect(slot(page, "app:system_agent/models")).toHaveAttribute("data-pane", "full");
   await expect(side).not.toBeVisible();
-  await expect(slot(page, first.key)).not.toBeVisible();
+  await expect(slot(page, first.key)).not.toHaveAttribute("data-pane");
   await page.getByRole("button", { name: "Exit full screen", exact: true }).click();
   await expect(side).toBeVisible();
   await expect(slot(page, "app:system_agent/models")).toHaveAttribute("data-pane", "right");
@@ -141,7 +141,7 @@ test("many visited conversations and repeated launches use only their own sideba
   await drawer.click();
   await workspace(last.id).click();
   await expect(slot(page, last.key)).toBeVisible();
-  await expect(slot(page, "app:system_agent/models")).not.toBeVisible();
+  await expect(slot(page, "app:system_agent/models")).not.toHaveAttribute("data-pane");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
