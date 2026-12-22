@@ -3,11 +3,11 @@ import {
   api,
   failureNode,
   forgetSession,
+  getLatestPageWorkspace,
   removeFromSessionOrder,
   saveSessionOrder,
   showDeletionLeftovers,
   toastApiError,
-  usePageWorkspace,
 } from "@prismshadow/penguin-web/internal";
 
 import { removePinnedSession, savePinnedSessions } from "./pinned-sessions";
@@ -27,7 +27,6 @@ import type { useMainSidebarFetchScope } from "./main-sidebar-fetch-scope";
 /** Consecutive live main statements 116..122, called once in original hook order. */
 
 export function useMainSidebarArchiveSession(scope: ReturnType<typeof useMainSidebarFetchScope>) {
-  const pages = usePageWorkspace();
   const {
     navigate,
     user,
@@ -163,7 +162,7 @@ export function useMainSidebarArchiveSession(scope: ReturnType<typeof useMainSid
       user &&
       currentProjectId &&
       hasUnsentDraft(user.userId, currentProjectId) &&
-      pages?.resumeDraft()
+      getLatestPageWorkspace()?.resumeDraft()
     ) {
       onNavigate?.();
       return;

@@ -19,11 +19,18 @@ import { backgroundStyle, useBackground } from "../state/background";
  * `SidebarTrigger`: in that row in the desktop window, else at the top of the column (and of the
  * rail). The app's keymap owns its shortcut.
  */
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { Location } from "react-router";
 import type { CSSProperties, ReactNode } from "react";
 import { PageWorkspace } from "../lib/page-workspace";
-import { usePageWorkspace } from "../lib/page-workspace-context";
+import { useFullScreen } from "../lib/page-workspace-context";
 import * as dock from "@prismshadow/penguin-library-session/web";
 import { PAGE_MAIN_ID, PageArea } from "@prismshadow/penguin-library-workspace/web/page-workspace";
 import {
@@ -168,7 +175,7 @@ function viewTransitionPlaying(): boolean {
 let shellLeft = false;
 
 function ShellLayout({ renderRoute }: LayoutProps) {
-  const fullScreen = !!usePageWorkspace()?.exitFullScreen;
+  const fullScreen = useFullScreen();
   // Going full screen (or back) drops or restores the shell around the page. The router plays
   // the theme's page transition for it (lib/page-workspace.tsx); where none is playing (a router
   // with no window to run one in), the shell fades through instead, on effects.default.
@@ -314,6 +321,12 @@ function ShellLayout({ renderRoute }: LayoutProps) {
     setOpenSearchOnExpand(false);
     toggleShown();
   };
+  // The kit's sidebar context carries it to every menu in the shell: the same one on every render.
+  const openChange = useRef<(open: boolean) => void>(() => {});
+  openChange.current = (open) => {
+    if (open === shownCollapsed) foldSidebar();
+  };
+  const onOpenChange = useCallback((open: boolean) => openChange.current(open), []);
   // In the desktop window the top row's toggle is the one fold button: the column offers none.
   const band = windowBridge() !== null;
   // The macOS material behind the sidebar, where the theme pack asks for it (window-material.ts).
@@ -375,9 +388,7 @@ function ShellLayout({ renderRoute }: LayoutProps) {
   return (
     <SidebarProvider
       open={!shownCollapsed}
-      onOpenChange={(open) => {
-        if (open === shownCollapsed) foldSidebar();
-      }}
+      onOpenChange={onOpenChange}
       // The app's keymap owns the toggle (`sidebar.toggle`), rebindable like every command.
       keyboardShortcut={false}
       // The width the reader dragged it to, else the app's own: wider than the kit's 16rem, so a

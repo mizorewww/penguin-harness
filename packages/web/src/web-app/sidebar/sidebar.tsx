@@ -3,7 +3,7 @@ import { navPagesOf, useWebAppPages } from "../index";
 import { sidebarDeps } from "./deps";
 import type { MainSidebarProps } from "../../lib/main-sidebar-bindings";
 import { useOnSystemApp } from "../../lib/system-apps";
-import { usePageWorkspace } from "../../lib/page-workspace-context";
+import { useOpenPages } from "../../lib/page-workspace-context";
 import { createMainSidebarNavigation } from "./main-navigation";
 import { renderMainSidebarFrame } from "./main-frame";
 
@@ -13,8 +13,8 @@ export function Sidebar(props: MainSidebarProps) {
   const onSystemApp = useOnSystemApp();
   // The Apps list lights the row of the app on screen; the App Center's nav row then stands down,
   // so exactly one row of the column is the current page.
-  const workspace = usePageWorkspace();
-  const { rows } = useSidebarApps(workspace?.layout.pages);
-  const appRowLit = rows.some((row) => row.page.id === workspace?.current?.id);
+  const open = useOpenPages();
+  const { rows } = useSidebarApps(open?.pages);
+  const appRowLit = rows.some((row) => row.page.id === open?.currentId);
   return renderMainSidebarFrame(createMainSidebarNavigation(state, onSystemApp, appRowLit));
 }

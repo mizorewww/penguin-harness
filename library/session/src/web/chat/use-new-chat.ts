@@ -5,7 +5,7 @@
  * (prepareNewChatDraft, which says why every entry point must), then open the draft page, which
  * starts on the Project's new-chat defaults.
  */
-import { useAuth, usePageWorkspace, useProject } from "@prismshadow/penguin-web/internal";
+import { getLatestPageWorkspace, useAuth, useProject } from "@prismshadow/penguin-web/internal";
 import { useCallback } from "react";
 import { useNavigate } from "react-router";
 
@@ -16,13 +16,17 @@ export function useNewChat(): () => void {
   const { user } = useAuth();
   const { currentProject } = useProject();
   const navigate = useNavigate();
-  const workspace = usePageWorkspace();
   const userId = user?.userId ?? null;
   const projectId = currentProject?.projectId ?? null;
   return useCallback(() => {
-    if (userId && projectId && hasUnsentDraft(userId, projectId) && workspace?.resumeDraft())
+    if (
+      userId &&
+      projectId &&
+      hasUnsentDraft(userId, projectId) &&
+      getLatestPageWorkspace()?.resumeDraft()
+    )
       return;
     if (userId !== null && projectId !== null) prepareNewChatDraft(userId, projectId);
     navigate(`/chat/${DRAFT_SESSION_ID}`);
-  }, [userId, projectId, navigate, workspace]);
+  }, [userId, projectId, navigate]);
 }

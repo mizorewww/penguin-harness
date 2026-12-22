@@ -23,7 +23,7 @@ import { WebAppPagesProvider, useWebAppPages, useWebAppPagesPending } from "./co
  * instead: the router then runs in memory from that path, so the app navigates without
  * touching the host document's URL — the only seam the app needs to be mounted elsewhere.
  */
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   Navigate,
   Outlet,
@@ -35,6 +35,7 @@ import {
   createRoutesFromElements,
   useLocation,
   useRouteError,
+  type Location,
 } from "react-router";
 import { exceptionReport, openReport, setReportRoute } from "@prismshadow/penguin-ui";
 import {
@@ -60,13 +61,21 @@ import { setActiveNavigator, withPageTransitions } from "./page-transitions";
 import { AppLayout } from "./app-layout";
 import { LoginPage } from "../pages/login";
 import { webAppDeps } from "./deps";
+const renderShellRoute = (location: string | Location) => <ShellRoutes location={location} />;
+
 function AuthenticatedShell() {
   const location = useLocation();
   const { sessionProviders, userEvents } = webAppDeps.useDeps();
-  // The contributed providers nest outermost first, inside the session list they may read.
-  const layout = sessionProviders.reduceRight<React.ReactNode>(
-    (inner, { id, Component }) => <Component key={id}>{inner}</Component>,
-    <AppLayout renderRoute={(location) => <ShellRoutes location={location} />} />,
+  // The contributed providers nest outermost first, inside the session list they may read. One
+  // element for as long as they stay: a change of address reaches what reads the address, not
+  // the whole shell with every page in it.
+  const layout = useMemo(
+    () =>
+      sessionProviders.reduceRight<React.ReactNode>(
+        (inner, { id, Component }) => <Component key={id}>{inner}</Component>,
+        <AppLayout renderRoute={renderShellRoute} />,
+      ),
+    [sessionProviders],
   );
   const draftProject = location.pathname === "/chat/new" ? location.state?.projectId : undefined;
   return (
