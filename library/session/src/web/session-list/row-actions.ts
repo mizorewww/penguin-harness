@@ -6,6 +6,7 @@
  * the actions that change the Session, ahead of the ones that file or end it
  * (components/ui/session-row-menu.tsx gives the built-in order).
  */
+import { useCallback } from "react";
 import type { SessionInfo } from "@prismshadow/penguin-server/api";
 import type {
   RowActionItem,
@@ -105,15 +106,17 @@ export function withEntries(
  */
 export function composeMarks(marks: readonly SessionRowMark[]): () => (s: SessionInfo) => RowMarks {
   return () => {
-    const labels = marks.map((m) => ({ kind: m.kind, label: m.useLabel() }));
-    return (s) => {
+    const labels = marks.map((m) => m.useLabel());
+    // Every row reads it through context, so it is a new one only when a label is.
+    return useCallback((s: SessionInfo) => {
       const out: RowMarks = {};
-      for (const { kind, label } of labels) {
-        if (out[kind] !== undefined) continue;
-        const text = label(s);
+      marks.forEach(({ kind }, i) => {
+        if (out[kind] !== undefined) return;
+        const text = labels[i]!(s);
         if (text !== null) out[kind] = text;
-      }
+      });
       return out;
-    };
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- as many labels as marks, always
+    }, labels);
   };
 }

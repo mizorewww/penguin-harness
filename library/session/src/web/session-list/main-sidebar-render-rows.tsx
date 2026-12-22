@@ -30,23 +30,31 @@ type RowBaseProps = Omit<ComponentProps<typeof SidebarSessionRow>, "active" | "a
 const LiveSidebarSessionRow = memo(function LiveSidebarSessionRow({
   ref,
   activeSessionStore,
-  sessionSeen,
+  activity,
   s,
   ...rest
 }: RowBaseProps & {
   ref?: Ref<HTMLElement>;
   activeSessionStore: SidebarActiveSessionStore;
-  sessionSeen: Parameters<typeof sessionRowActivity>[1];
+  /** As on a row that is not open. Decided by the list: it is one word, so a conversation read
+   * elsewhere, which changes the whole read state, renders its own row and no other. */
+  activity: ReturnType<typeof sessionRowActivity>;
 }) {
   const active = useSyncExternalStore(
     activeSessionStore.subscribe,
     () => activeSessionStore.isActive(s.sessionId),
     () => activeSessionStore.isActive(s.sessionId),
   );
-  // Busy / settled / read / never-ran, decided in one place (session-activity.ts) so
-  // the whole transition sequence is testable without a DOM.
-  const activity = sessionRowActivity(s, sessionSeen, active ? s.sessionId : null);
-  return <SidebarSessionRow ref={ref} s={s} active={active} activity={activity} {...rest} />;
+  return (
+    <SidebarSessionRow
+      ref={ref}
+      s={s}
+      active={active}
+      // The open conversation is never unread (sessionRowActivity).
+      activity={active && activity === "completedUnread" ? null : activity}
+      {...rest}
+    />
+  );
 });
 
 interface DragRowScope {
@@ -79,9 +87,12 @@ export function useMainSidebarRenderRows(scope: ReturnType<typeof useMainSidebar
     agentNameById,
   } = scope;
 
+  // Both are new on every render; a row's memo needs its own to stay.
+  const actionsRef = useRef({ toggleSessionPin, archiveSession });
+  actionsRef.current = { toggleSessionPin, archiveSession };
   const handleTogglePin = useCallback(
-    (x: SessionInfo) => toggleSessionPin(x.sessionId),
-    [toggleSessionPin],
+    (x: SessionInfo) => actionsRef.current.toggleSessionPin(x.sessionId),
+    [],
   );
   const handleRename = useCallback(
     (x: SessionInfo) => {
@@ -95,7 +106,10 @@ export function useMainSidebarRenderRows(scope: ReturnType<typeof useMainSidebar
     [setMessagingSession],
   );
   const handleDelete = useCallback((x: SessionInfo) => setDeletingSession(x), [setDeletingSession]);
-  const handleArchive = useCallback((x: SessionInfo) => void archiveSession(x), [archiveSession]);
+  const handleArchive = useCallback(
+    (x: SessionInfo) => void actionsRef.current.archiveSession(x),
+    [],
+  );
 
   // Keep manual-sort drag state and per-row scope lookup in refs so drag event callbacks
   // remain referentially stable across renders (preserving memo(LiveSidebarSessionRow)).
@@ -228,7 +242,9 @@ export function useMainSidebarRenderRows(scope: ReturnType<typeof useMainSidebar
                 layoutDependency={layoutDependency}
                 {...(scope.onNavigate ? { onNavigate: scope.onNavigate } : {})}
                 activeSessionStore={activeSessionStore}
-                sessionSeen={sessionSeen}
+                // Busy / settled / read / never-ran, decided in one place (session-activity.ts)
+                // so the whole transition sequence is testable without a DOM.
+                activity={sessionRowActivity(s, sessionSeen, null)}
                 s={s}
                 background={sessionBackgroundTasks(s)}
                 pinned={pinnedSessions.has(s.sessionId)}
