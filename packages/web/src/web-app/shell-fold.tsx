@@ -95,7 +95,8 @@ class Fold {
     // Nothing is read here before the page is turned, so its style is worked out once; but for a
     // reply that has grown since the page was read.
     const edge = this.edge;
-    if (edge === null) {
+    // The card is gone already where the window has just become a phone's.
+    if (edge === null || edge.animation.playState === "idle") {
       this.rest();
       this.place();
       return;
@@ -114,8 +115,8 @@ class Fold {
     void way.animation.finished.then(
       // Everything stands where it belongs; the frame after next has the time to let go of it.
       () => this.turns === turn && this.later(() => this.rest()),
-      // Cancelled: turned back, or the card is gone. What did that has seen to the rest.
-      () => undefined,
+      // Cancelled: turned back, which is another turn, or the card is gone (a phone has none).
+      () => this.turns === turn && this.rest(),
     );
   }
 

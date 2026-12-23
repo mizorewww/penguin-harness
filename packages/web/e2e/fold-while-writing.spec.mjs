@@ -322,3 +322,31 @@ for (const [name, width, app] of [
     }
     await stop();
   });
+
+for (const [way, folded] of [
+  ["folds", false],
+  ["unfolds", true],
+])
+  test(`a window that becomes a phone's while the sidebar ${way} keeps nothing of the fold`, async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const shell = page.locator(".ui-shell");
+    await setUp(page, 1440);
+    await page.goto(`${BASE}/apps`);
+    await expect(shell).toBeVisible();
+    for (const after of [0, 30, 120]) {
+      await page.setViewportSize({ width: 1440, height: 860 });
+      await foldSidebar(page, folded);
+      await page.waitForTimeout(600);
+      await page.locator('[data-slot="window-nav"] button').first().dispatchEvent("click");
+      await page.waitForTimeout(after);
+      await page.setViewportSize({ width: 700, height: 860 });
+      await expect(shell, `narrowed after ${after} ms`).not.toHaveAttribute("data-folding");
+      await expect(shell).not.toHaveAttribute("data-page-folding");
+      const cut = await page.evaluate(
+        () => getComputedStyle(document.querySelector('[data-slot="sidebar-inset"]')).clipPath,
+      );
+      expect(cut, `narrowed after ${after} ms`).toBe("none");
+    }
+  });
