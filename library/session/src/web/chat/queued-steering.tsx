@@ -13,7 +13,7 @@
  * `QueuedMessageLine` is the one row both queues draw: the steers here and the composer's queued
  * follow-ups (chat-input.tsx).
  */
-import { useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Clock3Icon, Undo2Icon } from "lucide-react";
 import {
   Button,
@@ -29,6 +29,7 @@ import {
   TooltipContent,
   TooltipTrigger,
   useSwapAnimation,
+  watchScrollFade,
 } from "@prismshadow/penguin-kit";
 import { S, parseSkillsMessage } from "@prismshadow/penguin-web/internal";
 import type { PendingSteeringInfo } from "@prismshadow/penguin-server/api";
@@ -157,7 +158,11 @@ export function QueuedMessageLine({
   );
 }
 
-/** The rows of one queue. A row more or less, and it glides to its new height with the transcript. */
+/**
+ * The rows of one queue. A row more or less, and it glides to its new height with the transcript.
+ * Past four and a half rows, fewer in a low room, it scrolls: a queue of sixteen would push the
+ * message box out of the window. The row that was just queued is in view.
+ */
 export function QueuedRows({
   items,
   label,
@@ -169,8 +174,29 @@ export function QueuedRows({
 }) {
   const list = useRef<HTMLUListElement>(null);
   useSwapAnimation(list, items.map((item) => item.id).join(), { height: true, fade: false });
+  const last = items.at(-1)?.id;
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    // Against its greatest height, not the one it has: on the way to a new height every row is cut.
+    const past = () => el.scrollHeight - (parseFloat(getComputedStyle(el).maxHeight) || Infinity);
+    const look = () => el.toggleAttribute("data-over", past() > 1);
+    look();
+    el.scrollTop = Math.max(0, past());
+    const stopFade = watchScrollFade(el, "y");
+    const size = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);
+    size?.observe(el);
+    return () => {
+      stopFade();
+      size?.disconnect();
+    };
+  }, [last]);
   return (
-    <ul ref={list} aria-label={label} className="relative mb-2 flex flex-col gap-1">
+    <ul
+      ref={list}
+      aria-label={label}
+      className="relative mb-2 flex max-h-[min(12.75rem,28cqh)] flex-col gap-1 overflow-y-auto overscroll-contain [--scroll-fade-size:--spacing(4)] *:shrink-0 data-over:scroll-fade-y"
+    >
       <MotionList>{children}</MotionList>
     </ul>
   );
