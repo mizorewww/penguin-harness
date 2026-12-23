@@ -62,6 +62,11 @@ const HELD = "[data-message-scroller-spacer]:not([hidden])";
 /** Boxes that place themselves by measuring the page, some frames late; what holds one is not moved. */
 const PLACED = '[data-pane="right"], [data-fullscreen="full"] > *';
 const LATE_FRAMES = 6;
+/** The page of an app in the right dock, docked or grown: only its pane places itself, around it. */
+const paneOf = (el: HTMLElement) =>
+  el.matches(PAGE) ? el.closest<HTMLElement>('[data-pane="right"]') : null;
+/** The box in a dock that places the app over it (session-app-dock.tsx). */
+const ANCHOR = '[aria-owns^="workspace-page-"]';
 /** A dock may take its width by measuring the page, once that is laid out. */
 const MEASURES = '.pk-dock[data-state="open"]';
 /** And a document its table of contents, once the pane it is in has measured itself. */
@@ -258,6 +263,11 @@ function light(el: HTMLElement): boolean {
   );
 }
 
+/** A grown dock with an app over it: the app takes each width the dock has, and is laid out for it.
+ * It is given its final one at once, and is carried. */
+const underApp = (el: HTMLElement) =>
+  el.closest('[data-fullscreen="full"]') !== null && el.querySelector(ANCHOR) !== null;
+
 interface Move {
   el: HTMLElement;
   x: number;
@@ -367,6 +377,7 @@ function compare(
       if (
         live &&
         !el.matches(DRAWN) &&
+        !underApp(el) &&
         (clips || painted(style) || style.display === "table" || el.matches(WORDS)) &&
         light(el)
       ) {
@@ -649,17 +660,26 @@ export function carry(before: Snapshot, edge: Edge): Carried {
           go(el, (fold) => ({ opacity: Math.max(0, 1 - aside(60, fold)) }), { bends: come });
   };
   /** The boxes that place themselves, as long as they have not. */
-  let late = [...before.keys()].filter((el) => el.matches(PLACED));
+  let late = [...before.keys()].filter((el) => el.matches(PLACED) || paneOf(el) !== null);
+  const stands = (el: HTMLElement) => {
+    const [was, now] = [before.get(el)!, placeOf(el)];
+    return (["x", "y", "width", "height"] as const).every(
+      (side) => Math.abs(was[side] - now[side]) < STILL,
+    );
+  };
+  const again = () => {
+    late = late.filter((el) => stands(el) || !apply([el]));
+  };
+  // A pane is placed after this frame's callbacks, and is drawn in the same frame: what is in it is
+  // carried before that.
+  const panes = new MutationObserver(again);
   const start = () => {
     keepTitles();
     // One that has its width with the page is carried with it: a turn of its own would do it twice.
-    late = late.filter((el) => {
-      const [was, now] = [before.get(el)!, placeOf(el)];
-      return (["x", "y", "width", "height"] as const).every(
-        (side) => Math.abs(was[side] - now[side]) < STILL,
-      );
-    });
+    late = late.filter(stands);
     apply(roots);
+    for (const pane of late.map(paneOf))
+      if (pane) panes.observe(pane, { attributeFilter: ["style"] });
   };
   // Where something measures the page: after every other observer's turn in this frame, when it has
   // its width. Otherwise at once, which spares the browser a second round of the frame's work.
@@ -683,12 +703,13 @@ export function carry(before: Snapshot, edge: Edge): Carried {
   let frames = LATE_FRAMES;
   let waiting = 0;
   const wait = () => {
-    late = late.filter((el) => !apply([el]));
+    again();
     if (late.length > 0 && frames-- > 0) waiting = requestAnimationFrame(wait);
   };
   if (late.length > 0) waiting = requestAnimationFrame(wait);
   const stop = () => {
     settled.disconnect();
+    panes.disconnect();
     cancelAnimationFrame(waiting);
   };
 

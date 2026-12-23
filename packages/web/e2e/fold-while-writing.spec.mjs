@@ -288,6 +288,17 @@ function cuts({ busy, backAfter }) {
   });
 }
 
+/** Opens the App Center beside the conversation, or over it. */
+async function openApp(page, grown) {
+  await page.getByRole("button", { name: "快捷方式", exact: true }).first().click();
+  await page.getByRole("menuitem", { name: "打开应用中心", exact: true }).click();
+  await expect(page.locator('[data-pane="right"] [data-slot="page-bar-content"]')).toBeVisible({
+    timeout: 30_000,
+  });
+  if (grown) await page.getByTestId("dock-fullscreen").filter({ visible: true }).first().click();
+  await page.waitForTimeout(1000);
+}
+
 for (const [name, width, app] of [
   ["a conversation", 1440],
   ["a narrow conversation", 820],
@@ -300,16 +311,7 @@ for (const [name, width, app] of [
     test.setTimeout(180_000);
     const project = await setUp(page, width);
     const stop = await startWriting(page, project, false);
-    if (app) {
-      await page.getByRole("button", { name: "快捷方式", exact: true }).first().click();
-      await page.getByRole("menuitem", { name: "打开应用中心", exact: true }).click();
-      await expect(page.locator('[data-pane="right"] [data-slot="page-bar-content"]')).toBeVisible({
-        timeout: 30_000,
-      });
-    }
-    if (app === "full")
-      await page.getByTestId("dock-fullscreen").filter({ visible: true }).first().click();
-    if (app) await page.waitForTimeout(1000);
+    if (app) await openApp(page, app === "full");
     for (const [way, busy, backAfter] of [
       ["folds", 0],
       ["unfolds", 0],
@@ -326,6 +328,50 @@ for (const [name, width, app] of [
     }
     await stop();
   });
+
+/**
+ * Presses the sidebar's button and reads, in every frame as it is drawn, which share of its way the
+ * card has done and which the heading of the app in the right pane, and how wide that pane is.
+ */
+function wayOfApp() {
+  const card = document.querySelector(".shell-card");
+  const pane = document.querySelector('[data-pane="right"]');
+  const heading = [...pane.querySelectorAll("h1, h2")].find((el) => el.checkVisibility());
+  const leftOf = (el) => el.getBoundingClientRect().left;
+  const read = () => [leftOf(card), leftOf(heading), Math.round(pane.offsetWidth)];
+  const seen = [read()];
+  document.querySelector('[data-slot="window-nav"] button').click();
+  const until = performance.now() + 1500;
+  return new Promise((done) => {
+    const frame = () => {
+      seen.push(read());
+      if (performance.now() < until) return requestAnimationFrame(() => setTimeout(frame));
+      const [from, to] = [seen[0], seen.at(-1)];
+      const share = (at, i) => (at[i] - from[i]) / (to[i] - from[i]);
+      done({
+        far: Math.abs(to[1] - from[1]),
+        ahead: Math.max(...seen.map((at) => share(at, 1) - share(at, 0))),
+        widths: [...new Set(seen.map((at) => at[2]))],
+      });
+    };
+    requestAnimationFrame(() => setTimeout(frame));
+  });
+}
+
+test("an app grown to full moves with the card, laid out once", async ({ page }) => {
+  test.setTimeout(180_000);
+  const project = await setUp(page, 1440);
+  await (
+    await startWriting(page, project, false)
+  )();
+  await openApp(page, true);
+  for (const way of ["folds", "unfolds", "folds again"]) {
+    const { far, ahead, widths } = await page.evaluate(wayOfApp);
+    expect(far, `${way}: the heading goes somewhere`).toBeGreaterThan(50);
+    expect(ahead, `${way}: ahead of the card`).toBeLessThan(0.1);
+    expect(widths.length, `${way}: widths ${widths}`).toBe(2);
+  }
+});
 
 /** What a fold leaves behind on the page once none runs: nothing. */
 const held = (page) =>
