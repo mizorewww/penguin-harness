@@ -8,6 +8,8 @@
  * - And none of the text is cut off at the edge of the column it is on its way to.
  * - And scrolled up, the text on screen goes to its place the same way: at 1440 px, where its lines
  *   stay the same, no paragraph moves up or down at all.
+ * - And in every frame the page is cut at the card's edge, also when it is so busy that its text gets
+ *   its place long after the card: nothing of it lies over the sidebar.
  * - And with the reply finished, a reader further up has the same text at the same height again once
  *   the sidebar is back, however soon it turned.
  *
@@ -242,3 +244,58 @@ test("a reader keeps the place as the sidebar folds and is turned back", async (
     expect(Math.abs(now.top - was.top), `px, turned back after ${back} ms`).toBeLessThan(STILL);
   }
 });
+
+for (const width of [1440, 820])
+  test(`nothing of the page is drawn outside the card at ${width} px, however late it is`, async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const project = await setUp(page, width);
+    const stop = await startWriting(page, project, false);
+    for (const [name, busy, backAfter] of [
+      ["folds", 0],
+      ["unfolds", 0],
+      ["folds, busy", 400],
+      ["unfolds, busy", 400],
+      ["folds and is turned back", 0, 150],
+    ]) {
+      const frames = await page.evaluate(
+        ({ busy, backAfter }) => {
+          const shell = document.querySelector(".ui-shell");
+          const card = shell.querySelector(".shell-card");
+          const content = shell.querySelector('[data-slot="page-bar-content"]');
+          const press = () => shell.querySelector('[data-slot="window-nav"] button').click();
+          press();
+          if (backAfter) setTimeout(press, backAfter);
+          return new Promise((done) => {
+            const frames = [];
+            const frame = () => {
+              if (!shell.hasAttribute("data-folding")) return done(frames);
+              const behind = new ResizeObserver(() => {
+                behind.disconnect();
+                const cut = /^inset\(\S+ \S+ \S+ (-?[\d.]+)px\)/.exec(
+                  getComputedStyle(content).clipPath,
+                );
+                frames.push({
+                  card: card.getBoundingClientRect().left,
+                  page: content.getBoundingClientRect().left + (cut ? Number(cut[1]) : -Infinity),
+                });
+                // After the first frame: the page cannot follow until the card has arrived.
+                const until = performance.now() + (frames.length === 1 ? busy : 0);
+                while (performance.now() < until);
+                requestAnimationFrame(frame);
+              });
+              behind.observe(shell);
+            };
+            requestAnimationFrame(frame);
+          });
+        },
+        { busy, backAfter },
+      );
+      expect(frames.length, `${name}: frames`).toBeGreaterThan(3);
+      const off = frames.map(({ card, page }) => page - card);
+      expect(Math.min(...off), `${name}: px outside the card`).toBeGreaterThan(-STILL);
+      expect(Math.max(...off), `${name}: px of the card left empty`).toBeLessThan(STILL);
+    }
+    await stop();
+  });
