@@ -1047,6 +1047,7 @@ export function createSessionsStore() {
         /** The server does not host this Agent, so it has no page to give. */
         absent?: boolean;
       };
+      const waitMark = waitSeq;
       const results: PageRead[] = (
         await Promise.all(
           [...pagesBySource].map(async ([source, wants]): Promise<PageRead[]> => {
@@ -1098,7 +1099,7 @@ export function createSessionsStore() {
         for (const row of page.items) {
           if (seen.has(row.sessionId) || deleted.has(row.sessionId)) continue;
           seen.add(row.sessionId);
-          appended.push(row);
+          appended.push(withWait(row, waitMark));
           rememberSessionMachine(row.sessionId, target.source);
         }
         const last = page.items.at(-1);
@@ -1683,6 +1684,7 @@ export function createSessionsStore() {
             ]),
           ].map((agentId) => ({ agentId, before: null as ActivityKey | null }));
           while (wants.length > 0) {
+            const waitMark = waitSeq;
             const { results: answers } = await askPages(
               projectId,
               wants.map((w) => ({
@@ -1709,7 +1711,7 @@ export function createSessionsStore() {
                 return;
               }
               const page = splitPage(answer.sessions, REST_PAGE_SIZE);
-              rows.push(...page.items);
+              rows.push(...page.items.map((row) => withWait(row, waitMark)));
               const last = page.items.at(-1);
               if (page.hasMore && last !== undefined)
                 next.push({ agentId, before: activityKeyOf(last) });

@@ -1333,6 +1333,35 @@ describe("who waits for the person", () => {
     expect(waiting(store)).toEqual(["b"]);
   });
 
+  it.each([
+    ["a further page", (store: Store) => store.getState().loadMoreFor(["a1"])],
+    ["a search", (store: Store) => store.getState().searchFor("chat")],
+  ])("%s read before the answer, or before the question, changes neither", async (_, ask) => {
+    const rows = twelve(0);
+    for (const row of rows) row.title = `Chat ${row.sessionId}`;
+    const [asks, answered] = rows.slice(-2) as [SessionInfo, SessionInfo];
+    answered.pendingApprovalCount = 1;
+    served.set(key(null, "a1"), rows);
+    const store = boot();
+    await store.getState().reload();
+    expect(waiting(store)).toEqual([answered.sessionId]);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    fetch.answer(async (request) => {
+      const answer = await serve(request);
+      if (!request.path.startsWith("/api/sessions/")) await gate;
+      return answer;
+    });
+    const asking = ask(store);
+    await flush();
+    says(store, asks.sessionId, 1, "p");
+    says(store, answered.sessionId, 0, "p");
+    release();
+    await asking;
+    expect(ids(store)).toHaveLength(12);
+    expect(waiting(store)).toEqual([asks.sessionId]);
+  });
+
   it("a later list settles what was missed, but for a machine that does not answer", async () => {
     const asks = { source: "user", archived: true, pendingApprovalCount: 1 } as const;
     const here = session("here", asks);
