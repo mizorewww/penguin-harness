@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { provisionAndLogin } from "./auth.mjs";
 import { setAccountPrefs } from "./account-prefs.mjs";
+import { answer } from "./approval.mjs";
 
 const BASE = process.env.BASE_URL;
 const MOCK = process.env.MOCK_URL;
@@ -122,7 +123,7 @@ test("chat + tool approval + stats/cost/copy + traces + files", async ({ page })
   // layout.spec).
   await expect(page.getByRole("region", { name: "cmd", exact: true })).toHaveText("ls -la");
 
-  await page.getByRole("button", { name: "允许" }).click();
+  await answer(page.getByRole("button", { name: "允许" }));
 
   // Final assistant answer (turn 2 from mock).
   await expect(page.getByText("Command finished; the result looks as expected.")).toBeVisible();

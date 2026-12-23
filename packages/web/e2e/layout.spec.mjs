@@ -45,6 +45,7 @@
 import { test, expect } from "@playwright/test";
 import { provisionAndLogin } from "./auth.mjs";
 import { setAccountPrefs } from "./account-prefs.mjs";
+import { answer } from "./approval.mjs";
 
 const BASE = process.env.BASE_URL;
 const MOCK = process.env.MOCK_URL;
@@ -803,7 +804,7 @@ test("layout: mobile chat dropdowns stay inside the viewport", async ({ page }) 
   // content below). On phones the row is slimmed to FIT: TPS is dropped and cost/elapsed use
   // compact decimals, the hidden-scrollbar sideways scroll remaining only as a fallback; the
   // copy button sits outside the scroll area so it can't scroll out of reach.
-  await page.getByRole("button", { name: /^Allow$/ }).click();
+  await answer(page.getByRole("button", { name: /^Allow$/ }));
   await expect(page.getByText("Command finished; the result looks as expected.")).toBeVisible();
   const footer = page.getByRole("button", { name: "Copy reply" }).first().locator("xpath=..");
   // Below sm the footer is ALWAYS visible at rest (no hover on touch screens — hover-gated
