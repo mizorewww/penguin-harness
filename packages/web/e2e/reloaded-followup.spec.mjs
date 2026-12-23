@@ -8,6 +8,7 @@
 import { test, expect } from "@playwright/test";
 import { watchSocket } from "./api-socket.mjs";
 import { provisionAndLogin } from "./auth.mjs";
+import { answer } from "./approval.mjs";
 
 const BASE = process.env.BASE_URL;
 const MOCK = process.env.MOCK_URL;
@@ -108,7 +109,7 @@ test("a stale steer response after reload queues the follow-up instead of strand
 
   // The first task completes, then the accepted follow-up reaches the LLM and produces a
   // second answer instead of remaining an inert 202 response.
-  await page.getByRole("button", { name: "允许" }).click();
+  await answer(page.getByRole("button", { name: "允许" }));
   await expect(page.getByText("Command finished; the result looks as expected.")).toHaveCount(2, {
     timeout: 30_000,
   });

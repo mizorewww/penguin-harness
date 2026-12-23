@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { setAccountPrefs } from "./account-prefs.mjs";
 import { provisionAndLogin } from "./auth.mjs";
+import { answer } from "./approval.mjs";
 
 const BASE = process.env.BASE_URL;
 const MOCK = process.env.MOCK_URL;
@@ -114,7 +115,7 @@ test("chat + tool approval + stats/cost/copy + traces + files", async ({ page })
     .getByRole("region", { name: "cmd" });
   await expect(command).toHaveText("ls -la");
   await expect(command).toHaveCSS("white-space", "break-spaces");
-  await page.getByRole("button", { name: "仅本次允许", exact: true }).click();
+  await answer(page.getByRole("button", { name: "仅本次允许", exact: true }));
 
   // Final assistant answer (turn 2 from mock).
   await expect(page.getByText("Command finished; the result looks as expected.")).toBeVisible();
