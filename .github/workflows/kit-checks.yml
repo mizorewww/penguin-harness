@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [1, 2]
+        runner: [1]
     env:
       PENGUIN_BUILD_JS_ONLY: "1"
     steps:
@@ -59,21 +59,3 @@ jobs:
       - env:
           GALLERY_SERVE: build
         run: pnpm --filter @prismshadow/penguin-ui-gallery test:e2e kit-snapshots.spec.mjs --fully-parallel --workers=4
-
-  again:
-    if: github.repository == 'mizorewww/penguin-harness'
-    runs-on: ubuntu-24.04
-    env:
-      PENGUIN_BUILD_JS_ONLY: "1"
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/setup
-        with:
-          build: "@prismshadow/penguin-server...,./plugins/**"
-          alongside: bash scripts/install-playwright-browsers.sh @prismshadow/penguin-ui-gallery chromium
-      - run: pnpm --filter @prismshadow/penguin-ui-gallery build
-      - working-directory: packages/ui-gallery
-        run: |
-          pnpm exec vite preview --port 7461 --strictPort &
-          sleep 5
-          node scripts/again.mjs '[["desktop","dark-zh","chat"],["desktop","light-en","chat"],["desktop","light-en","chat-streaming"],["phone","dark-zh","chat-streaming"],["phone","light-en","settings"]]' 20

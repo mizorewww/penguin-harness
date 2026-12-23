@@ -4,16 +4,16 @@
  * (kit-site's capture-gallery.mjs).
  *
  * Four numbers come out, 0 to 255. Two say how far the colours are apart, once averaged over cells
- * of 8 CSS px, so WebP and antialiasing drop out. A cell counts as changed by how far it lies
- * outside the colours of its counterpart and that one's neighbours to the left and right: text
- * drawn on another system runs a few pixels ahead or behind.
+ * of 8 CSS px, so that a line of text a pixel lower hardly counts. A cell counts as changed by how
+ * far it lies outside the colours of its counterpart and that one's neighbours to the left and
+ * right: text may run a few pixels ahead or behind.
  *
  * - `region`: the mean of the worst stretch of 48 × 24 px, about a word of text or a small button.
  * - `mean`: that of the whole picture, for a plane that took another colour, too faint to stand out
  *   anywhere.
  *
- * An icon is too small for the first and too little for the second, and a column moved by 8 px is
- * none of the two. So the other two ask whether what one picture shows is in the other at all:
+ * An icon is too small for the first and too little for the second, and neither sees a column moved
+ * by 8 px. So the other two ask whether what one picture shows is in the other at all:
  *
  * - `start`: something begins there after a blank stretch along the line (the first letter of a
  *   text, an icon, the edge of a box), and the other picture is blank in that place.
@@ -42,6 +42,11 @@ const START = {
 };
 const LINE = { length: 64, even: 12, left: 3 };
 
+/**
+ * From one runner of Kit Checks to another an unchanged page comes out at 0, now and then at 2. Of
+ * the faults in picture-breaks.mjs the smallest icon reaches a `start` of 38, and the faintest
+ * borders a `line` of 10. (23 December 2026)
+ */
 export const LIMITS = { region: 24, mean: 3, start: 20, line: 8 };
 
 /** Too far apart to be the same page. */
@@ -50,8 +55,7 @@ export function pictureFails(drift) {
 }
 
 /**
- * The page has moved, though the check may still let it pass: time for a new picture. On the
- * machine that took it, an unchanged page comes out at 0.
+ * The page has moved, though the check may still let it pass: time for a new picture.
  */
 export function pictureMoved(drift) {
   return Object.entries(LIMITS).some(([name, limit]) => drift[name] > limit / 2);
