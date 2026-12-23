@@ -10,4 +10,4 @@ Each message you queue during a run gets a row above the message box. With twelv
 
 ## Details
 
-- A queued row says "Sent after this run" and then your message. A longer sentence used to stand in front and left no room for the message in a narrow column.
+- A queued row says "Sends after this run" and then your message. A longer sentence used to stand in front and left no room for the message in a narrow column.
