@@ -484,11 +484,20 @@ test("over a wallpaper the plugins' filter bar is clear, and hides what scrolls 
     await scroller.evaluate((el, top) => el.scrollTo(0, top), top);
     await expect(bar).toHaveAttribute("data-stuck", "");
   };
+  // The pixels the bar paints: its edges to the nearest whole one, as the browser draws them. A
+  // picture of the element takes in every pixel it touches, so one row more of what is below it.
+  const painted = async () => {
+    const box = await bar.boundingBox();
+    const [x, y] = [Math.round(box.x), Math.round(box.y)];
+    const width = Math.round(box.x + box.width) - x;
+    const height = Math.round(box.y + box.height) - y;
+    return page.screenshot({ clip: { x, y, width, height }, animations: "disabled" });
+  };
   await scrollTo(600);
   expect(await step()).toBeLessThanOrEqual(4);
   // Whatever is under it, the stuck bar looks the same.
-  const first = await bar.screenshot({ animations: "disabled" });
+  const first = await painted();
   await scrollTo(700);
-  const second = await bar.screenshot({ animations: "disabled" });
+  const second = await painted();
   expect(await differentRows(page, first, second)).toEqual([]);
 });
