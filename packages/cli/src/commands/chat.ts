@@ -845,7 +845,9 @@ export function registerChatCommand(chat: Command, t: Messages): void {
           state = "approving";
           typesOn = isTTY && (aside.line.length > 0 || composer.hasPending());
           lastKeyAt = Date.now();
-          bareEnter = typesOn ? "ask" : bareEnterOn(stdin);
+          // Written to a file, the question may be seen by nobody: Enter alone is no answer to it.
+          const seen = out.isTTY === true;
+          bareEnter = isTTY && (typesOn || !seen) ? "ask" : bareEnterOn(stdin);
           pendingApproval = (decision) => {
             state = "running";
             // Ctrl-C answers in the middle of the message: what was typed on is part of it.
