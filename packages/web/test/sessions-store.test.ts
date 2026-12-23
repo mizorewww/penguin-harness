@@ -149,7 +149,6 @@ import {
   sessionCategory,
   waitsForPerson,
   workspaceGroupKey,
-  waitsForPerson,
 } from "../src/lib/session-grouping";
 import { waitingSessions } from "../src/lib/waiting-sessions";
 import { forgetSessionMachines, machineForSession } from "../src/lib/session-machines";
@@ -169,6 +168,8 @@ import { stubLocalStorage } from "./helpers/storage";
 type Answer = SessionsResponse | { status: number; code: string };
 /** What each (machine, Agent) answers; a missing entry is a server that cannot be reached. */
 const answers = new Map<string, Answer>();
+/** Whether the server names who waits beside its pages; one older than the field does not. */
+let saysWhoWaits = true;
 /**
  * Each (machine, Agent)'s whole row set, for a server that pages it the way the real one does
  * (servedPage) — what the cursor tests read from instead of a fixed answer. Also what
@@ -220,7 +221,7 @@ const serve: FetchHandler = (request) => {
       .filter(([k]) => k.startsWith(`${request.machine ?? ""}|`))
       .flatMap(([, rows]) => rows)
       .filter(waitsForPerson);
-    return json({ results, waiting });
+    return json({ results, ...(saysWhoWaits ? { waiting } : {}) });
   }
   const agentId = /\/agents\/([^/]+)\/sessions$/.exec(request.path)?.[1] ?? "";
   const k = key(request.machine, decodeURIComponent(agentId));
@@ -232,6 +233,7 @@ const serve: FetchHandler = (request) => {
 };
 
 beforeEach(() => {
+  saysWhoWaits = true;
   answers.clear();
   served.clear();
   stubLocalStorage();
@@ -1286,7 +1288,7 @@ describe("who waits for the person", () => {
     // These two were seen to run before they asked, `other` was not.
     await Promise.all(["mine", "scheduled"].map((id) => adopted(store, id, null, NOW)));
     for (const s of [mine, other, scheduled]) {
-      s.pendingApprovalCount = 1;
+      Object.assign(s, { pendingApprovalCount: 1, waitingSince: NOW });
       says(store, s.sessionId, 1, "p");
     }
     await vi.waitFor(() => expect(waiting(store)).toEqual(["mine", "other"]));
@@ -1549,6 +1551,8 @@ describe("the person's archived conversations at work", () => {
   });
 
   it("wait for nobody once the server no longer names them, unless one was heard to run", async () => {
+    // A server that says who waits has the last word on that; this one is older.
+    saysWhoWaits = false;
     const rows = [
       archived("answered", { pendingApprovalCount: 1 }),
       archived("heard", { pendingApprovalCount: 1 }),
