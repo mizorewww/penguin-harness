@@ -51,6 +51,7 @@ vi.mock("../src/state/sessions", () => ({
     loadGroups: vi.fn(async () => {}),
     loadRestFor: vi.fn(async () => true),
     releaseRest: vi.fn(),
+    waiting: fixture.empty,
     searchFor: vi.fn(async () => ({ missing: [] })),
     endSearch: vi.fn(),
     isDeleted: () => false,
@@ -61,6 +62,7 @@ vi.mock("../src/state/sessions", () => ({
     replace: vi.fn(),
   }),
   useSessionsStore: () => ({ getState: vi.fn(), setState: vi.fn() }),
+  useArchivedWaiting: () => 0,
 }));
 vi.mock("../src/lib/company-context", () => ({ useCompany: () => fixture.company }));
 vi.mock("../src/lib/use-update-badges", () => ({

@@ -10,7 +10,8 @@
  *   SidebarContent  the Session list, and folded the way back to the last conversation in its
  *                   place (rail.tsx); or company mode's lists, whose rows stay as their icons
  *   WaitingLine     the conversation that waits for the person, while one does (waiting-line.tsx)
- *   SidebarFooter   the account's row (account-footer.tsx), which opens the account menu
+ *   SidebarFooter   the account's row (account-footer.tsx), which opens the account menu, then help,
+ *                   the archived chats and Settings; folded, these three stand above the picture
  *
  * The header, the nav and the account's row are in both states, and their icons never move: what
  * only the open sidebar shows comes after them. That fixed block never scrolls and no entry in it
@@ -253,7 +254,7 @@ export function renderMainSidebarFrame(scope: MainSidebarView) {
           rows={foldsInPlace}
           data-find-region="sessions"
           // `--list-room`: the waiting line's (waiting-line.tsx).
-          className="relative overflow-x-clip px-2 pb-[calc(0.5rem+var(--list-room,0px))]"
+          className="main-lists relative overflow-x-clip px-2 pb-[calc(0.5rem+var(--list-room,0px))]"
         >
           {inCompany ? (
             lists

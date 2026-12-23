@@ -5,7 +5,8 @@
  *
  * - Given others than the open one wait, the line names the one that waited longest and how many
  *   wait. A click opens that one, and the line goes on to the next, round to the first; with one
- *   left it says no number; with none it is gone.
+ *   left it says no number; with none it is gone. The folded sidebar's hourglass has the same name
+ *   and does the same.
  * - Given a press lands as the line comes, or a second one as it has just gone on to the next, it
  *   opens nothing. Given the pointer rests on the line as the last one stops waiting, its place
  *   stays, empty, until the pointer has left: the list does not come back under a second press.
@@ -112,6 +113,11 @@ const line = () => {
   const shown = document.querySelector<HTMLElement>('[data-slot="waiting-line"]');
   return shown?.closest("[inert]") ? null : shown;
 };
+/** The folded sidebar's; the stylesheet shows the one or the other. */
+const hourglass = () => {
+  const shown = document.querySelector<HTMLElement>('[data-slot="waiting-rail"]');
+  return shown?.closest("[inert]") ? null : shown;
+};
 const place = () => document.querySelector<HTMLElement>('[data-slot="waiting-place"]')!;
 /** The pointer comes over the line, or leaves it. */
 const point = (type: "pointerover" | "pointerout") =>
@@ -119,9 +125,9 @@ const point = (type: "pointerover" | "pointerout") =>
 /** A press on a line that has stood there for a while. */
 let later = 0;
 const realNow = performance.now.bind(performance);
-async function press() {
+async function press(on = line()) {
   later += 1000;
-  await click(line()!);
+  await click(on!);
 }
 const words = () => line()?.getAttribute("aria-label") ?? null;
 const waiting = (id: string, count: number) => en.nav.waiting(`Chat ${id}`, count);
@@ -157,8 +163,9 @@ it("names the conversation that waited longest, opens it, and goes on to the nex
   await waitFor(() => line() !== null);
   expect(words()).toBe(waiting("b", 2));
   expect(line()!.textContent).toContain("Chat b");
+  expect(hourglass()!.getAttribute("aria-label")).toBe(waiting("b", 2));
 
-  await press();
+  await press(hourglass());
   expect(whereIs(router)).toBe("/chat/b");
   // Nobody has answered yet: the next one, though the one just left has waited longer.
   expect(words()).toBe(waiting("a", 2));
@@ -173,7 +180,7 @@ it("names the conversation that waited longest, opens it, and goes on to the nex
   expect(line()!.textContent).not.toMatch(/\d/);
 
   await now(session("a", 9, { pendingApprovalCount: 0 }), session("c", 0));
-  expect(line()).toBeNull();
+  expect([line(), hourglass()]).toEqual([null, null]);
 });
 
 it("opens nothing on a press that lands as it comes, or as it goes on", async () => {

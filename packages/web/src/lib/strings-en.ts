@@ -104,7 +104,8 @@ export const en: Strings = {
     mainNav: "Main navigation",
     /** The column's Search row: opens the search palette. */
     search: "Search",
-    /** The account menu's rows (Help opens the documentation), and the role beside the account's name. */
+    /** The rows of the account menu, whose Help opens the documentation, and of the foot's help menu; the role beside the account's name. */
+    docs: "Documentation",
     help: "Help",
     roleMember: "Member",
     shortcuts: "Keyboard shortcuts",
@@ -291,6 +292,7 @@ export const en: Strings = {
       use: "Use",
       settings: "Settings",
       copyRoot: "Copy data directory",
+      busy: "Working",
       syncConfig: "Sync config",
       delete: "Delete",
       more: "More actions",
@@ -632,6 +634,7 @@ export const en: Strings = {
     addTab: "Add panel",
     startPage: "Start page",
     closeTab: "Close panel",
+    closeOtherTabs: "Close other panels",
     hideDock: "Hide sidebar",
     moveToRight: "Move to the right",
     moveToBottom: "Move to the bottom",
@@ -1459,8 +1462,6 @@ export const en: Strings = {
     remove: "Remove",
     exitToWindow: "Exit full screen (back to the app window)",
     exitFullPageButton: "Exit full screen",
-    exitBallTuck: "Tuck to the edge",
-    exitBallShow: "Show the exit button",
     retryHistory: "Retry",
     exitHint: (palette: string | null): string =>
       palette === null
@@ -3206,6 +3207,7 @@ export const en: Strings = {
       name: "Name (A→Z)",
     },
     groupSettingsEntry: "Group settings…",
+    copyModelId: "Copy model ID",
     groupSettingsTitle: (label: string): string => `${label} group settings`,
     clearGroupKey: "Clear the group key",
     baseUrlDefault: "Leave blank to use the default base URL",

@@ -3,8 +3,9 @@
  * list and its foot, while a conversation other than the open one asks for an approval. It names
  * the one that has waited longest and says how many wait; a click opens it, and the row goes on to
  * the next or goes. It takes its height from the list, whose rows and the account's row stay where
- * they are, and never acts on a press that was meant for what stood there before. Folded, the
- * sidebar keeps its hourglass, the words in the hint; on a phone the menu button wears it
+ * they are, and never acts on a press that was meant for what stood there before. Folded, the foot's
+ * three icons stand where it was (account-footer.tsx) and stay there: its hourglass comes over them,
+ * into the room the list gave, the words in the hint. On a phone the menu button wears it too
  * (PhoneTopBar).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -14,7 +15,7 @@ import { HourglassIcon } from "kubai-icons-react/line";
 import { S } from "../../lib/strings";
 import { useSessions } from "../../state/sessions";
 import { useOpenWaiting, useWaitingSessions } from "../../state/use-waiting-sessions";
-import { SIDEBAR_ROW, RowFill, useSidebarFolded } from "./fold-row";
+import { OpenOnly, RailOnly, RowFill, RowIcon, SIDEBAR_ROW } from "./fold-row";
 import { ControlIcon } from "./nav-icon";
 
 const titleOf = (session: SessionInfo) => session.title ?? S.chat.defaultSessionTitle;
@@ -84,7 +85,6 @@ function useStillList(place: RefObject<HTMLElement | null>, open: boolean) {
 export function WaitingLine({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
   const waiting = useWaitingSessions();
   const openShown = useOpenShown(waiting[0]);
-  const folded = useSidebarFolded();
   // While the line closes it still says what it said; under the pointer it keeps its place, empty,
   // so that a second press does not land on the list.
   const last = useRef(waiting);
@@ -102,61 +102,78 @@ export function WaitingLine({ onNavigate }: { onNavigate?: (() => void) | undefi
     setCut(title!.scrollWidth > title!.clientWidth + 1 || words!.offsetTop > title!.offsetTop + 4);
   };
   const words = waitingWords(last.current) ?? "";
+  const row = {
+    size: "compact",
+    "aria-label": words,
+    className: cn(SIDEBAR_ROW, FILL),
+    onClick: () => {
+      if (openShown()) onNavigate?.();
+    },
+  } as const;
+  const fading = {
+    inert: gone,
+    className: cn("transition-opacity duration-150", gone && "opacity-0"),
+  };
   return (
     <Fold
       ref={place}
       data-slot="waiting-place"
       open={open}
-      className="shrink-0"
+      className="relative shrink-0"
       onPointerEnter={() => setOver(true)}
       onPointerLeave={() => setOver(false)}
     >
       <FoldContent>
         {first !== undefined && (
-          <div
-            data-line=""
-            className={cn("px-2 pt-1 transition-opacity duration-150", gone && "opacity-0")}
-            inert={gone}
-          >
-            <SidebarMenuButton
-              size="compact"
-              data-slot="waiting-line"
-              aria-label={words}
-              tooltip={words}
-              title={cut && !folded ? words : undefined}
-              className={cn(SIDEBAR_ROW, FILL)}
-              onPointerEnter={measure}
-              onFocus={measure}
-              onClick={() => {
-                if (openShown()) onNavigate?.();
-              }}
-            >
-              <RowFill icon={<WaitingIcon />}>
-                {/* The title gives way to the words, down to a few letters; with less room than
-                    that the words go, wrapped out of sight, and the hint says the whole sentence.
-                    Not selectable: a click that opens nothing would leave a caret in the title, and
-                    the browser then drops its "…". */}
-                <span
-                  ref={text}
-                  className="flex h-lh min-w-0 flex-1 select-none flex-wrap content-start items-center overflow-hidden"
-                >
-                  <span className="min-w-0 flex-[1_1_5rem] truncate text-start">
-                    {titleOf(first)}
+          <OpenOnly data-line="" className="px-2 pt-1">
+            <div {...fading}>
+              <SidebarMenuButton
+                {...row}
+                data-slot="waiting-line"
+                title={cut ? words : undefined}
+                onPointerEnter={measure}
+                onFocus={measure}
+              >
+                <RowFill icon={<WaitingIcon />}>
+                  {/* The title gives way to the words, down to a few letters; with less room than
+                      that the words go, wrapped out of sight, and the hint says the whole sentence.
+                      Not selectable: a click that opens nothing would leave a caret in the title,
+                      and the browser then drops its "…". */}
+                  <span
+                    ref={text}
+                    className="flex h-lh min-w-0 flex-1 select-none flex-wrap content-start items-center overflow-hidden"
+                  >
+                    <span className="min-w-0 flex-[1_1_5rem] truncate text-start">
+                      {titleOf(first)}
+                    </span>
+                    <span className="ps-2 text-xs/[inherit] whitespace-nowrap text-sidebar-foreground/75">
+                      {S.chat.start.waiting}
+                    </span>
                   </span>
-                  <span className="ps-2 text-xs/[inherit] whitespace-nowrap text-sidebar-foreground/75">
-                    {S.chat.start.waiting}
-                  </span>
-                </span>
-                {last.current.length > 1 && (
-                  <span className="shrink-0 ps-2 text-xs font-medium tabular-nums">
-                    {last.current.length}
-                  </span>
-                )}
-              </RowFill>
-            </SidebarMenuButton>
-          </div>
+                  {last.current.length > 1 && (
+                    <span className="shrink-0 ps-2 text-xs font-medium tabular-nums">
+                      {last.current.length}
+                    </span>
+                  )}
+                </RowFill>
+              </SidebarMenuButton>
+            </div>
+          </OpenOnly>
         )}
       </FoldContent>
+      {first !== undefined && (
+        <RailOnly
+          className={cn("absolute inset-x-2 bottom-(--rail-foot)", !open && "pointer-events-none")}
+        >
+          <div {...fading}>
+            <SidebarMenuButton {...row} data-slot="waiting-rail" tooltip={words}>
+              <RowIcon>
+                <WaitingIcon />
+              </RowIcon>
+            </SidebarMenuButton>
+          </div>
+        </RailOnly>
+      )}
     </Fold>
   );
 }
