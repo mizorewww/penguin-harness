@@ -163,6 +163,7 @@ export function DraftView({
   models,
   draftId,
   composerRef: pageComposerRef,
+  ownsDocks,
   onWorkspaceChange,
   onAgentChange,
 }: {
