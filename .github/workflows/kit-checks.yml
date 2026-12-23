@@ -101,18 +101,25 @@ jobs:
         run: pnpm --filter @prismshadow/penguin-web build
 
       - name: Build Gallery
+        id: gallery
         if: matrix.suite == 'Gallery'
         run: pnpm --filter @prismshadow/penguin-ui-gallery build
 
-      - name: Test interactions, themes and Gallery snapshots
+      - name: Test interactions and themes
         if: matrix.suite == 'Gallery'
         env:
           GALLERY_SERVE: build
+        run: pnpm --filter @prismshadow/penguin-ui-gallery test:e2e chat-layers.spec.mjs composer-phone.spec.mjs kit-prebuilt.spec.mjs kit-themes.spec.mjs narrow-content.spec.mjs --workers=2
+
+      # A failed interaction does not hide a picture that no longer matches.
+      - name: Compare the Gallery's pictures
+        if: ${{ !cancelled() && steps.gallery.outcome == 'success' }}
+        env:
+          GALLERY_SERVE: build
         # A trace costs a picture a third of its time, so only the repeat of a failed one records
-        # it. A picture that passes on the repeat is named in the run's summary.
-        run: |
-          pnpm --filter @prismshadow/penguin-ui-gallery test:e2e chat-layers.spec.mjs composer-phone.spec.mjs kit-prebuilt.spec.mjs kit-themes.spec.mjs narrow-content.spec.mjs --workers=2
-          pnpm --filter @prismshadow/penguin-ui-gallery test:e2e kit-snapshots.spec.mjs --fully-parallel --workers=4 --max-failures=10 --retries=1 --trace=on-first-retry --reporter=list,./e2e/repeated-reporter.mjs
+        # it. A picture that passes on the repeat is named in the run's summary. The folder is its
+        # own: Playwright empties the one it writes to, and the step before may have left traces.
+        run: pnpm --filter @prismshadow/penguin-ui-gallery test:e2e kit-snapshots.spec.mjs --fully-parallel --workers=4 --max-failures=10 --retries=1 --trace=on-first-retry --reporter=list,./e2e/repeated-reporter.mjs --output=test-results/pictures
 
       # Also those of a picture that passed on the repeat.
       - name: Preserve failed comparisons and traces
