@@ -284,7 +284,15 @@ export async function promptApproval(opts: PromptApprovalOptions = {}): Promise<
       return answerFrom(input, line, bareEnter) ?? "deny";
     }
     for (let bareEnter = bareEnterOn(input); ; bareEnter = "ask") {
-      if (!hasEnded(input) && (await dropTypeAhead(input as ReadStream))) return "deny";
+      // It can be taken back before it stands, too.
+      let denied = false;
+      const deny = (): void => {
+        denied = true;
+      };
+      activePromptDeny = deny;
+      if (!hasEnded(input) && (await dropTypeAhead(input as ReadStream))) denied = true;
+      if (activePromptDeny === deny) activePromptDeny = null;
+      if (denied) return "deny";
       // A stream that ended under an earlier question says so only once: a new readline on it
       // would wait for an end that has already been.
       if (hasEnded(input)) return "deny";

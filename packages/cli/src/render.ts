@@ -745,6 +745,11 @@ export class StreamRenderer {
     redraw?.();
   }
 
+  /** The question on the screen gets no answer: the cursor goes on from behind it. */
+  leaveQuestion(): void {
+    this.out.write("\n");
+  }
+
   /** User interaction ends: unlocks the screen, first renders approval results deferred during the lock, then drains the queue. */
   endUserPrompt(): void {
     this.promptActive = false;

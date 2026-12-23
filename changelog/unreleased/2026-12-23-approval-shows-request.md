@@ -12,7 +12,7 @@ The card in the Web App and the prompt in the terminal show the whole tool call 
 ## Details
 
 - Commands and texts keep their lines, blanks and tabs. In the Web App a box of more than 16 lines (8 when the card has several) scrolls, says how many lines are below and opens to its full length. The terminal prints everything, with line numbers for a text that needs more than one row, and says when the call is longer than the window. With `--json` it all goes to stderr, with the question; stdout carries the result alone.
-- `penguin run` and `penguin session input` ask where the question is seen. When the output goes to a file or through `tee`, the call and the question appear on stderr or in the terminal itself. If no terminal can show it, the call is denied. `penguin chat` with its output redirected takes no bare Enter for an answer.
+- `penguin run` and `penguin session input` ask where the question is seen. When the output goes to a file or through `tee`, the call and the question appear on stderr or in the terminal itself. If no terminal can show it, the command stops the run it started, says why and exits 1. `penguin chat` with its output redirected takes no bare Enter for an answer.
 - In the terminal, a row that continues the one above it starts with `|`, which sets the call apart from the prompt's own lines.
 - What a model or a tool writes reaches the terminal without escape sequences and other control characters; colours stay.
 - Invisible characters, and those that change the reading direction, appear as marks and are counted. The terminal's one-line labels name control characters and those that change the direction.

@@ -1,9 +1,6 @@
 /** Where `penguin run` and `penguin session input` ask for an approval. */
-import {
-  terminalInput,
-  terminalOutput,
-  type TerminalOutput,
-} from "@prismshadow/penguin-server/cli";
+import { terminalOutput, type TerminalOutput } from "@prismshadow/penguin-server/cli";
+import { hasTerminal } from "./unasked-approval.js";
 
 /**
  * A person at the terminal is asked where they see the call and the question, whatever `wanted`,
@@ -11,8 +8,5 @@ import {
  * With the answers on a pipe it is `wanted`: its writer needs to see nothing.
  */
 export function placeToAsk(wanted: NodeJS.WriteStream): TerminalOutput | null {
-  const input = terminalInput();
-  const terminal = input.stream.isTTY === true;
-  input.release();
-  return terminal ? terminalOutput(wanted) : { stream: wanted, release: () => {} };
+  return hasTerminal() ? terminalOutput(wanted) : { stream: wanted, release: () => {} };
 }

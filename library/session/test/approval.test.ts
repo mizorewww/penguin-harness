@@ -11,7 +11,7 @@
  *   the process only while a question is open.
  * - Given a terminal holding keys typed before the question, then they answer nothing, at the first
  *   question of a run as at the later ones; a Ctrl-C among them denies, and the answer typed after
- *   the question counts.
+ *   the question counts. Taken back at that moment, the question never appears.
  * - Given several lines that come at once, then none of them answers, whatever they say, and none
  *   is left over for the question that follows; there, Enter alone answers nothing.
  * - Given a value for what Enter alone does, then the keys the prompt offers and the reading of an
@@ -21,7 +21,12 @@ import { describe, expect, it, vi } from "vitest";
 import { PassThrough, Readable, Writable, type WritableOptions } from "node:stream";
 import { toolCall } from "@prismshadow/penguin-core";
 import type { AmspRecord, ToolCallPayload } from "@prismshadow/penguin-core";
-import { makeApprove, promptApproval, resolveApprovalMode } from "../src/cli/approval.js";
+import {
+  denyActivePrompt,
+  makeApprove,
+  promptApproval,
+  resolveApprovalMode,
+} from "../src/cli/approval.js";
 import type { ApprovalMessages } from "../src/cli/approval.js";
 import { approvalAnswer, confirmed, type BareEnter } from "../src/cli/approval-answer.js";
 import { sessionruntimeEn } from "../src/cli/session-runtime.messages.js";
@@ -229,6 +234,15 @@ describe("promptApproval on a terminal", () => {
     expect(text().split(t.approveUnclear())).toHaveLength(2);
     input.write("y\n");
     expect(await decision).toBe("allow");
+  });
+
+  it("never asks once it was taken back before the question stood", async () => {
+    const { stream, text } = collector();
+    const decision = promptApproval({ input: terminal(), output: stream, t });
+    expect(denyActivePrompt()).toBe(true);
+    expect(await decision).toBe("deny");
+    expect(text()).toBe("");
+    expect(denyActivePrompt()).toBe(false);
   });
 
   it("denies on a Ctrl-C pressed as the question was about to come", async () => {
