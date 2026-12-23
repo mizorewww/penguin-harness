@@ -23,6 +23,7 @@
  * - The words join the draft its composer has, at the caret. An Enter after them sends them there,
  *   once, and what follows stays in the box. With a draft that was there already nothing goes.
  * - Given a word being composed when the composer comes on screen, it is committed whole first.
+ * - Given nothing was typed yet by then, the keyboard moves one frame after it is drawn.
  * - Given the person went elsewhere after the Enter, nothing is sent when they come back: the words
  *   are in the box.
  * - The box of the page that was left gives the keyboard up. A field outside the pages, a dialog
@@ -308,6 +309,24 @@ describe("typing on for a conversation that was asked for", () => {
     await run(() => show(true));
     await waitFor(() => composer().value === "the message");
     expect(sent).toEqual([]);
+  });
+
+  it("moves the keyboard a frame after the conversation is drawn when nothing is typed yet", async () => {
+    pointer(false);
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => frames.push(fn));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    await mount(h(Conversation));
+    holdWords(SESSION);
+    await run(() => show(true));
+    expect(document.activeElement).toBe(standIn());
+    // Typed in that very frame: held like the rest.
+    type(standIn()!, "word");
+    key(standIn()!, "Enter");
+    await run(() => frames.forEach((fn) => fn(0)));
+    await waitFor(() => standIn() === null);
+    expect(document.activeElement).toBe(composer());
+    expect(sent).toEqual(["word"]);
   });
 
   it("takes the keyboard from nobody but the page that was left", () => {

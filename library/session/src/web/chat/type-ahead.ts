@@ -252,7 +252,7 @@ export function useTypeAhead(
     const from = sessionId === null ? undefined : held.get(sessionId);
     if (sessionId === null || from === undefined) return undefined;
     let onScreen = true;
-    void composed(from).then(() => {
+    const handOver = () => {
       const box = ref.current;
       if (!onScreen || box === null || held.get(sessionId) !== from) return;
       const typing = document.activeElement === from;
@@ -283,9 +283,17 @@ export function useTypeAhead(
       }
       add(from.value, from.value.length - from.selectionEnd);
       from.remove();
-    });
+    };
+    // Words are to stand in the first frame of the conversation. With nothing typed yet only the
+    // keyboard moves, which costs the frame that draws it 5 ms and more: the next one does.
+    let frame: number | undefined;
+    const { message, files } = alongWith.get(from)!;
+    if (from.value !== "" || message !== undefined || files.length > 0)
+      void composed(from).then(handOver);
+    else frame = requestAnimationFrame(() => void composed(from).then(handOver));
     return () => {
       onScreen = false;
+      if (frame !== undefined) cancelAnimationFrame(frame);
     };
     // `arrival` is no value read here: see composer-autofocus.ts.
   }, [ref, sessionId, arrival, draft]);
