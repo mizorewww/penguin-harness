@@ -13,7 +13,7 @@
  */
 import { useLayoutEffect, useRef } from "react";
 import { useSidebar } from "@prismshadow/penguin-kit";
-import { carry, snapshot, type Carried, type Snapshot } from "./fold-carry";
+import { carry, renew, snapshot, type Carried, type Snapshot } from "./fold-carry";
 import { begunNow, edgeNow, edgeOf, type Edge } from "./fold-edge";
 import { runParts } from "./fold-parts";
 
@@ -89,7 +89,8 @@ class Fold {
   /** The page's turn: its final width, and what it shows on its way there. */
   private follow(turn: number): void {
     clearTimeout(this.task);
-    // Nothing is read here before the page is turned, so its style is worked out once.
+    // Nothing is read here before the page is turned, so its style is worked out once; but for a
+    // reply that has grown since the page was read.
     const edge = this.edge;
     if (edge === null) {
       this.rest();
@@ -98,6 +99,7 @@ class Fold {
     }
     const before = this.before ?? snapshot(this.shell);
     this.before = null;
+    renew(before);
     this.carried?.end();
     this.shell.setAttribute("data-page-folding", "");
     this.place();
@@ -123,6 +125,7 @@ class Fold {
   private stop(): void {
     cancelAnimationFrame(this.frame);
     clearTimeout(this.task);
+    this.before?.written.disconnect();
     this.before = null;
   }
 

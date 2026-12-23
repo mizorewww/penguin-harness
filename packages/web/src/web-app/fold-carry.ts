@@ -12,6 +12,9 @@
  * shrinks to the new one: a message box beside a dock, the cards of a row. So does its height,
  * where its lines wrap to more or fewer. What it holds is laid out with it, so only small boxes do
  * that, and none in a transcript.
+ *
+ * A reply may be written on meanwhile. What it gained since the page was read is read before the page
+ * turns (`renew`), and what it gains on the way is carried with the text it follows.
  */
 import { fitPromptInputDetails } from "@prismshadow/penguin-kit";
 import { run, type Edge, type Path } from "./fold-edge";
@@ -27,6 +30,9 @@ export class Snapshot extends Map<HTMLElement, Place> {
   readonly titles = new Map<HTMLElement, number>();
   /** The grids of cards, whose cards were turning into others. */
   grids: Grids = { columns: new Map(), seen: new Map() };
+  /** Tells whether a transcript has changed since it was read. */
+  readonly written = new MutationObserver(() => (this.stale = true));
+  stale = false;
 }
 const PAGE = '[data-slot="page-bar-content"], [data-shell-notices]';
 /** What finds its place by itself: by the fold's rules (window-chrome.css), or by measuring. */
@@ -35,6 +41,8 @@ const OWN =
 const TITLES = "[data-fold-title]";
 const TRANSCRIPT = '[data-slot="message-scroller-content"]';
 const TRANSCRIPT_SCROLLER = '[data-slot="message-scroller-viewport"]';
+/** Goes to its end with every line that comes in (message-stream.tsx). */
+const FOLLOWS = "[data-following]";
 /** A conversation, beside its right dock. */
 const COLUMN = "[data-session-column]";
 /** Shown while a new turn is held at the top: the transcript is then where it is on purpose. */
@@ -118,27 +126,53 @@ function* partsOf(el: HTMLElement): Generator<HTMLElement> {
         if (!child.matches(OWN)) yield child as HTMLElement;
 }
 
+function toEnd(scrollers: HTMLElement[]): void {
+  for (const el of scrollers) el.scrollTop = el.scrollHeight;
+}
+
+function read(places: Snapshot, el: HTMLElement): void {
+  const at = placeOf(el);
+  if (unseen(at)) return;
+  if (at.width > 0 || at.height > 0) {
+    if (outside(at)) return void places.away.add(el);
+  } else if (getComputedStyle(el).display !== "contents") return;
+  places.set(el, at);
+  for (const part of partsOf(el)) read(places, part);
+}
+
 /** Where every part of the pages on screen stands, in tree order. */
 export function snapshot(shell: HTMLElement): Snapshot {
   const places = new Snapshot();
-  const read = (el: HTMLElement) => {
-    const at = placeOf(el);
-    if (unseen(at)) return;
-    if (at.width > 0 || at.height > 0) {
-      if (outside(at)) return void places.away.add(el);
-    } else if (getComputedStyle(el).display !== "contents") return;
-    places.set(el, at);
-    for (const part of partsOf(el)) read(part);
-  };
+  // A line that has just come in is not scrolled to yet: the reader is still at the end.
+  const atEnd = [...shell.querySelectorAll<HTMLElement>(TRANSCRIPT_SCROLLER)].filter(
+    (el) =>
+      (el.scrollHeight - el.scrollTop - el.clientHeight <= 1 || el.matches(FOLLOWS)) &&
+      el.querySelector(HELD) === null,
+  );
+  toEnd(atEnd);
   for (const page of shell.querySelectorAll<HTMLElement>(PAGE))
-    if (page.checkVisibility({ visibilityProperty: true })) read(page);
+    if (page.checkVisibility({ visibilityProperty: true })) read(places, page);
   for (const el of shell.querySelectorAll<HTMLElement>(TITLES))
     if (el.checkVisibility()) places.titles.set(el, roomEnd(el));
-  for (const el of shell.querySelectorAll<HTMLElement>(TRANSCRIPT_SCROLLER))
-    if (places.has(el) && el.scrollHeight - el.scrollTop - el.clientHeight <= 1)
-      if (el.querySelector(HELD) === null) places.atEnd.push(el);
+  places.atEnd.push(...atEnd.filter((el) => places.has(el)));
+  for (const el of places.keys())
+    if (el.matches(TRANSCRIPT))
+      places.written.observe(el, { childList: true, characterData: true, subtree: true });
   places.grids = readGrids(shell);
   return places;
+}
+
+/** Reads the transcripts once more if one was written on since: just before the page turns. */
+export function renew(places: Snapshot): void {
+  const stale = places.stale || places.written.takeRecords().length > 0;
+  places.written.disconnect();
+  if (!stale) return;
+  toEnd(places.atEnd);
+  for (const transcript of [...places.keys()].filter((el) => el.matches(TRANSCRIPT))) {
+    for (const found of [places, places.away])
+      for (const el of [...found.keys()]) if (transcript.contains(el)) found.delete(el);
+    read(places, transcript);
+  }
 }
 
 /** Where a title's room ends: at the first of what stands after it. */
@@ -338,12 +372,31 @@ export interface Carried {
 export function carry(before: Snapshot, edge: Edge): Carried {
   const { to: rest, now } = edge;
   let parts: Part[] = [];
+  let clock = edge;
   const go = (el: HTMLElement, at: Path["at"], bends?: number[]) =>
-    parts.push({ el, path: { at, bends }, running: run(el, { at, bends }, edge) });
+    parts.push({ el, path: { at, bends }, running: run(el, { at, bends }, clock) });
   const reaching = new Set<HTMLElement>();
   const copies: HTMLElement[] = [];
   /** How far off a part is with the edge at `fold`, if it is `off` now. */
   const aside = (off: number, fold: number) => (off * (fold - rest)) / (now - rest);
+  const moved = new Map<Element, Move>();
+  /** What a reply gains on the way stands under the last lines before it, wherever those are. */
+  const join = (el: HTMLElement) => {
+    const over = el.previousElementSibling;
+    const last = [...moved.keys()].filter((part) => over?.contains(part)).at(-1);
+    if (last === undefined || moved.has(el)) return;
+    let [x, y] = [0, -Math.max(0, moved.get(last)!.more ?? 0)];
+    for (let at: Element | null = last; at !== el.parentElement; at = at!.parentElement) {
+      x += moved.get(at!)?.x ?? 0;
+      y += moved.get(at!)?.y ?? 0;
+    }
+    moved.set(el, { el, x, y });
+    go(el, (fold) => ({ translate: `${aside(x, fold)}px ${aside(y, fold)}px` }));
+  };
+  const gains = new MutationObserver((records) => {
+    for (const { addedNodes } of records)
+      for (const el of addedNodes) if (el instanceof HTMLElement && el.isConnected) join(el);
+  });
   const apply = (roots: HTMLElement[]) => {
     // Not from the row's own observer, which has its turn after this: the page, or a dock beside it,
     // has just taken its width.
@@ -365,7 +418,7 @@ export function carry(before: Snapshot, edge: Edge): Carried {
     // A transcript stays at its end when its box or its lines change, as its scroller sees to a
     // frame later: what is on screen is compared where it will stand.
     const look = () => {
-      for (const el of before.atEnd) el.scrollTop = el.scrollHeight;
+      toEnd(before.atEnd);
       return compare(before, roots, resized);
     };
     let found = look();
@@ -441,6 +494,10 @@ export function carry(before: Snapshot, edge: Edge): Carried {
         .flatMap((cut) => [cut + LINE_IN, cut + LINE_IN + AT_ONCE])
         .map((lacks) => rest + ((now - rest) * lacks) / more);
       go(el, at, bends);
+      moved.set(el, found.moves[i]!);
+      const transcript = el.closest(TRANSCRIPT);
+      for (let box = el; transcript !== null && box !== transcript; box = box.parentElement!)
+        gains.observe(box.parentElement!, { childList: true });
     });
     // The conversation ends where the dock beside it starts, which is on its way as well.
     for (const root of roots)
@@ -522,12 +579,14 @@ export function carry(before: Snapshot, edge: Edge): Carried {
   return {
     turn(back) {
       stop();
+      clock = back;
       const turned = parts.map((part) => ({ ...part, running: run(part.el, part.path, back) }));
       for (const { running } of parts) running.cancel();
       parts = turned;
     },
     end() {
       stop();
+      gains.disconnect();
       for (const { running } of parts) running.cancel();
       for (const el of copies) el.remove();
       for (const el of reaching) {
