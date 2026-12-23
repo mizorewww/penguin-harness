@@ -9,6 +9,8 @@
  * - Given a press lands as the line comes, or a second one as it has just gone on to the next, it
  *   opens nothing. Given the pointer rests on the line as the last one stops waiting, its place
  *   stays, empty, until the pointer has left: the list does not come back under a second press.
+ * - Given the list is scrolled to its end, as the line goes the list gets the line's height as room
+ *   under its last row, so no row slides; scrolling back takes the room away again.
  * - One the person archived while it worked counts like any other. Given only the open conversation
  *   waits, or a subagent's or one a program opened and nobody kept, there is no line.
  * - A screen reader hears of a conversation once, as it starts to wait: not again as others come and
@@ -199,6 +201,51 @@ it("keeps its place empty under the pointer until it has left", async () => {
   expect(place().hasAttribute("data-open")).toBe(true);
   await point("pointerout");
   expect(place().hasAttribute("data-open")).toBe(false);
+});
+
+it("moves no row of a list scrolled to its end as it goes", async () => {
+  await open("c", session("b", 1));
+  await waitFor(() => line() !== null);
+  // The rows are 1111 px high; the box around them has 320 px, less the line's 33 while it stands.
+  const list = document.querySelector<HTMLElement>('[data-slot="sidebar-content"]')!;
+  const room = () => Number.parseFloat(list.style.getPropertyValue("--list-room")) || 0;
+  const standing = () => (place().hasAttribute("data-open") ? 33 : 0);
+  let top = 0;
+  Object.defineProperties(list, {
+    scrollHeight: { get: () => 1111 + room() },
+    clientHeight: { get: () => 320 - standing() },
+    // As a browser does: no further than the end.
+    scrollTop: {
+      get: () => (top = Math.min(top, list.scrollHeight - list.clientHeight)),
+      set: (to: number) => (top = to),
+    },
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.hasAttribute("data-line") ? 33 : this === place() ? standing() : 0;
+  });
+  const scrollTo = (to: number) => {
+    list.scrollTop = to;
+    list.dispatchEvent(new Event("scroll"));
+    return room();
+  };
+  const goes = async () => {
+    await now(session("b", 1, { pendingApprovalCount: 0 }));
+    expect(line()).toBeNull();
+  };
+  // It comes again, now that it can be measured.
+  await goes();
+  await now(session("b", 1));
+  scrollTo(824);
+  await goes();
+  expect([list.scrollTop, room()]).toEqual([824, 33]);
+  expect([scrollTo(800), scrollTo(700), scrollTo(791)]).toEqual([9, 0, 0]);
+
+  await now(session("b", 1));
+  scrollTo(100);
+  await goes();
+  expect([list.scrollTop, room()]).toEqual([100, 0]);
 });
 
 it("leaves out the open conversation, a subagent's and a program's", async () => {

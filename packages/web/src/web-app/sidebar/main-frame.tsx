@@ -252,7 +252,8 @@ export function renderMainSidebarFrame(scope: MainSidebarView) {
         <Lists
           rows={foldsInPlace}
           data-find-region="sessions"
-          className="relative overflow-x-clip px-2 pb-2"
+          // `--list-room`: the waiting line's (waiting-line.tsx).
+          className="relative overflow-x-clip px-2 pb-[calc(0.5rem+var(--list-room,0px))]"
         >
           {inCompany ? (
             lists

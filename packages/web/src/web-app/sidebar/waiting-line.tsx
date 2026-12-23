@@ -7,7 +7,7 @@
  * sidebar keeps its hourglass, the words in the hint; on a phone the menu button wears it
  * (PhoneTopBar).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { SessionInfo } from "@prismshadow/penguin-server/api";
 import { cn, Fold, FoldContent, SidebarMenuButton } from "@prismshadow/penguin-kit";
 import { HourglassIcon } from "kubai-icons-react/line";
@@ -51,6 +51,36 @@ function useOpenShown(shown: SessionInfo | undefined): () => boolean {
   };
 }
 
+/**
+ * Keeps the list's rows where they are as the line goes. The list grows by the line's height, and
+ * one scrolled to its end would slide down by as much: it gets that much room under its last row
+ * instead, for as long as it is scrolled into it.
+ */
+function useStillList(place: RefObject<HTMLElement | null>, open: boolean) {
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    const line = place.current!;
+    const list = line.previousElementSibling?.querySelector<HTMLElement>(
+      '[data-slot="sidebar-content"]',
+    );
+    if (!list) return;
+    if (open) height.current = line.querySelector<HTMLElement>("[data-line]")!.offsetHeight;
+    const setRoom = (px: number) => list.style.setProperty("--list-room", `${px}px`);
+    const room = () => Number.parseFloat(list.style.getPropertyValue("--list-room")) || 0;
+    // Before anything reads the layout: a list measured without the room has slid already.
+    if (!open && height.current > 0) setRoom(height.current);
+    const settle = () => {
+      if (room() === 0) return;
+      const full = list.clientHeight + (open ? 0 : line.offsetHeight);
+      const used = list.scrollTop + full - (list.scrollHeight - room());
+      setRoom(Math.min(room(), Math.max(0, Math.ceil(used))));
+    };
+    if (!open) settle();
+    list.addEventListener("scroll", settle, { passive: true });
+    return () => list.removeEventListener("scroll", settle);
+  }, [place, open]);
+}
+
 export function WaitingLine({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
   const waiting = useWaitingSessions();
   const openShown = useOpenShown(waiting[0]);
@@ -63,6 +93,8 @@ export function WaitingLine({ onNavigate }: { onNavigate?: (() => void) | undefi
   const [over, setOver] = useState(false);
   const gone = waiting.length === 0;
   const open = !gone || over;
+  const place = useRef<HTMLDivElement>(null);
+  useStillList(place, open);
   const text = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   const measure = () => {
@@ -72,6 +104,7 @@ export function WaitingLine({ onNavigate }: { onNavigate?: (() => void) | undefi
   const words = waitingWords(last.current) ?? "";
   return (
     <Fold
+      ref={place}
       data-slot="waiting-place"
       open={open}
       className="shrink-0"
@@ -81,6 +114,7 @@ export function WaitingLine({ onNavigate }: { onNavigate?: (() => void) | undefi
       <FoldContent>
         {first !== undefined && (
           <div
+            data-line=""
             className={cn("px-2 pt-1 transition-opacity duration-150", gone && "opacity-0")}
             inert={gone}
           >
