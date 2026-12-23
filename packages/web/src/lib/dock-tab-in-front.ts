@@ -17,7 +17,7 @@
  */
 import { onCommand } from "./shortcuts/dispatcher";
 
-const AWAY = "[inert], [hidden], [data-hidden]";
+const AWAY = "[inert], [hidden], [data-hidden], [data-page-away]";
 const PASSING =
   "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-slot=tooltip-content]";
 

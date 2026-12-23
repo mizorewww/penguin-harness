@@ -17,6 +17,7 @@ import {
   contextualDockPage,
 } from "./session-app-dock";
 import { PaneFocus, PageArrival, PageIdentity } from "./page-focus";
+import { KEPT_AWAY, useKeptView } from "./kept-view";
 import { PageWorkspaceContext, usePageWorkspace } from "./page-workspace-context";
 import { leaveInPlace, onceLeft, springMs } from "./swap-fade";
 
@@ -68,8 +69,9 @@ export function useNarrow() {
  * A page that leaves is not made inert, nor closed to the pointer, before it is hidden: every element
  * in it inherits either, so a long conversation was styled again as a whole (20 ms and more each) in
  * the frame that the next page needs. It lies under the page arriving, which takes the presses; it
- * gives up the focus; and `data-leaving` tells whoever looks for what is on screen. Once hidden it
- * is out of the layout, and inert at no cost.
+ * gives up the focus; and `data-page-away` tells whoever looks for what is on screen, for as long as
+ * it is off it. Once hidden it is skipped with its boxes kept (kept-view.ts), so going back shows it
+ * as it was. A running app is hidden the plain way: its few boxes cost nothing, and its frame goes on.
  *
  * A view transition, when the router plays one, photographs the change instead (styles.css turns
  * this off meanwhile), so the two never fade the same page twice.
@@ -179,6 +181,7 @@ export function PageSlot({
     const active = document.activeElement;
     if (!shown && active instanceof HTMLElement && slotRef.current?.contains(active)) active.blur();
   }, [shown]);
+  useKeptView(slotRef, hidden && !keepRunning);
   const box = hidden ? null : dockBox.current;
   const style: CSSProperties = box
     ? {
@@ -205,9 +208,9 @@ export function PageSlot({
       data-workspace-page={id}
       data-pane={shown ? (docked ? "right" : pair ? "left" : "full") : undefined}
       ref={slotRef}
-      className={`absolute inset-0 min-w-0 ${shown ? SLOT_ENTER : SLOT_LEAVE} ${SLOT_AT_ONCE} ${hidden ? "invisible" : ""}`}
-      data-leaving={!shown && !hidden ? "" : undefined}
-      inert={hidden}
+      className={`absolute inset-0 min-w-0 ${shown ? SLOT_ENTER : SLOT_LEAVE} ${SLOT_AT_ONCE} ${hidden ? (keepRunning ? "invisible" : KEPT_AWAY) : ""}`}
+      data-page-away={shown ? undefined : ""}
+      inert={hidden && keepRunning}
       style={style}
       onPointerDownCapture={({ target }) => {
         if (!(target instanceof Element && target.hasAttribute("data-dock-edge"))) activate();

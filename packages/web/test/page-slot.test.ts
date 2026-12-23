@@ -4,9 +4,11 @@
  * - Both fades start together: no entrance waits, and what leaves goes on the short
  *   effects.through, under what arrives. Under the mark of a change of page
  *   (page-switch.ts) neither fades.
- * - What leaves is marked and gives up the focus at once, but is made inert only when it is hidden:
- *   each element in it inherits that, so a long conversation would be styled again as a whole.
- * - Once hidden it is at rest: no effect of it runs, and nothing in it can be drawn or animated.
+ * - What leaves is marked for as long as it is away and gives up the focus at once. It is never made
+ *   inert, invisible or closed to the pointer: each element in it inherits that, so a long
+ *   conversation would be styled again as a whole. A running app's few boxes are.
+ * - Once hidden it is at rest: no effect of it runs, nothing in it is drawn, and its boxes are kept,
+ *   so it comes back as it was. A browser that cannot skip contents takes it out of the layout.
  * - What leaves stays drawn until what arrives has faded in, then hides; a page that stands in for
  *   the arriving one stays for as long as it does.
  * - An app docked beside a conversation leaves from its dock's box, never from the whole page.
@@ -54,7 +56,11 @@ let root: Root;
 function show(
   current: OpenPage,
   mounted: OpenPage[],
-  { dock, pageSwitch }: { dock?: OpenPage; pageSwitch?: "conversation" | "page" } = {},
+  {
+    dock,
+    pageSwitch,
+    keepRunning,
+  }: { dock?: OpenPage; pageSwitch?: "conversation" | "page"; keepRunning?: boolean } = {},
 ) {
   const workspace = {
     layout: { pages, visible: [current.id, ...(dock ? [dock.id] : [])], focus: current.id },
@@ -70,7 +76,12 @@ function show(
           "main",
           { "data-page-switch": pageSwitch },
           mounted.map((page) =>
-            h(PageSlot, { key: page.id, id: page.id, children: h(Reads, { id: page.id }) }),
+            h(PageSlot, {
+              key: page.id,
+              id: page.id,
+              keepRunning,
+              children: h(Reads, { id: page.id }),
+            }),
           ),
         ),
       ),
@@ -92,6 +103,7 @@ function Reads({ id }: { id: string }) {
 const slot = (page: OpenPage) =>
   host.querySelector<HTMLElement>(`[data-workspace-page="${page.id}"]`);
 const classes = (page: OpenPage) => slot(page)!.className.split(/\s+/);
+const skipped = "[content-visibility:hidden]";
 
 beforeEach(() => {
   document.documentElement.style.cssText =
@@ -102,6 +114,7 @@ beforeEach(() => {
     removeEventListener() {},
   }));
   vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("CSS", { supports: () => true });
   vi.useFakeTimers();
   Object.assign(HTMLElement.prototype, {
     getAnimations: () => [],
@@ -137,27 +150,32 @@ describe("PageSlot", () => {
     expect(slot(agents)!.style.zIndex).toBe("");
   });
 
-  it("marks what leaves, and makes it inert only once it is hidden", () => {
+  it("marks what is away, and gives up its focus, without what its contents inherit", () => {
     show(a, [a, agents]);
-    expect(slot(a)!.hasAttribute("data-leaving")).toBe(false);
+    expect(slot(a)!.hasAttribute("data-page-away")).toBe(false);
     const field = slot(a)!.appendChild(document.createElement("input"));
     field.focus();
     expect(document.activeElement).toBe(field);
     show(agents, [a, agents]);
     expect(document.activeElement).toBe(document.body);
-    expect(slot(a)!.hasAttribute("data-leaving")).toBe(true);
-    expect(slot(a)!.hasAttribute("inert")).toBe(false);
-    expect(classes(a)).not.toContain("pointer-events-none");
-    expect(slot(a)!.style.pointerEvents).toBe("");
+    const inheritsNothing = () => {
+      expect(slot(a)!.hasAttribute("data-page-away")).toBe(true);
+      expect(slot(a)!.hasAttribute("inert")).toBe(false);
+      expect(classes(a)).not.toContain("invisible");
+      expect(classes(a)).not.toContain("pointer-events-none");
+      expect(slot(a)!.style.pointerEvents).toBe("");
+    };
+    inheritsNothing();
     act(() => void vi.advanceTimersByTime(232));
-    expect(slot(a)!.hasAttribute("data-leaving")).toBe(false);
-    expect(slot(a)!.hasAttribute("inert")).toBe(true);
+    expect(classes(a)).toContain(skipped);
+    inheritsNothing();
     show(a, [a, agents]);
-    expect(slot(a)!.hasAttribute("inert")).toBe(false);
-    expect(slot(agents)!.hasAttribute("data-leaving")).toBe(true);
+    expect(slot(a)!.hasAttribute("data-page-away")).toBe(false);
+    expect(classes(a)).not.toContain(skipped);
+    expect(slot(agents)!.hasAttribute("data-page-away")).toBe(true);
   });
 
-  it("puts what left to rest: out of the layout, with nothing of it running", () => {
+  it("puts what left to rest: nothing of it runs, and it comes back with the boxes it had", () => {
     show(a, [a, agents]);
     const words = slot(a)!.querySelector("p")!;
     show(agents, [a, agents]);
@@ -165,20 +183,42 @@ describe("PageSlot", () => {
     expect(running.has(a.id)).toBe(true);
     act(() => void vi.advanceTimersByTime(232));
     expect(running.has(a.id)).toBe(false);
-    expect(words.style.display).toBe("none");
+    expect(words.style.display).toBe("");
     show(a, [a, agents]);
     expect(running.has(a.id)).toBe(true);
     expect(slot(a)!.querySelector("p")).toBe(words);
     expect(words.style.display).toBe("");
   });
 
+  it("takes what left out of the layout where contents cannot be skipped", () => {
+    vi.stubGlobal("CSS", { supports: () => false });
+    show(a, [a, agents]);
+    const words = slot(a)!.querySelector("p")!;
+    show(agents, [a, agents]);
+    act(() => void vi.advanceTimersByTime(232));
+    expect(words.style.display).toBe("none");
+    expect(classes(a)).toContain(`not-supports-${skipped}:invisible`);
+    show(a, [a, agents]);
+    expect(words.style.display).toBe("");
+  });
+
+  it("hides a running app the plain way, and lets it run on", () => {
+    show(app, [a, app], { keepRunning: true });
+    show(a, [a, app], { keepRunning: true });
+    act(() => void vi.advanceTimersByTime(232));
+    expect(classes(app)).toContain("invisible");
+    expect(classes(app)).not.toContain(skipped);
+    expect(slot(app)!.hasAttribute("inert")).toBe(true);
+    expect(running.has(app.id)).toBe(true);
+  });
+
   it("hides the page that left once the arriving one has faded in", () => {
     show(a, [a, agents]);
     show(agents, [a, agents]);
     act(() => void vi.advanceTimersByTime(231));
-    expect(classes(a)).not.toContain("invisible");
+    expect(classes(a)).not.toContain(skipped);
     act(() => void vi.advanceTimersByTime(1));
-    expect(classes(a)).toContain("invisible");
+    expect(classes(a)).toContain(skipped);
   });
 
   it("keeps the page that left drawn for as long as it stands in for the next", () => {
@@ -186,10 +226,10 @@ describe("PageSlot", () => {
     show(b, [a, b], { pageSwitch: "conversation" });
     slot(a)!.dataset.stands = "";
     act(() => void vi.advanceTimersByTime(900));
-    expect(classes(a)).not.toContain("invisible");
+    expect(classes(a)).not.toContain(skipped);
     delete slot(a)!.dataset.stands;
     act(() => void vi.advanceTimersByTime(232));
-    expect(classes(a)).toContain("invisible");
+    expect(classes(a)).toContain(skipped);
   });
 
   it("keeps a docked app in its dock's box while it leaves", () => {

@@ -29,7 +29,7 @@ export function focusHolder(active: Element | null, doc: Document): FocusHolder 
   if (!active || active === doc.body || active === doc.documentElement) return "nobody";
   if (
     !active.isConnected ||
-    active.closest("[inert], [data-leaving]") ||
+    active.closest("[inert], [data-page-away]") ||
     active.getClientRects().length === 0
   )
     return "nobody";

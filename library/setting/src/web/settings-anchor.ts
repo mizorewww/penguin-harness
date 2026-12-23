@@ -75,7 +75,7 @@ const FOCUSABLE =
  */
 function focusControl(target: HTMLElement, scroller: HTMLElement): boolean {
   const active = document.activeElement;
-  const leaving = active?.closest("[inert], [data-leaving]") != null;
+  const leaving = active?.closest("[inert], [data-page-away]") != null;
   if (active !== null && active !== document.body && !leaving && !scroller.contains(active)) {
     return true;
   }

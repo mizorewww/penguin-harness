@@ -16,11 +16,11 @@ import {
   useState,
   type ComponentType,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { useLocation } from "react-router";
 import { cn } from "@prismshadow/penguin-kit";
 import type { SidebarColumnProps, SidebarRailProps } from "../web-app/sidebar/iface";
+import { KEPT_AWAY, useKeptView } from "./kept-view";
 
 export type { SidebarColumnProps, SidebarRailProps };
 
@@ -47,42 +47,18 @@ export function useRouteSidebar(): RouteSidebar | null {
   return routeSidebars.find((entry) => entry.match(pathname)) ?? null;
 }
 
-/**
- * Takes back the `display: none` an `<Activity>` writes on what it hides, now and each time a change
- * inside writes it again: it throws the styles and the layout of the whole list away, and showing
- * the list would make them anew in the frame that answers the click. The view is out of sight on its
- * own (`content-visibility`). React sets each box's own `display` when it shows them.
- */
-function useKeptBoxes(ref: RefObject<HTMLElement | null>, away: boolean): void {
-  useLayoutEffect(() => {
-    const view = ref.current;
-    if (!away || view === null || typeof MutationObserver === "undefined") return;
-    if (typeof CSS === "undefined" || !CSS.supports?.("content-visibility", "hidden")) return;
-    const keep = () => {
-      for (const box of view.children) {
-        if (box instanceof HTMLElement) box.style.removeProperty("display");
-      }
-    };
-    keep();
-    const observer = new MutationObserver(keep);
-    observer.observe(view, { childList: true, subtree: true, attributeFilter: ["style"] });
-    return () => observer.disconnect();
-  }, [ref, away]);
-}
-
 const COLUMN = "flex min-h-0 min-w-0 flex-1 flex-col";
 
 /**
  * The app's own column while a route's has its place: behind it, with its boxes and its scroll
- * position, and without style, layout, paint, effects, the keyboard or a place in the accessibility
- * tree. It is built when it is first shown, and what it is given meanwhile waits until it is shown
- * again. Not `inert`: every element in it would inherit that, and be styled again on the way back.
+ * position (kept-view.ts), and with its effects off. It is built when it is first shown, and what it
+ * is given meanwhile waits until it is shown again.
  */
 function Kept({ away, children }: { away: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [met, setMet] = useState(!away);
   if (!away && !met) setMet(true);
-  useKeptBoxes(ref, away);
+  useKeptView(ref, away);
   useLayoutEffect(() => {
     const active = document.activeElement;
     if (away && active instanceof HTMLElement && ref.current?.contains(active)) active.blur();
@@ -94,11 +70,7 @@ function Kept({ away, children }: { away: boolean; children: ReactNode }) {
       ref={ref}
       data-column-away={away ? "" : undefined}
       aria-hidden={away ? true : undefined}
-      className={cn(
-        COLUMN,
-        away &&
-          "absolute inset-0 [content-visibility:hidden] not-supports-[content-visibility:hidden]:invisible",
-      )}
+      className={cn(COLUMN, away && "absolute inset-0", away && KEPT_AWAY)}
     >
       {met && <Activity mode={away ? "hidden" : "visible"}>{last.current}</Activity>}
     </div>
