@@ -1332,8 +1332,8 @@ describe("who waits for the person", () => {
     await store.getState().reload();
     expect(waiting(store)).toEqual(["there"]);
 
-    // It answers again (and is asked no more once this test is over).
-    served.set(key("M1", "a1"), [there]);
+    // A machine that is taken out of the Project takes its own along.
+    store.setState({ machineIds: [] });
     await store.getState().reload();
     expect(waiting(store)).toEqual([]);
   });
