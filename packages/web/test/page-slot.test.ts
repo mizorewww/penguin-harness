@@ -175,13 +175,14 @@ describe("PageSlot", () => {
     expect(slot(agents)!.hasAttribute("data-page-away")).toBe(true);
   });
 
-  it("puts what left to rest: nothing of it runs, and it comes back with the boxes it had", () => {
+  it("puts what left to rest: nothing of it runs, and it comes back with the boxes it had", async () => {
     show(a, [a, agents]);
     const words = slot(a)!.querySelector("p")!;
     show(agents, [a, agents]);
     // Its fade is not disturbed by the teardown of a whole transcript.
     expect(running.has(a.id)).toBe(true);
-    act(() => void vi.advanceTimersByTime(232));
+    // Hidden, it is told where the app is by now, which hides its boxes a second time.
+    await act(async () => void vi.advanceTimersByTime(232));
     expect(running.has(a.id)).toBe(false);
     expect(words.style.display).toBe("");
     show(a, [a, agents]);
