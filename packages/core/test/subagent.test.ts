@@ -6,6 +6,9 @@
  *   explicit alias, when addressed with or without the legacy `subagent-` prefix, then
  *   `releasedInfo` and `localTarget` resolve the child, an exact legacy alias wins over a shared
  *   suffix, and ambiguous eight-character suffixes are rejected under both forms.
+ * - Given a message starts a round on another Session's subagent, when that round ends, then the
+ *   sender gets one completion report and counts as busy until then; one it stopped itself, or a
+ *   message that joined a round already under way, brings none.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { Environment } from "../src/environment/index.js";
@@ -28,8 +31,10 @@ import { collectWindow } from "../src/environment/tools/subagent/collect.js";
 import type { MessageOrigin, AmspRecord } from "@prismshadow/amsp/records";
 import type {
   ApproveFn,
+  BackgroundTaskDoneEvent,
   RunCutoff,
   EnvironmentServices,
+  HostedRoundEnd,
   SubagentHandle,
   SubagentRunner,
   ToolDefinitionConfig,
@@ -1316,5 +1321,55 @@ describe("subagent steering and per-run abort", () => {
     manager.remember(twin);
     expect(() => manager.localTarget(short)).toThrow("Ambiguous Session suffix");
     expect(() => manager.localTarget(`subagent-${short}`)).toThrow("Ambiguous Session suffix");
+  });
+});
+
+describe("input_subagent on another Session's subagent", () => {
+  const send = async (ended?: Promise<HostedRoundEnd | null>) => {
+    const manager = new SubagentSessionManager();
+    manager.resolveHistorical = async () => ({
+      sessionId: HOP,
+      agentId: null,
+      alias: "12ab34cd",
+      hosted: { access: async () => ({ running: true, ...(ended ? { ended } : {}) }) },
+    });
+    const reports: BackgroundTaskDoneEvent[] = [];
+    const tool = createInputSubagentTool(INPUT_DEF, {
+      subagentSessions: manager,
+      backgroundDone: (event: BackgroundTaskDoneEvent) => void reports.push(event),
+    } as EnvironmentServices);
+    const { result } = await collectWithReturn(
+      tool.execute({ subagent_id: "12ab34cd", prompt: "count the files" }, CTX),
+    );
+    return { manager, reports, note: (result as ToolResult).note };
+  };
+
+  it("reports the end of the round it started, and is busy until then", async () => {
+    let end!: (value: HostedRoundEnd) => void;
+    const { manager, reports, note } = await send(new Promise((resolve) => (end = resolve)));
+    expect(note).toContain("its completion will arrive as a [background_task_done] user message");
+    expect(manager.hasRunning()).toBe(true);
+    end({ status: "completed", detail: "", text: "42 files" });
+    await until(() => !manager.hasRunning());
+    expect(reports).toEqual([
+      {
+        kind: "subagent",
+        id: "12ab34cd",
+        label: "count the files",
+        status: "completed",
+        detail: "",
+        output: "42 files",
+      },
+    ]);
+  });
+
+  it("reports nothing of a round it stopped itself or only joined", async () => {
+    const stopped = await send(Promise.resolve(null));
+    await until(() => !stopped.manager.hasRunning());
+    expect(stopped.reports).toEqual([]);
+    const joined = await send();
+    expect(joined.note).toContain("sends no completion notice here");
+    expect(joined.manager.hasRunning()).toBe(false);
+    expect(joined.reports).toEqual([]);
   });
 });
