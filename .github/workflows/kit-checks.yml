@@ -37,12 +37,15 @@ jobs:
 
   compare:
     needs: pictures
-    name: Compare ${{ matrix.runner }}
+    name: Compare, ${{ matrix.faults }} faults, ${{ matrix.workers }} workers
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        runner: [1, 2]
+        include:
+          - { faults: few, workers: 4 }
+          - { faults: few, workers: 6 }
+          - { faults: all, workers: 4 }
     env:
       PENGUIN_BUILD_JS_ONLY: "1"
     steps:
@@ -58,4 +61,5 @@ jobs:
       - run: pnpm --filter @prismshadow/penguin-ui-gallery build
       - env:
           GALLERY_SERVE: build
-        run: pnpm --filter @prismshadow/penguin-ui-gallery test:e2e kit-snapshots.spec.mjs --fully-parallel --workers=4
+          GALLERY_FAULTS: ${{ matrix.faults }}
+        run: pnpm --filter @prismshadow/penguin-ui-gallery test:e2e kit-snapshots.spec.mjs --fully-parallel --workers=${{ matrix.workers }}
