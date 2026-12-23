@@ -62,9 +62,9 @@ export function pictureMoved(drift) {
 }
 
 /** The four numbers in words, each with where it is. */
-export function tellDrift({ region, mean, start, line, at }) {
+export function tellDrift({ region, mean, start, line, at, pixels }) {
   const put = (name, value) => `${name} ${value.toFixed(1)} at ${at[name].join(",")}`;
-  return `${put("region", region)}, mean ${mean.toFixed(2)}, ${put("start", start)}, ${put("line", line)}`;
+  return `${put("region", region)}, mean ${mean.toFixed(2)}, ${put("start", start)}, ${put("line", line)}, pixels ${pixels.map(Math.round).join("/")}`;
 }
 
 /**
@@ -242,6 +242,31 @@ export function comparePictures(page, reference, actual, scale) {
             keep("line", off - LINE.left * left, place(x, y));
           }
       };
+      const T = [8, 16, 32];
+      found.pixels = [0, 0, 0];
+      const near = (one, other) => {
+        const { width: w, height: h } = a;
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            const off = (j) =>
+              Math.max(
+                Math.abs(one[i] - other[j]),
+                Math.abs(one[i + 1] - other[j + 1]),
+                Math.abs(one[i + 2] - other[j + 2]),
+              );
+            let least = off(i);
+            for (let dy = -scale; dy <= scale && least > T[0]; dy++)
+              for (let dx = -scale; dx <= scale; dx++) {
+                const [X, Y] = [x + dx, y + dy];
+                if (X >= 0 && Y >= 0 && X < w && Y < h)
+                  least = Math.min(least, off((Y * w + X) * 4));
+              }
+            T.forEach((t, k) => least > t && (found.pixels[k] += 1 / scale ** 2));
+          }
+      };
+      near(a.data, b.data);
+      near(b.data, a.data);
       const [one, other] = [plane(a), plane(b)];
       starts(one, other);
       starts(other, one);

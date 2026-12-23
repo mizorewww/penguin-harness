@@ -15,7 +15,7 @@ import { CAPTURE_CLOCK, SURFACES } from "../src/app/surfaces.ts";
 
 test.use({ launchOptions: LAUNCH });
 // A page is photographed once as it is and once for each fault.
-test.describe.configure({ timeout: 180_000 });
+test.describe.configure({ timeout: 400_000 });
 
 /** A fault shows alike in every language: two looks put it on each surface, light and dark. */
 const FAULT_LOOKS = ["light-en", "dark-zh"];
@@ -78,6 +78,56 @@ for (const [view, { width, height, scale }] of Object.entries(VIEWS)) {
                 told.push(`${fault.name}: ${tellDrift(seen)}`);
               }
               await mendPage(page);
+            }
+            // Measuring only: faults too faint for the present limits.
+            const FAINT = {
+              quiet: "[class*=text-muted-foreground]{opacity:.5!important}",
+              heavier: "body *{font-weight:500!important}",
+              headings: "h1,h2,h3,[data-slot$=title]{font-weight:400!important}",
+              redicon: null,
+              cut: null,
+            };
+            for (const [name, css] of Object.entries(faults.length > 0 ? FAINT : {})) {
+              const did = await page.evaluate(
+                ({ name, css }) => {
+                  const on = (e) => {
+                    const r = e.getBoundingClientRect();
+                    return (
+                      e.checkVisibility({ opacityProperty: true }) &&
+                      r.width > 2 && r.bottom > 0 && r.top < innerHeight && r.left < innerWidth && r.right > 0
+                    );
+                  };
+                  if (css) {
+                    const sheet = document.createElement("style");
+                    sheet.id = "faint";
+                    sheet.textContent = `*{transition:none!important} ${css}`;
+                    document.head.append(sheet);
+                    return true;
+                  }
+                  if (name === "redicon") {
+                    const e = [...document.querySelectorAll("main svg")].find(on);
+                    if (!e) return false;
+                    const was = e.style.color;
+                    e.style.color = "red";
+                    globalThis.undo = () => (e.style.color = was);
+                    return true;
+                  }
+                  const e = [...document.querySelectorAll('h1,[data-slot$="header-title"]')].find(on);
+                  const t = e && document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode();
+                  if (!t || t.data.length < 3) return false;
+                  const was = t.data;
+                  t.data = was.slice(0, -2);
+                  globalThis.undo = () => (t.data = was);
+                  return true;
+                },
+                { name, css },
+              );
+              if (did) told.push(`${name}: ${tellDrift(await compare(await takePicture(page)))}`);
+              await page.evaluate(() => {
+                document.getElementById("faint")?.remove();
+                globalThis.undo?.();
+                globalThis.undo = undefined;
+              });
             }
             // How far each page is from its limits (compare-pictures.mjs).
             console.log(told.join(" | "));
