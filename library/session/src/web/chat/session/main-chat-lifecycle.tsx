@@ -24,7 +24,6 @@ import { readSessionUsage } from "./session-usage-read";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionInfo, SessionStatus } from "@prismshadow/penguin-server/api";
 
-import { latestTaskHasSubagent, taskStartCount } from "../agent-topology";
 import { DRAFT_SESSION_ID } from "../draft-sessions";
 import type { ListRead } from "../chat-input";
 import { routeSessionOutcome, sessionForProject } from "../session-project";
@@ -36,14 +35,7 @@ import { usePromptModes, useSessionSwitches } from "../prompt-modes";
 import { useAgentSkills } from "../use-agent-skills";
 import { applyUsageFetch } from "../header-stats";
 
-import {
-  adoptDockScope,
-  currentDockScope,
-  isTabShown,
-  offerPanel,
-  reownTerminals,
-} from "../../dock";
-import { advancePanelTaskScope, createPanelTaskScope } from "../panel-task-scope";
+import { adoptDockScope, reownTerminals } from "../../dock";
 import { type AgentConfigRefresher, createAgentConfigRefresher } from "../agent-config-refresh";
 import { exitedProcessIds, reportableProcessFailure } from "../process-list";
 import { changeCompactionLimit } from "./change-compaction-limit";
@@ -211,35 +203,6 @@ export function useMainChatLifecycle(scope: ReturnType<typeof useMainChatTranscr
       navigate(`/chat/${selectedSessionId}`, { replace: true });
     }
   }, [draft, selectedSessionId, routeSessionId, navigate]);
-
-  // Agents tab AUTO-OPEN (the one automatic tab action): the pure tracker
-  // (advancePanelTaskScope, unit-tested) brings the agents tab to the front on the CURRENT
-  // task's first live spawn, re-armed at every task boundary so a manual close is respected
-  // until the next one. It never re-triggers an already-shown tab (that would yank a pinned
-  // historical graph back to the latest Task); the tracker consumes the attempt regardless.
-  const panelTaskScopeRef = useRef(createPanelTaskScope());
-  // Deliberately the LIVE model's items only (never the backfilled prefix): the tracker
-  // reads an INCREASE as "the user started a new Task", and a scroll-up backfill growing
-  // the count would spuriously re-arm the auto-open mid-conversation. The latest Task
-  // always lives in the live tail window, so live-only loses nothing.
-  const taskCount = taskStartCount(stream.model.items);
-  const liveSpawn = stream.taskState !== "idle" && latestTaskHasSubagent(stream.model);
-  // The stream trails a switch by one render (still the previous Session's model and state), so
-  // the tracker is told whose data it is looking at; the panel opens only in this conversation's
-  // own docks, the ones on screen when the effect runs.
-  const streamSessionId = stream.sessionId;
-  useEffect(() => {
-    const action = advancePanelTaskScope(panelTaskScopeRef.current, {
-      sessionId: selectedSessionId,
-      streamSessionId,
-      taskCount,
-      liveSpawn,
-    });
-    if (action === "autoOpen" && currentDockScope() === selectedSessionId && !isTabShown("agents"))
-      offerPanel("agents");
-    // The tracker only acts on real transitions of these observed values.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSessionId, streamSessionId, taskCount, liveSpawn]);
 
   // Skills installed on the session's Agent, on its machine (candidates for the input area's
   // skill dropdown).
@@ -982,9 +945,6 @@ export function useMainChatLifecycle(scope: ReturnType<typeof useMainChatTranscr
     switches,
     turnThinkingLevel,
     selectedAgentKnown,
-    panelTaskScopeRef,
-    taskCount,
-    liveSpawn,
     agentSkills,
     agentSkillsAnswer,
     agentThinkingLevel,

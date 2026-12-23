@@ -12,12 +12,11 @@
  * one door), the identity strip's jump-to-session button, and — in a second always-ask
  * session — that an approval INSIDE
  * the child stays discoverable (row badge) and actionable from the panel.
- * A dedicated reload-free test drives the auto-open lifecycle (auto-open on the current
- * task's first live spawn, re-armed per task, a mid-task manual close respected, an open
- * tab surviving a plain follow-up task), and a draft-flow test covers /chat/new: the panel
- * auto-opens on the session's first live spawn, and the child conversation shows its own
- * user prompt both live (forwarded by run_subagent) and after a reload (child-Trace
- * expansion).
+ * A dedicated reload-free test holds that only the person opens and closes the panel: a spawn
+ * leaves a closed one closed, in the first task and in a later one, and a plain follow-up task
+ * leaves an open one open. A draft-flow test covers /chat/new: the row says that the subagent
+ * runs, a press opens the panel, and the child conversation shows its own user prompt both live
+ * (forwarded by run_subagent) and after a reload (child-Trace expansion).
  *
  * Standalone spec: shares one server with chat.spec.mjs, so it registers its own users here
  * (registration auto-provisions a `project-<8hex>`), independent of chat.spec's execution order.
@@ -312,9 +311,7 @@ test("the chip, shortcuts and right dock reuse the Agent panel in its own conver
   await expect(page.getByTestId("dock").getByText("Subagent report: 3 TODOs")).toBeVisible();
 });
 
-test("auto-open lifecycle: spawn opens the tab, a plain task keeps it, manual close is respected per task", async ({
-  page,
-}) => {
+test("only the person opens and closes the panel, whatever the tasks do", async ({ page }) => {
   // A dedicated fresh session with NO reloads: every send happens on a live, never-reloaded
   // page, so the assertions are deterministic (a send on a reloaded page can trip a
   // pre-existing stream flake unrelated to the panel — documented on PR #78).
@@ -322,45 +319,29 @@ test("auto-open lifecycle: spawn opens the tab, a plain task keeps it, manual cl
   await page.goto(`${BASE}/chat/${sessionId}`);
   const ta = page.locator('[data-slot="composer"]:not([data-testid="dock"] *) textarea').first();
   await ta.waitFor();
+  const done = page.getByText("Command finished; the result looks as expected.");
+  /** Sends the words and waits for the `nth` finished turn: a panel opened on the way would stay. */
+  const task = async (words, nth) => {
+    await ta.fill(words);
+    await ta
+      .locator('xpath=ancestor::*[@data-slot="composer"][1]')
+      .getByRole("button", { name: "发送", exact: true })
+      .click();
+    await expect(done).toHaveCount(nth);
+  };
+
+  await task("run a subagent", 1);
+  await expect(agentsTabActive(page)).toHaveCount(0);
+
+  await openPanelViaChip(page);
+  await task("hello again", 2);
+  await expect(agentsTabActive(page)).toBeVisible();
+
   // The tab's × is the pointer's; the keyboard closes the tab with Delete.
-  const closeAgentsTab = () =>
-    page.locator('[data-slot="dock-tab-close"][aria-label="关闭面板: Agent 面板"]').click();
-
-  // Task 1 spawns: the tab comes up ITSELF once the spawn goes live (no clicks).
-  await ta.fill("run a subagent");
-  await ta
-    .locator('xpath=ancestor::*[@data-slot="composer"][1]')
-    .getByRole("button", { name: "发送", exact: true })
-    .click();
-  await expect(agentsTabActive(page)).toBeVisible();
-  await expect(page.getByText("Command finished; the result looks as expected.")).toBeVisible();
-  await expect(agentsTabActive(page)).toBeVisible(); // stays up after the task
-
-  // Task 2 (plain): an open tab SURVIVES the boundary — the arrangement is the user's, and
-  // a task that spawns nothing neither opens nor closes anything.
-  await ta.fill("hello again");
-  await ta
-    .locator('xpath=ancestor::*[@data-slot="composer"][1]')
-    .getByRole("button", { name: "发送", exact: true })
-    .click();
-  await expect(page.getByText("Command finished; the result looks as expected.")).toHaveCount(2);
-  await expect(agentsTabActive(page)).toBeVisible();
-
-  // Task 3 spawns again after a manual close: the auto-open is RE-ARMED per task (the mock
-  // delays this spawn ~800ms, keeping close -> auto-open observable in order); a manual
-  // close mid-task is then respected until the next boundary.
-  await closeAgentsTab(); // manual close between tasks (the tab's ×)
+  await page.locator('[data-slot="dock-tab-close"][aria-label="关闭面板: Agent 面板"]').click();
   await expect(agentsTabActive(page)).toHaveCount(0);
-  await ta.fill("run another subagent");
-  await ta
-    .locator('xpath=ancestor::*[@data-slot="composer"][1]')
-    .getByRole("button", { name: "发送", exact: true })
-    .click();
-  await expect(agentsTabActive(page)).toBeVisible(); // spawn -> auto-open again
-  await closeAgentsTab(); // manual close mid-task: the task's one attempt is consumed
+  await task("run another subagent", 3);
   await expect(agentsTabActive(page)).toHaveCount(0);
-  await expect(page.getByText("Command finished; the result looks as expected.")).toHaveCount(3);
-  await expect(agentsTabActive(page)).toHaveCount(0); // stayed closed for the task
 });
 
 test("an approval inside the subagent stays discoverable via the chip badge and actionable from the panel", async ({
@@ -407,12 +388,11 @@ test("an approval inside the subagent stays discoverable via the chip badge and 
   await expect(rightToggle.locator("[data-corner-status=pending]")).toHaveCount(0);
 });
 
-test("draft flow: the panel auto-opens on the first live spawn and the child conversation shows its user prompt", async ({
+test("draft flow: the row says that the subagent runs, and the child conversation shows its user prompt", async ({
   page,
 }) => {
-  // No pre-created session: the conversation is BORN FROM THE /chat/new DRAFT — the flow where
-  // the panel has never been opened for the session and must introduce itself on the first
-  // live spawn (owner report: a child ran invisibly after new-chat + send).
+  // No pre-created session: the conversation is BORN FROM THE /chat/new DRAFT — the flow where a
+  // child once ran invisibly (owner report). The row in the conversation says that it runs.
   await provisionAndLogin(page.request, "subuser3", P);
   const projects = await (await page.request.get(`${BASE}/api/projects`)).json();
   const projectId = projects.projects[0].projectId;
@@ -442,12 +422,11 @@ test("draft flow: the panel auto-opens on the first live spawn and the child con
     .click();
   await page.waitForURL(/\/chat\/session-/);
 
-  // The panel auto-opens as soon as the spawn goes live — no clicks (the child's exec_command
-  // sleeps ~1s, so the Task reliably outlives the draft navigation and the client attaches
-  // while the spawn is still running).
-  await expect(
-    page.getByRole("tab", { name: "Agent 面板", exact: true, selected: true }),
-  ).toBeVisible();
+  // The child's exec_command sleeps ~1s, so the Task reliably outlives the draft navigation and
+  // the client attaches while the spawn is still running.
+  await expect(page.getByRole("button", { name: /子会话.* · 运行中/ })).toBeVisible();
+  await expect(agentsTabActive(page)).toHaveCount(0);
+  await openPanelViaChip(page);
   // The child conversation INCLUDES its user side while LIVE: run_subagent forwards the child's
   // input message itself (origin-tagged), not just the model's output.
   await expect(page.getByTestId("dock").getByText(CHILD_PROMPT)).toBeVisible();
@@ -482,6 +461,9 @@ test("previous and next turns retain the original child through another send and
     ).toHaveCount(count);
   }
   await send("run a subagent", 1);
+  // By the dock's own page, not by the row: a row holds the panel on its own Task.
+  await parent.getByTestId("dock-toggle-right").click();
+  await page.getByTestId("dock-pick-agents").click();
   await expect(graph.getByRole("button")).toHaveCount(2);
   const firstId = await childId();
   expect(firstId).toMatch(/^session-/);

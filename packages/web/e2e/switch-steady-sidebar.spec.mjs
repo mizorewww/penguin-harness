@@ -16,7 +16,7 @@
  * - At 1080 px, and on both sides of the width from which there is room (1126 px, with the
  *   sidebar's own 320), in the desktop window and in a browser.
  * - A reload shows the panel as it was; a wider window brings one that is kept back.
- * - A panel that opens by itself (a subagent at work) is kept back in the same way.
+ * - A subagent at work brings no panel: its button wears the mark, and a press opens it.
  * - The panel and the sidebar, both held open by hand, are so again when one comes back, after the
  *   window was wider for a while, and after a reload.
  * - New chat, which has no header, shows the button while its panel is kept back.
@@ -341,7 +341,7 @@ test("a docked app leaves from where it stood, and is kept back on the way back"
   expect(lists(chosen)[0], "as far as its row needs").toBeLessThan(bottom);
 });
 
-test("the panel of a subagent at work is kept back until it is asked for", async ({ page }) => {
+test("a subagent at work brings no panel until it is asked for", async ({ page }) => {
   test.setTimeout(480_000);
   await page.setViewportSize({ width: 1080, height: HEIGHT });
   const { plain, start } = await setUp(page, "stepsubagent");
@@ -361,7 +361,7 @@ test("the panel of a subagent at work is kept back until it is asked for", async
   const toggle = pane(page, busy).getByTestId("dock-toggle-right");
   const frames = await during(page, async () => {
     await row(page, busy).click();
-    await expect(toggle, "opened by itself").toHaveAccessibleName(/有待审批 · 此对话已打开/);
+    await expect(toggle).toHaveAccessibleName(/有待审批$/);
   });
   expect(frames.at(-1).on).toBe(busy);
   expect([...new Set(frames.map(({ sidebar }) => sidebar))], "the sidebar").toEqual([

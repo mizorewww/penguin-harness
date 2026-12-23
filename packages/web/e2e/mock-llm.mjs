@@ -413,23 +413,14 @@ const server = http.createServer((req, res) => {
     // A REPEAT delegation later in the same conversation (the task-scoped panel e2e needs a
     // second spawning Task): keyed on the LAST message only — the whole-history flags above
     // ("run a subagent" + hasToolResult) can never take this branch once a first delegation
-    // sits in the history. The child flow it spawns is identical (same SUBAGENT_PROMPT). The
-    // ~800ms delay keeps the e2e's two observations in order: the task boundary first CLOSES
-    // the panel, and only then does this spawn auto-open it again.
+    // sits in the history. The child flow it spawns is identical (same SUBAGENT_PROMPT).
     const lastFlat = JSON.stringify(messages[messages.length - 1] ?? {});
     if (lastFlat.includes("run another subagent")) {
-      setTimeout(() => {
-        block(
-          res,
-          0,
-          { type: "tool_use", id: "toolu_mock_sub2", name: "run_subagent", input: {} },
-          [
-            { type: "input_json_delta", partial_json: '{"prompt": ' },
-            { type: "input_json_delta", partial_json: `${JSON.stringify(SUBAGENT_PROMPT)}}` },
-          ],
-        );
-        messageStop(res, "tool_use", 15);
-      }, 800);
+      block(res, 0, { type: "tool_use", id: "toolu_mock_sub2", name: "run_subagent", input: {} }, [
+        { type: "input_json_delta", partial_json: '{"prompt": ' },
+        { type: "input_json_delta", partial_json: `${JSON.stringify(SUBAGENT_PROMPT)}}` },
+      ]);
+      messageStop(res, "tool_use", 15);
       return;
     }
 
@@ -560,7 +551,7 @@ const server = http.createServer((req, res) => {
     if (isSubagentTurn) {
       // Child turn 1: one tool call before reporting (see the header comment — the child needs
       // its own approval point for the nested-approval e2e). The command sleeps ~1s so the
-      // whole parent Task reliably OUTLIVES the draft-flow navigation — the auto-open e2e
+      // whole parent Task reliably OUTLIVES the draft-flow navigation — that e2e
       // needs the client to attach while the spawn is still live (a real model is far slower;
       // without the sleep the mock finishes the entire tree before the page even connects).
       // Turn 2: the report text, the exact string the title branch keys on.

@@ -65,7 +65,6 @@ import {
   extractTopologyForChild,
   GAP_X,
   GAP_Y,
-  latestTaskHasSubagent,
   latestTaskStart,
   layoutTopology,
   modelAtOrigin,
@@ -659,26 +658,6 @@ describe("extractTopologyForChild (historical Task slice)", () => {
     // The slice runs from the stream start to the next user item: childY never leaks in.
     expect(nodes.map((n) => n.sessionId)).toEqual(["root", "childX"]);
     expect(nodes[0]!.running).toBe(false);
-  });
-});
-
-describe("latestTaskHasSubagent (auto-open trigger)", () => {
-  it("true only while the LATEST Task references a spawn; a plain follow-up Task resets it", () => {
-    const m = createStreamModel();
-    pushMessage(m, userText("task 1"));
-    expect(latestTaskHasSubagent(m)).toBe(false);
-    spawnChild(m, "t1", "child1");
-    expect(latestTaskHasSubagent(m)).toBe(true);
-    // A new Task without spawns: the earlier child must not keep the trigger armed.
-    pushMessage(m, userText("task 2, no spawns"));
-    expect(latestTaskHasSubagent(m)).toBe(false);
-  });
-
-  it("counts a standalone SubagentItem (unbindable spawn) too", () => {
-    const m = createStreamModel();
-    pushMessage(m, userText("go"));
-    pushMessage(m, withOrigin(meta("childX"), "childX")); // no bindable card -> standalone item
-    expect(latestTaskHasSubagent(m)).toBe(true);
   });
 });
 

@@ -241,7 +241,6 @@
     "./web/chat/offline-session-history": "./src/web/chat/offline-session-history.tsx",
     "./web/chat/org-trigger": "./src/web/chat/org-trigger.ts",
     "./web/chat/outline-model": "./src/web/chat/outline-model.ts",
-    "./web/chat/panel-task-scope": "./src/web/chat/panel-task-scope.ts",
     "./web/chat/process-list": "./src/web/chat/process-list.ts",
     "./web/chat/prompt-action-row": "./src/web/chat/prompt-action-row.tsx",
     "./web/chat/prompt-modes": "./src/web/chat/prompt-modes.ts",

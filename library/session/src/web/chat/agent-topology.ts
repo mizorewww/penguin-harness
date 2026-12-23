@@ -105,8 +105,7 @@ export function modelTaskStartCount(items: readonly ChatItem[]): number {
 /**
  * Count of Task-starting user items (the reducer's startTask predicate: user_text/user_image —
  * steering messages and internal injections such as compaction summaries never become such items,
- * so they never count). The subagents panel's task-boundary signal: an INCREASE means the user
- * started a new Task in this session (see advancePanelTaskScope in panel-task-scope.ts).
+ * so they never count). An INCREASE means the user started a new Task in this session.
  */
 export function taskStartCount(items: readonly ChatItem[]): number {
   let n = 0;
@@ -474,23 +473,6 @@ function extractFromSlice(
   // historical extractor passes no extras, so an explicit chip selection stays scoped.
   walk(runningChildren, rootSessionId, [], rootScope);
   return nodes;
-}
-
-/**
- * Whether the LATEST Task's slice references any spawned child (a bound run_subagent card or a
- * standalone SubagentItem). The chat page's auto-open trigger: combined with the running task
- * state, it fires only for a LIVE spawn in the current turn — children from earlier Tasks (or a
- * finished conversation opened from history) never pop the panel open.
- */
-export function latestTaskHasSubagent(model: StreamModel): boolean {
-  const items = model.items;
-  for (let i = latestTaskStart(items); i < items.length; i++) {
-    const item = items[i]!;
-    if ((item.kind === "tool_call" && item.subagent !== undefined) || item.kind === "subagent") {
-      return true;
-    }
-  }
-  return false;
 }
 
 /** Walk the nested-model chain (`origin` ends with the target's own session id); null when a hop is missing or the chain is empty. */
