@@ -394,6 +394,41 @@ test("a conversation that rises covers the rows it passes", async ({ page }) => 
   await expect(raised).toHaveCount(0);
 });
 
+/** The rows of pixels in which two pictures differ, each with the largest difference and where. */
+function differentRows(page, ...pictures) {
+  return page.evaluate(
+    async (sources) => {
+      const [a, b] = await Promise.all(
+        sources.map(async (source) => {
+          const picture = new Image();
+          picture.src = `data:image/png;base64,${source}`;
+          await picture.decode();
+          const g = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
+          g.drawImage(picture, 0, 0);
+          return g.getImageData(0, 0, picture.width, picture.height);
+        }),
+      );
+      if (a.width !== b.width || a.height !== b.height)
+        return [`${a.width} x ${a.height} against ${b.width} x ${b.height}`];
+      const rows = [];
+      for (let y = 0; y < a.height; y++) {
+        let most = 0;
+        const columns = [];
+        for (let x = 0; x < a.width; x++) {
+          const at = (y * a.width + x) * 4;
+          const by = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[at + c] - b.data[at + c])));
+          if (by > 0) columns.push(x);
+          most = Math.max(most, by);
+        }
+        if (most > 0)
+          rows.push(`row ${y} of ${a.height}: by ${most}, columns ${columns[0]}-${columns.at(-1)}`);
+      }
+      return rows;
+    },
+    pictures.map((picture) => picture.toString("base64")),
+  );
+}
+
 test("over a wallpaper the plugins' filter bar is clear, and hides what scrolls under it", async ({
   page,
 }) => {
@@ -455,5 +490,5 @@ test("over a wallpaper the plugins' filter bar is clear, and hides what scrolls 
   const first = await bar.screenshot({ animations: "disabled" });
   await scrollTo(700);
   const second = await bar.screenshot({ animations: "disabled" });
-  expect(second.equals(first)).toBe(true);
+  expect(await differentRows(page, first, second)).toEqual([]);
 });
