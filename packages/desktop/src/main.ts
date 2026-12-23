@@ -83,6 +83,7 @@ import {
   Menu,
   session,
   shell,
+  webContents,
 } from "electron";
 import type { WindowOpenHandlerResponse } from "electron";
 import { installedWindowsDataLocation, resolveRoot } from "@prismshadow/penguin-core";
@@ -106,6 +107,7 @@ import { openServerLink } from "./server-link.js";
 import type { LinkWebSocket, ServerLink } from "./server-link.js";
 import { drainFailureText, drainInstall } from "./update-drain.js";
 import { embeddedCliEntry } from "./launcher.js";
+import { endAtQuit, mayEndHard, watchUnwritten } from "./last-step.js";
 import { webDistEntry, webDistFor } from "./web-dist.js";
 import { resolveTrayIcon, resolveWindowIcon, WINDOW_ICON_RELPATH } from "./app-icon.js";
 import { openAppWindow, parseOpenWindowRequest } from "./app-window.js";
@@ -245,6 +247,8 @@ let quitting = false;
 /** An update is stopping everything before the swap (install-gate.ts); the windows close for it. */
 let draining = false;
 let stopPromise: Promise<void> | null = null;
+/** Finishes what the app's pages leave to be written, before a quit's hard end. */
+const allOnDisk = watchUnwritten(app, () => webContents.getAllWebContents());
 let restartAttempts = 0;
 /** The main window's page died this many times in a row; a page that stays up resets it. */
 let rendererDeaths = 0;
@@ -1235,6 +1239,14 @@ function wireInstallGate(): void {
 
 // --- app lifecycle ---------------------------------------------------------
 
+/** What a quit still has to do with every window closed. */
+async function lastSteps(running: EmbeddedServer): Promise<void> {
+  await stopEmbeddedServer(running, shellCredential);
+  if (!mayEndHard({ platform: process.platform, updating: draining })) return;
+  if (await allOnDisk()) endAtQuit(app);
+  else logLine("[shell] not all of it is on the disk yet, so Electron ends the app");
+}
+
 function useInstalledProfile(): boolean {
   if (profile !== "release" || process.platform !== "win32") return true;
   try {
@@ -1305,7 +1317,8 @@ if (!useInstalledProfile() || !app.requestSingleInstanceLock()) {
   // the quit off). will-quit comes only once every window has closed: the tray goes, the
   // link closes, the server this shell started is stopped gracefully (shutdown endpoint → kill),
   // and the quit is asked for again, which then passes through with nothing left to stop. A
-  // server someone else started keeps running: the app is only one of its clients.
+  // server someone else started keeps running: the app is only one of its clients. On macOS the
+  // process then ends itself (last-step.ts).
   onLeaving(app, electronUpdater, () => {
     quitting = true;
     // Its close would ask to quit again: it goes outright.
@@ -1321,7 +1334,10 @@ if (!useInstalledProfile() || !app.requestSingleInstanceLock()) {
       event.preventDefault();
       const running = server;
       server = null;
-      stopPromise = stopEmbeddedServer(running, shellCredential).finally(() => app.quit());
+      stopPromise = lastSteps(running)
+        .catch((err: unknown) => logLine(`[shell] the last steps of the quit: ${String(err)}`))
+        // Never from within this event: Electron would not hear it, and the app would stay.
+        .finally(() => setImmediate(() => app.quit()));
       return;
     }
     stopDesktopLog();
