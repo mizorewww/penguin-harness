@@ -53,9 +53,6 @@ import { useDockOwner } from "./dock-owner";
 /** The terminal panel's id in the registry and the dock store (and its stored tab key). */
 export const TERMINAL_PANEL = "terminal";
 
-/** Where the panel's tab lands when it has none yet and nothing asked for a dock. */
-const TERMINAL_DOCK: DockPosition = "bottom";
-
 /** Where a new shell starts when no Workspace is known: the user's home directory. */
 const HOME_CWD = "~";
 
@@ -165,16 +162,34 @@ export function shownTerminalId(
 }
 
 /**
- * Whether the panel came back with its conversation or the window, and its shells did not (a restart
- * ends them all): it then says so, where one just opened starts a shell.
+ * Conversations whose terminal has had a shell since the window's load, and how it was left: with
+ * one ("open"), or after the reader saw the last one end or closed it ("closed").
  */
-export function shellEndedAway(group?: SessionWorkbenchScope, docked = false): boolean {
-  return panelBroughtBack(TERMINAL_PANEL) && shownTerminalId(group, docked) === null;
+const leftWith = new Map<string, "open" | "closed">();
+
+/** A shell shows in this conversation's panel, or the last one went before the reader's eyes. */
+export function noteShells(sessionId: string, left: "open" | "closed"): void {
+  leftWith.set(sessionId, left);
+  panelInUse(TERMINAL_PANEL);
 }
 
-/** A shell shows in the panel: once it goes, it was ended here, and by nobody's restart. */
-export function shellShown(): void {
-  panelInUse(TERMINAL_PANEL);
+/**
+ * What a panel without a shell does: one just opened starts a shell ("start"). One that came back
+ * and had a shell starts none; it says that it "ended" meanwhile (a restart ends them all), unless
+ * the reader knows ("none"). Until the page knows its conversation, one that came back waits.
+ */
+export function emptyTerminal(
+  group?: SessionWorkbenchScope,
+  docked = false,
+): "start" | "ended" | "none" | "wait" {
+  const back = panelBroughtBack(TERMINAL_PANEL);
+  if (back === null || shownTerminalId(group, docked) !== null) return "start";
+  const sessionId = group?.sessionId ?? dockSessionId();
+  if (sessionId === null) return "wait";
+  const left = leftWith.get(sessionId);
+  // What stood in one that the window's load brought back is not known: most likely a shell.
+  if (left === undefined) return back === "load" ? "ended" : "start";
+  return left === "open" ? "ended" : "none";
 }
 
 /** Whether the panel is offered here: a server with terminals, and a Session to own them. */
@@ -290,12 +305,12 @@ export async function createShell(
 }
 
 /**
- * Puts the terminal panel on screen in `position` (where its tab lives, else the bottom dock).
+ * Puts the terminal panel on screen in `position` (where its tab lives, else the right dock).
  * The visible panel attaches to or starts its first shell in this Session.
  */
 export function openTerminalPanel(position?: DockPosition): void {
   if (dockSessionId() === null) return;
-  openPanel(TERMINAL_PANEL, position, TERMINAL_DOCK);
+  openPanel(TERMINAL_PANEL, position);
 }
 
 /**

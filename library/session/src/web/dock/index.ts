@@ -8,6 +8,7 @@ export {
   detachDockPage,
   dockActiveKey,
   keptDockPage,
+  offerPanel,
   openPanel,
   revealDockPage,
   setSessionPanelOpener,
@@ -59,13 +60,13 @@ export { dockViews } from "./dock-state";
 
 export { dockVersion } from "./dock-state";
 
-export { panelDock } from "./dock-state";
+export { panelDock, panelTabKey } from "./dock-state";
 
 export { isPanelOpen } from "./dock-state";
 
-export { subscribeDock } from "./dock-state";
+export { instantVersion, subscribeDock } from "./dock-state";
 
-export { isDockVisible } from "./dock-state";
+export { areBothHeld, holdBoth, isDockKeptBack, isDockVisible, keepDockBack } from "./dock-state";
 
 export { isNarrow } from "./dock-state";
 
@@ -90,19 +91,21 @@ export { subscribeLauncherHidden } from "./dock-launcher-state";
 export { writeLauncherHidden } from "./dock-launcher-state";
 
 export { setDockScope } from "./dock-state";
-export { measureComposer, measureMergedComposer } from "./composer-height";
+export { fitComposer, measureComposer } from "./composer-height";
 
 export { LAUNCHER_HIDDEN_KEY } from "./dock-launcher-state";
 
 export {
   createShell,
+  emptyTerminal,
+  noteShells,
   ownTerminals,
   selectTerminal,
-  shellEndedAway,
-  shellShown,
   shownTerminalId,
   terminalMachineOf,
   useDockSessionId,
 } from "./dock-terminal";
 
 export { DockCoverProvider, useDockCovered } from "./dock-cover";
+
+export { useOptionalDockPanel } from "./panel-context";

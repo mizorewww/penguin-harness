@@ -73,11 +73,33 @@ function onScreen(area: HTMLElement): readonly Element[] {
   return [...(standing.length ? standing : area.querySelectorAll(PAGES))];
 }
 
-/** Ends everything that still moves in `page`, but for what never ends: it is seen settled. */
+/**
+ * Ends everything that still moves in `page`: it is seen settled. What never ends goes on, and what
+ * has not begun waits on for its moment (a skeleton that comes only when a read takes long).
+ */
 function settle(page: Element): void {
-  for (const motion of page.getAnimations({ subtree: true }))
-    if (motion.timeline === document.timeline)
-      if (motion.effect?.getComputedTiming().endTime !== Infinity) motion.finish();
+  for (const motion of page.getAnimations({ subtree: true })) {
+    if (motion.timeline !== document.timeline) continue;
+    const { endTime, delay = 0, localTime } = motion.effect?.getComputedTiming() ?? {};
+    if (endTime !== Infinity && !(Number(localTime) < delay)) motion.finish();
+  }
+}
+
+let waiting = false;
+const listeners = new Set<() => void>();
+function setWaiting(next: boolean): void {
+  waiting = next;
+  for (const notify of listeners) notify();
+}
+
+/**
+ * Whether what is on screen stands while the next page gets there: a conversation until the one
+ * arriving, laid out unseen, takes its place, and any page between a new address and its layout.
+ */
+export const pageWaits = () => waiting;
+export function subscribePageWaits(onChange: () => void): () => void {
+  listeners.add(onChange);
+  return () => listeners.delete(onChange);
 }
 
 /**
@@ -97,6 +119,7 @@ function standIn(area: HTMLElement, standing: readonly Element[], done: () => vo
     if (page.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   }
   area.dataset.pageWait = "";
+  setWaiting(true);
   const since = performance.now();
   let frame = 0;
   const release = () => {
@@ -111,6 +134,7 @@ function standIn(area: HTMLElement, standing: readonly Element[], done: () => vo
       const selection = getSelection();
       if (gone && page.contains(selection?.anchorNode ?? null)) selection!.removeAllRanges();
     }
+    if (waiting) setWaiting(false);
   };
   function show() {
     for (const page of area.querySelectorAll("[data-pane]")) settle(page);
@@ -152,6 +176,13 @@ export function usePageSwitch(
   // Read while the change is rendered, the last moment the document still holds what it replaces.
   const before = useRef<readonly Element[]>([]);
   if (shown.current.id !== id) before.current = area.current ? onScreen(area.current) : [];
+  // The shell renders with the layout, before `standIn` has begun: it is told at the address.
+  const between = page === undefined;
+  useLayoutEffect(() => {
+    if (!between) return;
+    setWaiting(true);
+    return () => setWaiting(false);
+  }, [between]);
   // Before any layout effect: one inside a page that measures something makes the browser start
   // the slots' transitions there and then, so the mark that stands them down must already be on.
   useInsertionEffect(() => {

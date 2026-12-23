@@ -126,7 +126,8 @@
     }
   }
   /* A page's own bar pins outside a transcript, where nothing lays the page colour beside it: it
-     covers its own box and no more, or the strip beside it would show the image twice. */
+     covers its own box and no more, or the strip beside it would show the image twice. Its rule
+     lies on the image, not on the page colour under it. */
   .ui-shell[data-wallpaper]
     [data-sticky-head][data-stuck]:not(
       [role="dialog"] *,
@@ -139,7 +140,8 @@
       [role="dialog"] *,
       [data-slot="message-scroller-viewport"] *
     )::before {
-    inset: 0;
+    inset: 0 0 -1px;
+    border-bottom: inherit;
   }
 }
 /* A pinned activity row (a work group's head, an open thinking or tool row) still pins. While it

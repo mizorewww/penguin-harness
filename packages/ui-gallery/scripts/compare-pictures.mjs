@@ -67,7 +67,7 @@ export function tellDrift({ region, mean, start, line, at }) {
  * Compares a WebP (the reference) with a PNG in `page`, any page: the pictures are decoded and
  * read there. `scale` is device pixels to a CSS pixel. Null when the sizes differ.
  */
-export function comparePictures(page, reference, actual, scale, over = {}) {
+export function comparePictures(page, reference, actual, scale) {
   return page.evaluate(
     async ({ sources, quality, scale, CELL, REGION, START, LINE }) => {
       const read = async (source) => {
@@ -257,8 +257,8 @@ export function comparePictures(page, reference, actual, scale, over = {}) {
       scale,
       CELL,
       REGION,
-      START: { ...START, ...over.START },
-      LINE: { ...LINE, ...over.LINE },
+      START,
+      LINE,
     },
   );
 }

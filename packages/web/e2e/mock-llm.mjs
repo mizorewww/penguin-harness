@@ -29,7 +29,8 @@
  *    that conversation (scroll-follow-bounce.spec wheels up while each reply streams)
  *  - "still at rest test <n>" -> a finished reply whose kind goes round with <n>: prose, a table, a
  *    code block, a file the card under it lists, a picture without a size, a diagram
- *    (still-at-rest.spec parks a reader in a long conversation of them)
+ *    (still-at-rest.spec parks a reader in a long conversation of them, diagram-rest.spec asks for
+ *    the diagram)
  *  - "sticky rows test" -> thinking + three tool_use(exec_command) printing long runs of numbers
  *    (sticky-rows.spec scrolls an open output under the pinned group head and tool row)
  *  - last message has tool_result -> final text (turn 2)
@@ -44,6 +45,9 @@ const PAIR_LONG_ECHO =
   "the-exited-process-whose-command-line-runs-far-past-the-width-of-its-row-in-the-details-card";
 /** Background-subagent FAILURE prompt: the child session's every request is rejected 400, so its run fails after the retry ladder. */
 const SUBAGENT_FAIL_PROMPT = "Fail the TODO count on purpose";
+
+/** A child that asks for nothing and writes more than a screen (subagent-waits.spec reads it while its sibling asks). */
+const SUBAGENT_READER_PROMPT = "Read the release notes aloud";
 
 const PORT = Number(process.env.MOCK_PORT || 8931);
 
@@ -507,6 +511,52 @@ const server = http.createServer((req, res) => {
       return;
     }
 
+    // One of two subagents asks (subagent-waits.spec): the parent launches both in the background and
+    // ends its turn. The reader writes more than a screen and calls no tool; its sibling is the
+    // usual child, whose command asks under always-ask.
+    if (flat.includes("two subagents test")) {
+      if (!hasToolResult) {
+        [SUBAGENT_READER_PROMPT, SUBAGENT_PROMPT].forEach((prompt, i) =>
+          block(
+            res,
+            i,
+            { type: "tool_use", id: `toolu_two_${i}`, name: "run_subagent", input: {} },
+            [
+              {
+                type: "input_json_delta",
+                partial_json: JSON.stringify({
+                  prompt,
+                  description: prompt,
+                  run_in_background: true,
+                }),
+              },
+            ],
+          ),
+        );
+        messageStop(res, "tool_use", 25);
+        return;
+      }
+      block(res, 0, { type: "text", text: "" }, [
+        { type: "text_delta", text: "Both subagents are on their way." },
+      ]);
+      messageStop(res, "end_turn", 11);
+      return;
+    }
+    if (flat.includes(SUBAGENT_READER_PROMPT)) {
+      const sentence = "What changed, and what a person sees of it. ".repeat(6);
+      block(
+        res,
+        0,
+        { type: "text", text: "" },
+        Array.from({ length: 24 }, (_, n) => ({
+          type: "text_delta",
+          text: `Note ${n + 1}. ${sentence}\n\n`,
+        })),
+      );
+      messageStop(res, "end_turn", 900);
+      return;
+    }
+
     if (isSubagentTurn) {
       // Child turn 1: one tool call before reporting (see the header comment — the child needs
       // its own approval point for the nested-approval e2e). The command sleeps ~1s so the
@@ -782,9 +832,9 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    // Still-at-rest test case (still-at-rest.spec): replies of many heights, and in them what gets
-    // its height late: a table, a code block coloured after it is drawn, a card of files the server
-    // is asked about, a picture that says no size, a diagram.
+    // Still-at-rest test case (still-at-rest.spec, diagram-rest.spec): replies of many heights, and
+    // in them what gets its height late: a table, a code block coloured after it is drawn, a card of
+    // files the server is asked about, a picture that says no size, a diagram.
     const rest = isTitle ? null : /still at rest test (\d+)/.exec(lastFlat);
     if (rest) {
       const n = Number(rest[1]);

@@ -12,7 +12,8 @@
  * - Any other change: the arriving page comes up from a visible strength at once, and nothing stands.
  *   So does New chat becoming the conversation it created (the route is replaced).
  * - The mark is on before any page's layout effect runs, since one that measures starts the slots'
- *   own fades, and while the address is ahead of the layout there is no change yet.
+ *   own fades, and while the address is ahead of the layout there is no change yet. The shell is
+ *   told to stand from there on, and that it may change in the frame that shows the arriving page.
  * - After a first send there is a composer at full strength in every frame: a still picture of New
  *   chat's, inert, with its typed text, until the conversation draws its own; then only that one.
  * - A conversation that never draws one, or another change of page, lets the picture go.
@@ -24,7 +25,13 @@ import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "r
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComposerFooter } from "@prismshadow/penguin-library-session/web/chat/body/composer-footer";
 import type { OpenPage } from "@prismshadow/penguin-web/internal";
-import { pageOnScreen, pageSwitch, usePageSwitch } from "../page-workspace/page-switch";
+import {
+  pageOnScreen,
+  pageSwitch,
+  pageWaits,
+  subscribePageWaits,
+  usePageSwitch,
+} from "../page-workspace/page-switch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -74,6 +81,8 @@ function Area() {
         : null
   ) as OpenPage | null;
   usePageSwitch(area, unsettled ? undefined : current, pathname);
+  const drawn = useRef(current);
+  if (!unsettled) drawn.current = current;
   if (current) visited.current.add(current.id);
   const ids = [...visited.current].filter((id) => !deleted.includes(id));
   return h(
@@ -86,8 +95,8 @@ function Area() {
         {
           key: id,
           "data-workspace-page": id,
-          "data-pane": id === current?.id ? "full" : undefined,
-          inert: id !== current?.id,
+          "data-pane": id === drawn.current?.id ? "full" : undefined,
+          inert: id !== drawn.current?.id,
         },
         (id === "chat:new" || (id.startsWith("chat:") && loaded)) && foot(id),
         id.startsWith("chat:") && !loaded && h("div", { "data-slot": loading }),
@@ -225,21 +234,24 @@ describe("one conversation for another", () => {
     expect([waits(), stand()]).toEqual([false, []]);
   });
 
-  it("is shown with everything that moved in it at its end, but for what never ends", async () => {
+  it("is shown with what moved in it at its end, but for what never ends or has not begun", async () => {
     await opens();
-    const motion = (endTime: number) => ({
+    const motion = (endTime: number, delay = 0) => ({
       timeline: document.timeline,
-      effect: { getComputedTiming: () => ({ endTime }) },
+      effect: { getComputedTiming: () => ({ endTime, delay, localTime: 80 }) },
       finish: vi.fn(),
     });
     const [fade, spinner] = [motion(232), motion(Infinity)];
-    slot("chat:b").getAnimations = () => [fade, spinner] as unknown as Animation[];
+    const [late, begun] = [motion(300, 150), motion(300, 60)];
+    slot("chat:b").getAnimations = () => [fade, spinner, late, begun] as unknown as Animation[];
     await frame();
     expect(fade.finish).not.toHaveBeenCalled();
     load();
     await frame();
     expect(fade.finish).toHaveBeenCalledTimes(1);
+    expect(begun.finish).toHaveBeenCalledTimes(1);
     expect(spinner.finish).not.toHaveBeenCalled();
+    expect(late.finish).not.toHaveBeenCalled();
   });
 
   it("does not stand for one that has to fetch its messages: it is there from the first frame", async () => {
@@ -300,6 +312,26 @@ describe("one conversation for another", () => {
     unsettled = true;
     await visit("/chat/b");
     expect([mark(), waits()]).toEqual([undefined, false]);
+  });
+
+  it("has the shell stand with it, from the new address until the other is shown", async () => {
+    await mount("/chat/a");
+    expect(pageWaits()).toBe(false);
+    unsettled = true;
+    await visit("/chat/b");
+    expect(pageWaits()).toBe(true);
+    unsettled = false;
+    await visit("/chat/b");
+    expect([pageWaits(), stand()]).toEqual([true, ["chat:a"]]);
+    // The shell is told in the frame that shows the other, with nothing standing any more.
+    const told: unknown[] = [];
+    const off = subscribePageWaits(() => told.push([pageWaits(), stand()]));
+    await frame();
+    expect(told).toEqual([[false, []]]);
+    off();
+    // Nothing stands before a page of the app's own.
+    await visit("/agents");
+    expect(pageWaits()).toBe(false);
   });
 
   it("takes a conversation with a focused app docked beside it for the conversation", () => {
