@@ -73,6 +73,7 @@ import {
 } from "./outline-model";
 import { LiveSize, useLiveSize } from "@prismshadow/penguin-ui";
 import { tokenMs } from "../lib/motion-token";
+import { READER_JUMP } from "./stream-follow";
 
 /** Distance of the scrollspy "reading line" below the scrollport top: the entry whose anchor last crossed it counts as active. */
 const READING_LINE_PX = 96;
@@ -294,6 +295,7 @@ function washLanded(anchor: HTMLElement): void {
 /** Scrolls the stream to an entry's anchor and washes the landed-on message. */
 function jumpToAnchor(container: HTMLElement | null, id: number): void {
   if (!container) return;
+  container.dispatchEvent(new Event(READER_JUMP));
   const anchor = container.querySelector<HTMLElement>(`[data-outline-anchor="${id}"]`);
   if (!anchor) {
     container.dispatchEvent(new CustomEvent("penguin:outline-jump", { detail: { id } }));

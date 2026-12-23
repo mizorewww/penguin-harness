@@ -77,6 +77,7 @@ import { SessionWorkGroup, isWorkItem } from "./work-group";
 import { ElidedBodiesContext } from "./elided-body";
 import { HistoryTransferLine } from "./history-loading";
 import {
+  READER_JUMP,
   createStreamFollow,
   followToBottom,
   holdPlace,
@@ -148,14 +149,25 @@ const LANDING_SETTLE_MS = 1000;
 /** How long after a press or a key a move of the view can still be its doing: a click's jump, the glide of Page Up. */
 const HAND_OFF_MS = 300;
 /**
- * A press or a written key in the message box. It scrolls nothing here, so what the view does after
- * it is layout: a queued message that leaves makes the transcript shorter and longer again. Any
- * other key given there, a shortcut, can still move the transcript.
+ * Whether an input can scroll the transcript of `scroller`: one given in its frame, which holds the
+ * scrollbar and the outline too, a jump that says so (`READER_JUMP`), and a key that scrolls or
+ * moves the focus. After any other, a panel's button or one in the message box, the view moves by
+ * layout alone. `elsewhere`: a press or a key anywhere can bring something into view.
  */
-function inMessageBox(event: Event): boolean {
-  if (event.type === "wheel" || !(event.target instanceof Element)) return false;
-  if (event instanceof KeyboardEvent && !writesText(event)) return false;
-  return event.target.closest('[data-slot="prompt-input-dock"]') !== null;
+function canScroll(
+  event: Event,
+  scroller: Element | null,
+  elsewhere: { press: boolean; key: boolean },
+): boolean {
+  if (event.type === READER_JUMP) return event.target === scroller;
+  const at = event.target instanceof Element ? event.target : null;
+  if (at !== null && scroller !== null) {
+    const frame = scroller.closest('[data-slot="message-scroller"]') ?? scroller;
+    if (frame.contains(at)) return true;
+  }
+  if (!(event instanceof KeyboardEvent)) return elsewhere.press && event.type !== "wheel";
+  if (at?.closest("input, textarea, [contenteditable]") && writesText(event)) return false;
+  return elsewhere.key || event.key === "Tab" || SCROLL_KEYS.has(event.key);
 }
 /** How long the groups may go on opening or folding once a search has set them off. */
 const GROUPS_SETTLE_MS = 1000;
@@ -788,6 +800,8 @@ export const MessageStream = memo(function MessageStream({
   const revealedForFind = revealed !== null;
   const revealedForFindRef = useRef(revealedForFind);
   revealedForFindRef.current = revealedForFind;
+  const approvalsRef = useRef(ctx.pendingApprovals);
+  approvalsRef.current = ctx.pendingApprovals;
   const selectionMenu = useStreamSelectionMenu(onAddExcerpt, items, ctx);
   // Painted: the first frame after the conversation first showed messages; reset on hide and
   // unmount, so rows that joined while it was off screen are there when it comes back.
@@ -1355,7 +1369,10 @@ export const MessageStream = memo(function MessageStream({
       }, HAND_OFF_MS);
     };
     const onInput = (event: Event) => {
-      if (inMessageBox(event)) {
+      // The search's buttons and Enter bring a hit, the keys of an approval its card.
+      const press = revealedForFindRef.current;
+      const key = press || approvalsRef.current.size > 0;
+      if (!canScroll(event, scrollRef.current, { press, key })) {
         if (event.type === "pointerdown") pressed.current = false;
         letGo();
         return;
@@ -1372,8 +1389,7 @@ export const MessageStream = memo(function MessageStream({
       pressed.current = false;
       letGoSoon();
     };
-    // A keyboard shortcut or a click in the outline can also move the transcript.
-    for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+    for (const type of ["pointerdown", "keydown", "wheel", "touchstart", READER_JUMP]) {
       document.addEventListener(type, onInput, {
         capture: true,
         passive: true,

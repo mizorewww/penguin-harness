@@ -51,6 +51,9 @@ export interface ScrollMetrics {
   clientWidth?: number;
 }
 
+/** Sent to the scroller before a jump the reader asked for: its press may come from a menu elsewhere on the page. */
+export const READER_JUMP = "penguin:reader-jump";
+
 export interface StreamFollow {
   /** Whether the user's intent is to follow: auto-stick to bottom on streaming updates. */
   readonly stick: boolean;
