@@ -71,6 +71,9 @@ const STILL = 0.5;
  * takes many frames. `AT_ONCE` is how far the fold goes on while it does. */
 const LINE_IN = 1;
 const AT_ONCE = 0.01;
+/** Cuts nothing. A way with a clip in it is drawn by the page and one without by the compositor, which
+ * is ahead when the page is busy: beside a cut paragraph, the others of its transcript have one too. */
+const UNCUT = "inset(-100vh -100vw)";
 /** The browser paints all of what it moves, off screen too: what is taller than this many windows (a
  * transcript, a turn with all its steps) stays, and what it holds on screen is moved. */
 const TALL = 1.5;
@@ -380,6 +383,7 @@ export function carry(before: Snapshot, edge: Edge): Carried {
   /** How far off a part is with the edge at `fold`, if it is `off` now. */
   const aside = (off: number, fold: number) => (off * (fold - rest)) / (now - rest);
   const moved = new Map<Element, Move>();
+  let cutting = false;
   /** What a reply gains on the way stands under the last lines before it, wherever those are. */
   const join = (el: HTMLElement) => {
     const over = el.previousElementSibling;
@@ -391,7 +395,10 @@ export function carry(before: Snapshot, edge: Edge): Carried {
       y += moved.get(at!)?.y ?? 0;
     }
     moved.set(el, { el, x, y });
-    go(el, (fold) => ({ translate: `${aside(x, fold)}px ${aside(y, fold)}px` }));
+    go(el, (fold) => ({
+      translate: `${aside(x, fold)}px ${aside(y, fold)}px`,
+      ...(cutting && { clipPath: UNCUT }),
+    }));
   };
   const gains = new MutationObserver((records) => {
     for (const { addedNodes } of records)
@@ -473,6 +480,7 @@ export function carry(before: Snapshot, edge: Edge): Carried {
       translate: getComputedStyle(el).translate,
       cuts: more >= STILL && round === undefined ? [0, ...lineEnds(el)] : [],
     }));
+    cutting ||= own.some(({ cuts }) => cuts.length > 0);
     found.moves.forEach(({ el, x, y, more = 0, round }, i) => {
       const { translate, cuts } = own[i]!;
       const [ownX = "0px", ownY = "0px"] = translate === "none" ? [] : translate.split(" ");
@@ -483,9 +491,11 @@ export function carry(before: Snapshot, edge: Edge): Carried {
         const cut = cuts.find((end) => end >= lacks - LINE_IN - AT_ONCE / 2) ?? cuts.at(-1)!;
         return `inset(-4px -100vw ${cut}px)`;
       };
+      const transcript = el.closest(TRANSCRIPT);
+      const uncut = cutting && transcript !== null;
       const at = (fold: number) => ({
         translate: `calc(${ownX} + ${aside(x, fold)}px) calc(${ownY} + ${aside(y, fold)}px)`,
-        ...(more >= STILL && { clipPath: clip(aside(more, fold)) }),
+        ...(more >= STILL ? { clipPath: clip(aside(more, fold)) } : uncut && { clipPath: UNCUT }),
       });
       // Turned back, the fold can go on past where this one began.
       const most = Math.max(aside(more, 0), aside(more, 1));
@@ -495,7 +505,6 @@ export function carry(before: Snapshot, edge: Edge): Carried {
         .map((lacks) => rest + ((now - rest) * lacks) / more);
       go(el, at, bends);
       moved.set(el, found.moves[i]!);
-      const transcript = el.closest(TRANSCRIPT);
       for (let box = el; transcript !== null && box !== transcript; box = box.parentElement!)
         gains.observe(box.parentElement!, { childList: true });
     });
