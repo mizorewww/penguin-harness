@@ -54,12 +54,16 @@ function film({ scroller, backAfter }) {
   return new Promise((done) => {
     const frames = [];
     let folded = 0;
+    let since = 0;
     const frame = () => {
       const behind = new ResizeObserver(() => {
         behind.disconnect();
         frames.push(read());
         folded = shell.hasAttribute("data-folding") ? 0 : folded + 1;
-        if (folded > 20) done(frames);
+        if (folded === 0) since = performance.now();
+        // A second is enough where a frame takes one: the reply goes on, and each takes longer.
+        if (folded > 20 || (folded > 3 && since > 0 && performance.now() - since > 1000))
+          done(frames);
         else requestAnimationFrame(frame);
       });
       behind.observe(shell);
