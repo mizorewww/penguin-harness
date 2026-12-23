@@ -112,7 +112,7 @@ export function WaitingLine({ onNavigate }: { onNavigate?: (() => void) | undefi
   } as const;
   const fading = {
     inert: gone,
-    className: cn("transition-opacity duration-150", gone && "opacity-0"),
+    className: cn("transition-opacity duration-(--duration-state)", gone && "opacity-0"),
   };
   return (
     <Fold
