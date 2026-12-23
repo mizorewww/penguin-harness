@@ -367,6 +367,7 @@ export function SessionToolCall({ item, ctx }: { item: ToolCallItem; ctx: Stream
                     },
                   }
                 : {}),
+              asked: pending,
               onDecide: (decision) => ctx.onApprove(item.toolCallId, decision, ctx.origin),
               labels: { allow: S.chat.approve, deny: S.chat.deny },
             }

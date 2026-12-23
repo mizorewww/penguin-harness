@@ -14,7 +14,8 @@
  * in the buttons' own row, that the call starts further up, with a press that brings its start.
  *
  * The buttons are words at every breakpoint: an action a person presses reads as "Allow" and
- * "Deny", never as a glyph. Both stay disabled while the decision is being submitted.
+ * "Deny", never as a glyph. Both stay disabled while the decision is being submitted. A press
+ * answers once the question has stood in one place for a moment (stood.ts).
  *
  * The amber band names its tone as a notice does and declares itself a tone surface, so on a
  * custom background its tint thins over the image the way a notice's does (wallpaper.css).
@@ -33,6 +34,7 @@ import { ICONS } from "../../icons/icons";
 import { ExactInline, ExactText } from "../../content/exact-text/exact-text";
 import type { ExactLine } from "../../content/exact-text/exact-text";
 import { useUiStrings } from "../../../strings";
+import { EARLY_RING, useStood } from "./stood";
 
 export type ApprovalChoice = "allow" | "deny";
 
@@ -45,14 +47,18 @@ export interface ApprovalLabels {
 export function ApprovalButtons({
   onDecide,
   labels,
+  counts = () => true,
 }: {
   /** Submits the decision; the buttons stay disabled until it settles. */
   onDecide: (decision: ApprovalChoice) => Promise<void>;
   labels: ApprovalLabels;
+  /** Asked at every press: whether it is an answer already (`useStood`). */
+  counts?: () => boolean;
 }) {
   const [busy, setBusy] = useState(false);
 
   const decide = async (decision: ApprovalChoice) => {
+    if (!counts()) return;
     setBusy(true);
     try {
       await onDecide(decision);
@@ -63,12 +69,39 @@ export function ApprovalButtons({
 
   return (
     <div className="flex items-center gap-2">
-      <Button size="sm" variant="primary" disabled={busy} onClick={() => void decide("allow")}>
+      <Button
+        size="sm"
+        variant="primary"
+        data-decision="allow"
+        disabled={busy}
+        onClick={() => void decide("allow")}
+      >
         {labels.allow}
       </Button>
-      <Button size="sm" disabled={busy} onClick={() => void decide("deny")}>
+      <Button size="sm" data-decision="deny" disabled={busy} onClick={() => void decide("deny")}>
         {labels.deny}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * The two buttons on their own, where the call stands somewhere else: they hold a press back like
+ * the block's. `asked` is the question; another one starts its time anew.
+ */
+export function StandingApprovalButtons({
+  asked,
+  ...buttons
+}: {
+  asked: unknown;
+  onDecide: (decision: ApprovalChoice) => Promise<void>;
+  labels: ApprovalLabels;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const counts = useStood(row, asked);
+  return (
+    <div ref={row} tabIndex={-1} className={`w-fit rounded-md outline-none ${EARLY_RING}`}>
+      <ApprovalButtons {...buttons} counts={counts} />
     </div>
   );
 }
@@ -100,6 +133,8 @@ export interface ApprovalRequest {
   warnings?: readonly string[];
   /** Why the call asks when the person's approval mode would not have: the line, and its hover explanation. */
   reason?: { text: string; hint?: string };
+  /** The question itself: the same call asked again is another one, and a press waits anew. */
+  asked?: unknown;
   onDecide: (decision: ApprovalChoice) => Promise<void>;
   labels: ApprovalLabels;
 }
@@ -225,10 +260,12 @@ export function ApprovalBlock({
   said,
   warnings = [],
   reason,
+  asked,
   onDecide,
   labels,
 }: ApprovalBlockProps) {
   const block = useRef<HTMLDivElement>(null);
+  const counts = useStood(block, asked, HEAD);
   return (
     <div
       ref={block}
@@ -236,7 +273,7 @@ export function ApprovalBlock({
       tabIndex={-1}
       data-wallpaper-surface="tone"
       data-tone="warning"
-      className="space-y-2 border-t border-line-muted bg-tone-attention-bg px-3 py-2 outline-none"
+      className={`space-y-2 border-t border-line-muted bg-tone-attention-bg px-3 py-2 outline-none ${EARLY_RING}`}
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 break-all rounded-md bg-surface px-1.5 py-0.5 font-mono text-xs font-semibold text-fg">
@@ -271,7 +308,7 @@ export function ApprovalBlock({
         </NoteLine>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <ApprovalButtons onDecide={onDecide} labels={labels} />
+        <ApprovalButtons onDecide={onDecide} labels={labels} counts={counts} />
         <RequestStart block={block} />
       </div>
     </div>

@@ -33,13 +33,13 @@ import {
 
 import { visibleLines } from "@prismshadow/penguin-core/interfaces";
 import {
-  ApprovalButtons,
   Button,
   Card,
   CopyButton,
   ExactInline,
   Input,
   Segmented,
+  StandingApprovalButtons,
   StreamingCaret,
   Text,
 } from "@prismshadow/penguin-ui";
@@ -241,7 +241,8 @@ function itemContent(row: TryItemRow, live: boolean, onApprove: ApiTryViewProps[
           )}
           {approval?.pending === true && (
             <div className="mt-2">
-              <ApprovalButtons
+              <StandingApprovalButtons
+                asked={approval.toolCallId}
                 labels={{ allow: S.chat.approve, deny: S.chat.deny }}
                 onDecide={(decision) => onApprove(approval.toolCallId, decision)}
               />
