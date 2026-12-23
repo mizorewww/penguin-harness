@@ -85,7 +85,10 @@ async function setUp(page, width) {
   return project;
 }
 
-/** Opens a new conversation beside the sidebar and has a reply of 80 paragraphs written into it. */
+/**
+ * Opens a new conversation beside the sidebar and has a reply written into it, which goes on until
+ * the returned function is called: a slow machine takes longer to the fold than any fixed reply.
+ */
 async function startWriting(page, project, folded) {
   const made = await page.request.post(`${project}/agents/default_agent/sessions`, {
     data: { ...MODEL, approvalMode: "allow-all" },
@@ -95,9 +98,15 @@ async function startWriting(page, project, folded) {
   const box = page.locator('[data-pane] [data-slot="composer"] textarea');
   await expect(box).toBeVisible();
   await foldSidebar(page, folded);
-  await box.fill("scroll bounce test");
+  await box.fill("scroll bounce test without an end");
   await page.keyboard.press("Enter");
-  await expect(page.getByText(/^Paragraph 20\./)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/^Paragraph 20\./)).toBeAttached({ timeout: 60_000 });
+  return async () => {
+    const at = `${BASE}/api/sessions/${session.sessionId}`;
+    const { session: now } = await (await page.request.get(at)).json();
+    expect(now.status, "the reply goes on until it is stopped").toBe("running");
+    await expect(await page.request.post(`${at}/abort`, { data: {} })).toBeOK();
+  };
 }
 
 const WAYS = [
@@ -112,13 +121,14 @@ for (const width of [1440, 820])
       test.setTimeout(180_000);
       const project = await setUp(page, width);
       for (const up of [false, true]) {
-        await startWriting(page, project, folded);
+        const stop = await startWriting(page, project, folded);
         if (up) {
           await page.locator(SCROLLER).hover();
           await page.mouse.wheel(0, -500);
           await page.waitForTimeout(400);
         }
         const frames = await page.evaluate(film, { scroller: SCROLLER, backAfter });
+        await stop();
 
         const seen = new Set(frames.flat().map((part) => part.name));
         if (!up)
@@ -158,7 +168,7 @@ for (const [name, folded] of [
   test(`no text is cut off beside its column as the sidebar ${name}`, async ({ page }) => {
     test.setTimeout(120_000);
     const project = await setUp(page, 1440);
-    await startWriting(page, project, folded);
+    const stop = await startWriting(page, project, folded);
     // So slow that the text is still far from its column when the picture is taken.
     await page.addStyleTag({
       content: ":root { --duration-spring-spatial-default: 20s !important; }",
@@ -173,6 +183,7 @@ for (const [name, folded] of [
       return { x: folded ? left - 60 : right + 4, y: view.getBoundingClientRect().top + 60 };
     }, folded);
     const strip = await page.screenshot({ clip: { x, y, width: 56, height: 400 } });
+    await stop();
     const ink = await page.evaluate(
       async (png) => {
         const image = await createImageBitmap(await (await fetch(png)).blob());
