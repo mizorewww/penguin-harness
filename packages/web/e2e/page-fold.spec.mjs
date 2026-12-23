@@ -219,10 +219,11 @@ function partsOfPage(STILL) {
           off.push(`the line of ${nameOf(el)} ends ${(end - was.end) | 0} px off`);
       }
       // What the page shows since then (its lines are fewer now) is on the page, not on the sidebar.
+      // One sees it from where the page is cut.
       const edge = cardEdge();
       for (const [el, is] of now)
         if (is !== null && before.get(el) === undefined && is.left < edge - STILL)
-          off.push(`${nameOf(el)} lies over the sidebar`);
+          if (windowOf(el).left < edge - STILL) off.push(`${nameOf(el)} lies over the sidebar`);
       if (!wasCut && cutShort()) off.push("the conversation's title is cut short");
       // Lines that wrap to more have no room yet: they are not drawn over what is under them.
       for (const el of document.querySelectorAll('[data-slot="markdown"] > p')) {
