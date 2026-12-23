@@ -21,10 +21,10 @@ export const LATE_REPORT_MS = 60_000;
 /** A notice off a page's message, or null when it is not one. */
 function finishedNotice(value: unknown): FinishedNotice | null {
   if (typeof value !== "object" || value === null) return null;
-  const { sessionId, title, body } = value as Record<string, unknown>;
+  const { sessionId, title, body, silent } = value as Record<string, unknown>;
   if (typeof sessionId !== "string" || !/^[\w-]{1,200}$/.test(sessionId)) return null;
   if (typeof title !== "string" || typeof body !== "string") return null;
-  return { sessionId, title, body };
+  return { sessionId, title, body, silent: silent === true };
 }
 
 export interface NoticeDeps<W, Event> {
@@ -37,7 +37,7 @@ export interface NoticeDeps<W, Event> {
   /** The path of the page a window shows. */
   pathOf(window: W): string;
   /** Shows a notification and returns what takes it away. */
-  raise(text: { title: string; body: string }, clicked: () => void): () => void;
+  raise(notice: Omit<FinishedNotice, "sessionId">, clicked: () => void): () => void;
   /** Brings a window forward, whatever state it is in. */
   bringForward(window: W): void;
   /** Brings the main window forward, and in it the conversation. */
@@ -70,7 +70,7 @@ export function installNotices<W, Event>(ipc: NoticeIpc<Event>, deps: NoticeDeps
     const page = deps.ownPage(event);
     const notice = finishedNotice(value);
     if (page === null || notice === null) return;
-    const { sessionId, title, body } = notice;
+    const { sessionId, ...told } = notice;
     const last = finishes.get(sessionId);
     const at = deps.now();
     if (last !== undefined && !last.by.has(page) && at - last.at < LATE_REPORT_MS) {
@@ -81,7 +81,7 @@ export function installNotices<W, Event>(ipc: NoticeIpc<Event>, deps: NoticeDeps
     if (!deps.watched()) {
       // One notification for a conversation: the newer takes the older one's place.
       takeAway();
-      takeAway = deps.raise({ title, body }, () => open(sessionId));
+      takeAway = deps.raise(told, () => open(sessionId));
     }
     finishes.set(sessionId, { at, by: new WeakSet([page]), takeAway });
   });

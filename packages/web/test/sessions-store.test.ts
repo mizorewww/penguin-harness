@@ -96,6 +96,15 @@
  *   and neither does a Session deleted or archived while it was asking.
  * - Names the servers it could not ask.
  *
+ * Who waits for the person:
+ * - A list that is read names all who wait, longest first, those below its page included, and its
+ *   page stays what the server served. One that starts to wait and has no row is looked up once.
+ * - One of another Project is not looked up, or, where its server does not say whose it is, says
+ *   nothing here and is not held against it: open its Project, and it joins the list as it runs.
+ * - One the person archived waits like any other and is no row; one a program opened does not.
+ * - What was heard after a list or a row was asked for stands over what that answer says; a later
+ *   list settles what was missed, but for a machine that does not answer.
+ *
  * Live statuses:
  * - A session_state for a Session no loaded page holds is remembered without inventing a
  *   row, the run's end included; a loaded row's own status wins over an older remembered one.
@@ -133,7 +142,9 @@ import {
   matchesSessionQuery,
   sessionCategory,
   workspaceGroupKey,
+  waitsForPerson,
 } from "../src/lib/session-grouping";
+import { waitingSessions } from "../src/lib/waiting-sessions";
 import { forgetSessionMachines, machineForSession } from "../src/lib/session-machines";
 import { cachedMachineSessions, rememberMachineSessions } from "../src/lib/machine-cache";
 import {
@@ -197,7 +208,12 @@ const serve: FetchHandler = (request) => {
         };
       return { agentId: entry.agentId, ok: true, ...answer };
     });
-    return json({ results });
+    // Beside the pages, all that wait (the server's waitingForPerson).
+    const waiting = [...served]
+      .filter(([k]) => k.startsWith(`${request.machine ?? ""}|`))
+      .flatMap(([, rows]) => rows)
+      .filter(waitsForPerson);
+    return json({ results, waiting });
   }
   const agentId = /\/agents\/([^/]+)\/sessions$/.exec(request.path)?.[1] ?? "";
   const k = key(request.machine, decodeURIComponent(agentId));
@@ -1164,6 +1180,170 @@ describe("a search over every conversation", () => {
     // The announced change lands on its own timer: let it, and the reload it asks for.
     fetch.requests.length = 0;
     await vi.waitFor(() => expect(fetch.requests).not.toHaveLength(0));
+  });
+});
+
+describe("who waits for the person", () => {
+  const NOW = "2026-12-20T10:00:00.000Z";
+  type Store = ReturnType<typeof boot>;
+  const waiting = (store: Store) =>
+    waitingSessions(store.getState().sessions, store.getState().waits).map((s) => s.sessionId);
+  /** The user channel's word on one Session; a server older than the field does not say whose it is. */
+  const says = (store: Store, sessionId: string, count: number, projectId?: string) =>
+    applyUserEvent(
+      store,
+      [],
+      {
+        type: "session_approvals",
+        sessionId,
+        count,
+        ...(projectId !== undefined ? { projectId } : {}),
+        ...(count > 0 ? { since: NOW } : {}),
+      },
+      () => undefined,
+    );
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+  /** Twelve in one folder, the newest first: two more than a page holds. */
+  const twelve = (pendingApprovalCount: number) =>
+    activeRun("r", 12, { over: () => ({ pendingApprovalCount }) });
+
+  it("a list that is read names them all, also below its page, the longest waiting first", async () => {
+    const rows = twelve(1);
+    served.set(key(null, "a1"), rows);
+    const store = boot();
+    await store.getState().reload();
+    expect(waiting(store)).toEqual(rows.map((s) => s.sessionId).reverse());
+    // The page and its cursor are as the server served them.
+    expect(ids(store)).toEqual(rows.slice(0, SIDEBAR_PAGE_SIZE).map((s) => s.sessionId));
+
+    await store.getState().loadMoreFor(["a1"]);
+    expect(ids(store)).toHaveLength(12);
+    expect(waiting(store)).toHaveLength(12);
+  });
+
+  it("one below the page that starts to wait is found, once, and joins no page", async () => {
+    const rows = twelve(0);
+    const last = rows.at(-1)!;
+    served.set(key(null, "a1"), rows);
+    const store = boot();
+    await store.getState().reload();
+    last.pendingApprovalCount = 1;
+    says(store, last.sessionId, 1, "p");
+    says(store, last.sessionId, 1, "p");
+    await vi.waitFor(() => expect(waiting(store)).toEqual([last.sessionId]));
+    says(store, last.sessionId, 2, "p");
+    expect(store.getState().waits[0]).toMatchObject({ pendingApprovalCount: 2, waitingSince: NOW });
+    expect(sessionLookups()).toHaveLength(1);
+    expect(ids(store)).toHaveLength(SIDEBAR_PAGE_SIZE);
+
+    store.getState().setTitle(last.sessionId, "Its title came late");
+    expect(store.getState().waits[0]!.title).toBe("Its title came late");
+    says(store, last.sessionId, 0, "p");
+    expect(waiting(store)).toEqual([]);
+  });
+
+  it("one heard of while another Project is open is a row of its own Project once it runs there", async () => {
+    served.set(key(null, "a1"), [session("x", { projectId: "q", pendingApprovalCount: 1 })]);
+    const store = boot();
+    says(store, "x", 1, "q");
+    expect(sessionLookups()).toEqual([]);
+    // Its server does not say whose it is: it is looked up, and is not this Project's.
+    says(store, "x", 1);
+    await vi.waitFor(() => expect(sessionLookups()).toHaveLength(1));
+    await flush();
+    expect(waiting(store)).toEqual([]);
+
+    store.setState({ projectId: "q", sessions: [], waits: [], pageState: new Map() });
+    const runs = { ...sessionState("x", NOW), projectId: "q" } as ServerEvent;
+    applyUserEvent(store, [], runs, () => undefined);
+    await vi.waitFor(() => expect(ids(store)).toEqual(["x"]));
+    expect(waiting(store)).toEqual(["x"]);
+  });
+
+  it("one the person archived waits beside the rows; one a program opened does not", async () => {
+    const mine = session("mine", { source: "user", archived: true });
+    const scheduled = session("scheduled", { source: "schedule", archived: true });
+    served.set(key(null, "a1"), [mine, scheduled]);
+    const store = boot();
+    // Each ran, and was looked up as no row of this list, before it asked.
+    await Promise.all(["mine", "scheduled"].map((id) => adopted(store, id, null, NOW)));
+    mine.pendingApprovalCount = scheduled.pendingApprovalCount = 1;
+    says(store, "mine", 1, "p");
+    says(store, "scheduled", 1, "p");
+    await vi.waitFor(() => expect(waiting(store)).toEqual(["mine"]));
+    expect(ids(store)).toEqual([]);
+  });
+
+  it("one that starts to wait while its row is on its way is listed as waiting", async () => {
+    // What is read here was read before it asked: no wait in it.
+    served.set(key(null, "a1"), [session("fresh", { lastActiveAt: NOW })]);
+    const store = boot();
+    applyUserEvent(store, [], sessionState("fresh", NOW), () => undefined);
+    says(store, "fresh", 2, "p");
+    await vi.waitFor(() => expect(ids(store)).toEqual(["fresh"]));
+    await flush();
+    expect(store.getState().sessions[0]).toMatchObject({
+      pendingApprovalCount: 2,
+      waitingSince: NOW,
+    });
+    expect(sessionLookups()).toHaveLength(1);
+  });
+
+  it("a list read before one started to wait does not take the wait back", async () => {
+    served.set(key(null, "a1"), [session("a"), session("b", { pendingApprovalCount: 1 })]);
+    const store = boot();
+    await store.getState().reload();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    fetch.answer(async (request) => {
+      const page = await serve(request);
+      await gate;
+      return page;
+    });
+    const reloading = store.getState().reload();
+    says(store, "a", 1, "p");
+    says(store, "b", 0, "p");
+    release();
+    await reloading;
+    expect(waiting(store)).toEqual(["a"]);
+    // Asked for after them, a list has the last word.
+    await store.getState().reload();
+    expect(waiting(store)).toEqual(["b"]);
+  });
+
+  it("a later list settles what was missed, but for a machine that does not answer", async () => {
+    const asks = { source: "user", archived: true, pendingApprovalCount: 1 } as const;
+    const here = session("here", asks);
+    const there = session("there", asks);
+    // The open one, archived: held as a row, though no page serves it.
+    const open = session("open", asks);
+    served.set(key(null, "a1"), [here, open]);
+    served.set(key("M1", "a1"), [there]);
+    const store = boot(["M1"]);
+    await store.getState().reload();
+    store.getState().add(open);
+    expect(waiting(store).sort()).toEqual(["here", "open", "there"]);
+    expect(machineForSession("there")).toBe("M1");
+
+    // All were answered while this window heard nothing (asleep); M1 cannot be asked yet.
+    for (const s of [here, there]) s.pendingApprovalCount = 0;
+    served.set(key(null, "a1"), [here, { ...open, pendingApprovalCount: 0 }]);
+    served.delete(key("M1", "a1"));
+    await store.getState().reload();
+    expect(waiting(store)).toEqual(["there"]);
+
+    // It answers again (and is asked no more once this test is over).
+    served.set(key("M1", "a1"), [there]);
+    await store.getState().reload();
+    expect(waiting(store)).toEqual([]);
+  });
+
+  it("one that is deleted waits no longer", async () => {
+    served.set(key(null, "a1"), twelve(1));
+    const store = boot();
+    await store.getState().reload();
+    store.getState().remove("r-11");
+    expect(waiting(store)[0]).toBe("r-10");
   });
 });
 

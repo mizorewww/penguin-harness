@@ -30,7 +30,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Location } from "react-router";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
 import { PageWorkspace } from "../lib/page-workspace";
 import { usePageWorkspace } from "../lib/page-workspace-context";
 import * as dock from "@prismshadow/penguin-library-session/web";
@@ -84,6 +84,9 @@ import { useWindowMaterial } from "./window-material";
 import { CornerCount } from "../components/ui/corner-mark";
 import { useDesktopMenu } from "./desktop-menu";
 import { ControlIcon } from "./sidebar/nav-icon";
+import { WaitingIcon, WaitingStatus, waitingWords } from "./sidebar/waiting-line";
+import { useWaitingSessions } from "../state/use-waiting-sessions";
+import type { NavNote } from "../lib/nav-note";
 
 /** The pinned sidebar's width until the reader drags its edge. */
 const DEFAULT_SIDEBAR_WIDTH = "20rem";
@@ -343,6 +346,7 @@ function ShellLayout({ renderRoute }: LayoutProps) {
           />
         </>
       )}
+      <WaitingStatus />
       {!fullScreen && <WindowNav />}
       <AppShellBody>
         <ShellCard recessed={recessed} alone={fullScreen} />
@@ -362,10 +366,10 @@ function ShellLayout({ renderRoute }: LayoutProps) {
         )}
         {/* Clear over a wallpaper, so the image shows behind the page (the UI package's
               wallpaper rules, keyed on `.ui-shell[data-wallpaper]`, clear the surfaces inside). */}
-        <SidebarInset
+        <PageInset
           render={<div />}
           data-has-banner={bannerMounted ? "" : undefined}
-          data-phone-count={column.menuNote?.count ? "" : undefined}
+          noted={(column.menuNote?.count ?? 0) > 0}
           className={cn(
             "min-h-0 overflow-hidden",
             background.image === null ? "bg-background" : "bg-transparent",
@@ -375,12 +379,7 @@ function ShellLayout({ renderRoute }: LayoutProps) {
                 is the combined one — naming one of two updates would point at the wrong trail.
                 Both trails continue inside the sheet's sidebar (the Agents entry, the user row's
                 App info entry). */}
-          {!fullScreen && (
-            <PhoneTopBar
-              label={column.menuNote !== null ? `${menuName} · ${column.menuNote.text}` : menuName}
-              waiting={column.menuNote?.count ?? 0}
-            />
-          )}
+          {!fullScreen && <PhoneTopBar name={menuName} note={column.menuNote} />}
 
           {/* Initial-password notice banner (seed/admin-set password): disappears once
                 passwordIsInitial clears after a successful change. Hidden in the desktop shell's own
@@ -435,7 +434,7 @@ function ShellLayout({ renderRoute }: LayoutProps) {
               ({ id, Component, area }) => area === "page" && <Component key={id} />,
             )}
           />
-        </SidebarInset>
+        </PageInset>
       </AppShellBody>
       {/* The update flow's owner (its polling and toasts; the account menu's App info row and
             the update button open Settings › About) and the one-time notice after an update. */}
@@ -594,26 +593,54 @@ function SidebarColumn() {
 }
 
 /**
+ * The page's side of the shell. While the phone's menu button wears a mark beside its icon (a
+ * conversation that waits, or a count: `noted`), a page's own header leaves it more room. Its own
+ * component, so that a conversation's news renders this box and not the whole shell.
+ */
+function PageInset({ noted, ...props }: ComponentProps<typeof SidebarInset> & { noted: boolean }) {
+  const marked = useWaitingSessions().length > 0 || noted;
+  return <SidebarInset data-phone-count={marked ? "" : undefined} {...props} />;
+}
+
+/**
  * The phone's top bar, the app-shell block's `AppShellHeader md:hidden`: the trigger that opens
  * the sidebar's sheet, and the product's name. The trigger is named after what the sidebar lists,
- * and its dot says (in that name) that something inside waits.
+ * and its mark says (in that name) that something inside waits: the hourglass while a conversation
+ * asks the person for an approval, otherwise how many other things do.
  *
  * A page that draws its own header at the top of the page marks it `data-phone-bar` and leaves
- * room at its start (`max-md:ps-11`, or `ps-19` while the trigger has a count, keyed on the same
+ * room at its start (`max-md:ps-11`, or `ps-19` while the trigger has a mark, keyed on the same
  * condition): the bar then draws no bar of its own, only the trigger, laid over that header's
  * leading edge, so the phone shows one bar (a chat's title and actions after the trigger) instead
  * of two stacked. With the initial-password banner between them the bar stays a bar, since the
  * page's header is no longer at the top. The trigger stays first in the reading and tab order
  * either way.
  */
-function PhoneTopBar({ label, waiting }: { label: string; waiting: number }) {
+function PhoneTopBar({ name, note }: { name: string; note: NavNote | null }) {
+  const waiting = waitingWords(useWaitingSessions());
+  // One mark, one note: the hourglass stands in the count's place.
+  const label = [name, waiting ?? note?.text ?? null].filter((part) => part !== null).join(" · ");
+  const count = note?.count ?? 0;
   return (
     <AppShellHeader className="h-12 gap-2 border-b bg-background px-2 md:hidden in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:absolute in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:start-0 in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:top-0 in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:w-auto in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:border-transparent in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:bg-transparent in-[[data-slot=sidebar-inset][data-has-phone-bar]:not([data-has-banner])]:pe-0">
-      <SidebarTrigger aria-label={label} className={cn(waiting > 0 && "w-auto gap-1 px-1.5")}>
+      <SidebarTrigger
+        aria-label={label}
+        className={cn((waiting !== null || count > 0) && "w-auto gap-1 px-1.5")}
+      >
         <ControlIcon icon={PanelLeftOpenIcon} />
         {/* Beside the icon: over this small button it would cover it. As wide as "99+" for any
             number, so the title after it keeps its place while the number changes. */}
-        {waiting > 0 && <CornerCount count={waiting} className="static min-w-7 anim-fade" />}
+        {waiting !== null ? (
+          <span
+            aria-hidden
+            data-slot="waiting-mark"
+            className="flex min-w-7 justify-center anim-fade"
+          >
+            <WaitingIcon />
+          </span>
+        ) : (
+          count > 0 && <CornerCount count={count} className="static min-w-7 anim-fade" />
+        )}
       </SidebarTrigger>
       {/* The name fades out as a page's own header takes the bar's place, and back in when it
           goes (`display` waits for the fade: allow-discrete). */}

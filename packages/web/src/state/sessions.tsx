@@ -73,6 +73,7 @@ import type {
   SessionBackgroundTasks,
   SessionBatchPageRequest,
   SessionBatchResult,
+  SessionsBatchResponse,
   SessionCategory,
   SessionCategoryCounts,
   SessionInfo,
@@ -117,6 +118,7 @@ import {
   matchesSessionQuery,
   sessionCategory,
   splitPage,
+  waitsForPerson,
   workspaceGroupKey,
   workspaceGroupMachine,
   workspaceGroupQuery,
@@ -130,6 +132,7 @@ import {
   scopedValue,
   type Scoped,
 } from "../lib/project-scope";
+import { waitingSessions } from "../lib/waiting-sessions";
 import { useProject } from "./project";
 
 /** A reload this server answered nothing to is tried again after this, doubling up to the ceiling. */
@@ -149,6 +152,12 @@ interface SessionsContextValue {
    * those are in — the sidebar draws only its own (isSidebarRow).
    */
   sessions: SessionInfo[];
+  /**
+   * The Project's conversations that wait for the person's approval, the one that has waited longest
+   * first: also those no page has loaded, and the ones they archived. The one account of who waits,
+   * whatever shows it.
+   */
+  waiting: readonly SessionInfo[];
   /** agentId → that Agent's loaded Session list, most recently active first (empty array if none). */
   byAgent: ReadonlyMap<string, SessionInfo[]>;
   /** agentId → per-category totals from the last list fetch (the sidebar reads `active`; kept in step locally on add / remove / archive toggles). */
@@ -445,6 +454,12 @@ interface SessionsStoreState {
 
   sessions: SessionInfo[];
   /**
+   * The Project's conversations known to wait for the person, listed or not. Apart from the rows, so
+   * that the pages, their cursors and their totals stay as the server served them; of one that has
+   * a row too, the row counts (`waitingSessions`).
+   */
+  waits: readonly SessionInfo[];
+  /**
    * Ids this client deleted during the page's lifetime (see isDeleted). Deliberately kept
    * OUTSIDE the rendered state: it must not be read as "the list changed", and nothing
    * renders from it — consumers only ask whether a specific id is in it.
@@ -511,11 +526,17 @@ interface SessionsStoreState {
    */
   setBackgroundTasks: (sessionId: string, tasks: SessionBackgroundTasks | undefined) => void;
   /**
-   * Live count of tool calls waiting for approval on one row, from the user channel's
-   * `session_approvals`. The row's approvals mark reads it, so a Session that starts waiting
-   * while another one is open is marked at once instead of at the next list fetch.
+   * Live count of tool calls waiting for approval on one row, and since when the oldest waits, from
+   * the user channel's `session_approvals`. The row's approvals mark reads it, so a Session that
+   * starts waiting while another one is open is marked at once instead of at the next list fetch.
    */
-  setPendingApprovals: (sessionId: string, count: number) => void;
+  setPendingApprovals: (sessionId: string, count: number, since?: string) => void;
+  /**
+   * A Session started to wait and nothing here holds it: one lookup on `source`, and it joins
+   * `waits` when it is this Project's and waits for the person. It never becomes a row. Settles once
+   * the lookup has; never rejects.
+   */
+  findWaiting: (sessionId: string, source: string | null) => Promise<void>;
 }
 
 /**
@@ -593,6 +614,8 @@ type PageAnswer = {
     hasMore: boolean;
   }>;
   answered: boolean;
+  /** On a source's first page: its conversations that wait (SessionsBatchResponse). */
+  waiting?: readonly SessionInfo[];
 };
 
 /**
@@ -647,14 +670,19 @@ async function askPages(
   requests: SessionBatchPageRequest[],
   source: string | null,
   signal?: AbortSignal,
-): Promise<SessionBatchResult[]> {
+): Promise<SessionsBatchResponse> {
   const batches: SessionBatchPageRequest[][] = [];
   for (let i = 0; i < requests.length; i += BATCH_MAX)
     batches.push(requests.slice(i, i + BATCH_MAX));
   const answers = await Promise.all(
     batches.map((batch) => api.batchSessions(projectId, batch, source, signal)),
   );
-  return answers.flatMap((answer) => answer.results);
+  // Each part names the same conversations that wait, whatever pages it holds.
+  const waiting = answers[0]?.waiting;
+  return {
+    results: answers.flatMap((answer) => answer.results),
+    ...(waiting !== undefined ? { waiting } : {}),
+  };
 }
 
 /**
@@ -701,6 +729,26 @@ export function createSessionsStore() {
   let opened: string | null = null;
   /** Per search under way, the ids whose listing changed since it asked: its answer is out of date about them. */
   const searching = new Set<Set<string>>();
+  /**
+   * The last word of `session_approvals` on each Session, listed or not. A page or a lookup asked for
+   * before that word may have been read before it too, and does not undo it (`withWait`). Bounded
+   * like `declined`.
+   */
+  let waitSeq = 0;
+  const waitsHeard = new Map<string, { at: number; count: number; since: string | undefined }>();
+  const heardSince = (sessionId: string, askedAt: number) => {
+    const heard = waitsHeard.get(sessionId);
+    return heard !== undefined && heard.at > askedAt ? heard : null;
+  };
+  /** `session`, read by a request that started at `askedAt`, with what was heard since. */
+  const withWait = (session: SessionInfo, askedAt: number): SessionInfo => {
+    const heard = heardSince(session.sessionId, askedAt);
+    return heard === null
+      ? session
+      : { ...session, pendingApprovalCount: heard.count, waitingSince: heard.since };
+  };
+  /** Ids `findWaiting` is looking up. */
+  const findingWait = new Set<string>();
   /** Listing changes gathered for the next flush, by Session id: the last word on an id wins. */
   const pendingListing = new Map<string, ListingChange>();
   let listingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -886,8 +934,14 @@ export function createSessionsStore() {
         gen += 1;
         if (reloadsInFlight > 0) fetchUnheld = true;
       }
+      const byId = new Map(changes.map((change) => [change.sessionId, change.kind]));
       set({
         sessions: rows,
+        waits: get().waits.flatMap((s) => {
+          const kind = byId.get(s.sessionId);
+          if (kind === undefined) return [s];
+          return kind === "deleted" ? [] : [{ ...s, archived: kind === "archived" }];
+        }),
         ...(gone.length > 0
           ? { deletedSessionIds: withTombstones(get().deletedSessionIds, gone) }
           : {}),
@@ -987,7 +1041,7 @@ export function createSessionsStore() {
         await Promise.all(
           [...pagesBySource].map(async ([source, wants]): Promise<PageRead[]> => {
             try {
-              const answers = await askPages(
+              const { results: answers } = await askPages(
                 projectId,
                 wants.map((w) => ({
                   agentId: w.agentId,
@@ -1064,6 +1118,7 @@ export function createSessionsStore() {
       agentIdsByMachine: {},
 
       sessions: [],
+      waits: [],
       deletedSessionIds: new Set(),
       pageState: new Map(),
       countsByAgent: new Map(),
@@ -1082,6 +1137,7 @@ export function createSessionsStore() {
         if (!projectId || agentIds.length === 0) return;
         const g = ++gen;
         const adoptMark = adoptSeq;
+        const waitMark = waitSeq;
         // `loading` is not raised here. It means "no list of this context yet": it starts
         // raised, the Provider raises it again when the context (the Project, its Agent set)
         // changes, and the first applied list clears it. A re-read keeps what is shown — rows,
@@ -1160,7 +1216,10 @@ export function createSessionsStore() {
               })),
               source,
             );
-            return wanted.map((w, i) => oneAnswer(w, source, res[i]));
+            return wanted.map((w, i) => ({
+              ...oneAnswer(w, source, res.results[i]),
+              ...(i === 0 && res.waiting !== undefined ? { waiting: res.waiting } : {}),
+            }));
           } catch {
             // The whole SOURCE failed to answer — this server mid-swap, a connection held to
             // a server that is not serving, the network. Nothing is applied for it below,
@@ -1373,6 +1432,35 @@ export function createSessionsStore() {
               if (latestActive) nextWorkspaceLatestActive.set(agentId, latestActive);
             }
           }
+          // Who waits, as each source says of all its conversations at once: one it leaves out does
+          // not. A source that did not say (silent, or older than the field) keeps what is known.
+          const waits = new Map<string, SessionInfo>();
+          const told = new Set<string | null>();
+          for (const { source, waiting } of results) {
+            if (waiting === undefined) continue;
+            told.add(source);
+            for (const s of waiting) {
+              if (deleted.has(s.sessionId)) continue;
+              rememberSessionMachine(s.sessionId, source);
+              waits.set(s.sessionId, withWait(s, waitMark));
+            }
+          }
+          for (const s of get().waits) {
+            const source = machineForSession(s.sessionId);
+            const asked =
+              source === null || machineIds.includes(source) || offlineMachineIds.includes(source);
+            const stands =
+              heardSince(s.sessionId, waitMark) !== null || (asked && !told.has(source));
+            if (stands && !waits.has(s.sessionId)) waits.set(s.sessionId, s);
+          }
+          /** A row no page of this reload brought, waiting or not as its source says now. */
+          const asTold = (s: SessionInfo): SessionInfo => {
+            const says =
+              told.has(machineForSession(s.sessionId)) &&
+              waitsForPerson({ ...s, pendingApprovalCount: 1 });
+            const { pendingApprovalCount = 0, waitingSince } = waits.get(s.sessionId) ?? {};
+            return says ? { ...s, pendingApprovalCount, waitingSince } : s;
+          };
           // A Session adopted from a live event after this reload started may have run after
           // its page was read, and no page will serve it again: it is carried over. Older
           // adoptions are the pages' to decide — those were read with the Session already
@@ -1387,7 +1475,7 @@ export function createSessionsStore() {
             const kept = adopted || found.has(s.sessionId) || open(s);
             if (!kept || seen.has(s.sessionId)) continue;
             seen.add(s.sessionId);
-            nextSessions.push(s);
+            nextSessions.push(asTold(s));
           }
           for (const [sessionId, at] of adoptedAt) if (at <= adoptMark) adoptedAt.delete(sessionId);
           // Most recently active first across every source: each answered sorted, and
@@ -1402,7 +1490,8 @@ export function createSessionsStore() {
             (s) => !seen.has(s.sessionId) && (isOrgSession(s) || sessionCategory(s) !== "active"),
           );
           set({
-            sessions: [...nextSessions, ...held],
+            sessions: [...nextSessions, ...held.map(asTold)].map((s) => withWait(s, waitMark)),
+            waits: [...waits.values()].filter(waitsForPerson),
             // Who could not say whether they hold a Session: the chat page must not take this
             // server's "no such Session" for the answer while one of them is silent or asked.
             // A resting machine being probed again stays silent until it answers: a page that
@@ -1562,7 +1651,7 @@ export function createSessionsStore() {
             ]),
           ].map((agentId) => ({ agentId, before: null as ActivityKey | null }));
           while (wants.length > 0) {
-            const answers = await askPages(
+            const { results: answers } = await askPages(
               projectId,
               wants.map((w) => ({
                 agentId: w.agentId,
@@ -1646,11 +1735,12 @@ export function createSessionsStore() {
         }
         const entry = { done: Promise.resolve(), latest: { status, row } };
         adopting.set(sessionId, entry);
+        const waitMark = waitSeq;
         entry.done = (async () => {
           let fetched: SessionInfo | null = null;
           let gone = false;
           try {
-            fetched = (await api.getSession(sessionId, source)).session;
+            fetched = withWait((await api.getSession(sessionId, source)).session, waitMark);
           } catch (err) {
             // A 404 is an answer (the Session is gone, or was never this server's), and so is a
             // 403 (an admin refused it: asking again on the next flip changes nothing); anything
@@ -1708,6 +1798,7 @@ export function createSessionsStore() {
         set({
           deletedSessionIds: withTombstones(get().deletedSessionIds, [sessionId]),
           sessions: get().sessions.filter((s) => s.sessionId !== sessionId),
+          waits: get().waits.filter((s) => s.sessionId !== sessionId),
         });
       },
 
@@ -1829,12 +1920,14 @@ export function createSessionsStore() {
        * either way would re-render every row for nothing.
        */
       setTitle: (sessionId, title) => {
-        const prev = get().sessions;
-        const target = prev.find((s) => s.sessionId === sessionId);
-        if (!target || target.title === title) return;
-        set({
-          sessions: prev.map((s) => (s.sessionId === sessionId ? { ...s, title } : s)),
-        });
+        const renamed = <T extends readonly SessionInfo[]>(rows: T) =>
+          rows.some((s) => s.sessionId === sessionId && s.title !== title)
+            ? rows.map((s) => (s.sessionId === sessionId ? { ...s, title } : s))
+            : null;
+        const sessions = renamed(get().sessions);
+        const waits = renamed(get().waits);
+        if (sessions !== null || waits !== null)
+          set({ ...(sessions && { sessions }), ...(waits && { waits }) });
       },
 
       /**
@@ -1862,16 +1955,58 @@ export function createSessionsStore() {
         });
       },
 
-      /** Same drop rule as `setBackgroundTasks`: an unlisted id is ignored, an equal count is a no-op. */
-      setPendingApprovals: (sessionId, count) => {
-        const prev = get().sessions;
-        const target = prev.find((s) => s.sessionId === sessionId);
-        if (!target || target.pendingApprovalCount === count) return;
+      /**
+       * Same drop rule as `setBackgroundTasks`: an unlisted id adds no row, and an equal count is a
+       * no-op. The count is remembered either way, for an answer already on its way (`withWait`).
+       */
+      setPendingApprovals: (sessionId, count, since) => {
+        waitsHeard.delete(sessionId);
+        waitsHeard.set(sessionId, { at: ++waitSeq, count, since });
+        if (waitsHeard.size > DECLINED_IDS_MAX) waitsHeard.delete(waitsHeard.keys().next().value!);
+        const { sessions, waits } = get();
+        const listed = sessions.find((s) => s.sessionId === sessionId);
+        const known = waits.find((s) => s.sessionId === sessionId);
+        const row = listed ?? known;
+        if (row === undefined) return;
+        const same = row.pendingApprovalCount === count && row.waitingSince === since;
+        if (same && count > 0 === (known !== undefined)) return;
+        const next = same ? row : { ...row, pendingApprovalCount: count, waitingSince: since };
         set({
-          sessions: prev.map((s) =>
-            s.sessionId === sessionId ? { ...s, pendingApprovalCount: count } : s,
-          ),
+          ...(listed !== undefined && !same
+            ? { sessions: sessions.map((s) => (s === listed ? next : s)) }
+            : {}),
+          waits: [...waits.filter((s) => s !== known), ...(count > 0 ? [next] : [])],
         });
+      },
+
+      findWaiting: async (sessionId, source) => {
+        const { projectId } = get();
+        const held = () =>
+          [...get().sessions, ...get().waits].some((s) => s.sessionId === sessionId);
+        if (projectId === null || held() || findingWait.has(sessionId)) return;
+        findingWait.add(sessionId);
+        // The start of its run may be bringing it as a row already.
+        await adopting.get(sessionId)?.done;
+        const askedAt = waitSeq;
+        const session = held()
+          ? null
+          : await api.getSession(sessionId, source).then(
+              (answer) => withWait(answer.session, askedAt),
+              () => null,
+            );
+        findingWait.delete(sessionId);
+        // Another Project's says nothing here, and nothing is remembered of it: once that Project is
+        // open, its list names it.
+        if (
+          session === null ||
+          session.projectId !== projectId ||
+          get().projectId !== projectId ||
+          get().deletedSessionIds.has(sessionId) ||
+          !waitsForPerson(session)
+        )
+          return;
+        rememberSessionMachine(sessionId, source);
+        set({ waits: [...get().waits.filter((s) => s.sessionId !== sessionId), session] });
       },
     };
   });
@@ -1995,9 +2130,14 @@ export function applyUserEvent(
     return;
   }
   // A Session's count of tool calls waiting for approval changed. Like the background counts,
-  // the event carries the count as it now stands, so the row's mark follows without a fetch.
+  // the event carries the count as it now stands, so the row's mark follows without a fetch. One of
+  // this Project that waits and is not known here is below the loaded pages, or archived: it is
+  // looked up. An older server does not say whose it is; the lookup does.
   if (ev.type === "session_approvals") {
-    store.getState().setPendingApprovals(ev.sessionId, ev.count);
+    const state = store.getState();
+    state.setPendingApprovals(ev.sessionId, ev.count, ev.since);
+    if (ev.count > 0 && (ev.projectId ?? state.projectId) === state.projectId)
+      void state.findWaiting(ev.sessionId, source);
     return;
   }
   // The reconnect landed outside the channel's replay buffer, so an unknown number of the flips
@@ -2064,6 +2204,7 @@ export function applyUserEvent(
 type ListedState = Pick<
   SessionsStoreState,
   | "sessions"
+  | "waits"
   | "pageState"
   | "countsByAgent"
   | "workspaceCountsByAgent"
@@ -2075,6 +2216,7 @@ type ListedState = Pick<
 /** What the list holds for a Project it has not been read for yet: nothing, and still loading. */
 const NOTHING_LISTED: ListedState = {
   sessions: [],
+  waits: [],
   pageState: new Map(),
   countsByAgent: new Map(),
   workspaceCountsByAgent: new Map(),
@@ -2240,6 +2382,7 @@ export function SessionsProvider({
       ...(contextChanged
         ? {
             sessions: [],
+            waits: [],
             pageState: new Map(),
             countsByAgent: new Map(),
             workspaceCountsByAgent: new Map(),
@@ -2411,6 +2554,11 @@ export function SessionsProvider({
     return map;
   }, [listed.sessions]);
 
+  const waiting = useMemo(
+    () => waitingSessions(listed.sessions, listed.waits),
+    [listed.sessions, listed.waits],
+  );
+
   const machineLabels = useMemo<ReadonlyMap<string, string>>(() => {
     const entries = JSON.parse(machineLabelsJson) as [string | null, string][];
     return new Map(
@@ -2423,6 +2571,7 @@ export function SessionsProvider({
     const unreachable = [...new Set([...state.offlineMachineIds, ...state.silentMachineIds])];
     return {
       sessions: listed.sessions,
+      waiting,
       byAgent,
       countsByAgent: listed.countsByAgent,
       workspaceCountsByAgent: listed.workspaceCountsByAgent,
@@ -2462,6 +2611,7 @@ export function SessionsProvider({
     state,
     listed,
     listedEmpty,
+    waiting,
     byAgent,
     machineLabels,
     isLoadedFor,

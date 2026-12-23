@@ -5,7 +5,8 @@
  * announces each (lib/completion-notice) with the Session's title; the notification's click opens
  * that Session. Only the sidebar's own conversations notify (observedSessions): an archived
  * Session — one a program opened and nobody kept, or one the user filed away — a subagent and an
- * organization's Session never do.
+ * organization's Session never do. A Session that starts to wait for an approval is told the same
+ * way, once and without a sound (lib/waiting-sessions).
  *
  * Two gates, both from lib/notification-pref: the user turned the preference on, and the
  * platform grants permission at this moment. The permission is checked every time rather
@@ -17,8 +18,9 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 import { S } from "../lib/strings";
-import { announceFinished, onNoticeOpened } from "../lib/completion-notice";
+import { announceFinished, onNoticeOpened, type FinishedNotice } from "../lib/completion-notice";
 import { createCompletionTracker, observedSessions } from "../lib/completion-notify";
+import { createWaitingTracker } from "../lib/waiting-sessions";
 import {
   notificationPermission,
   notificationsEnabledVersion,
@@ -29,16 +31,20 @@ import { useProject } from "./project";
 import { useSessions } from "./sessions";
 
 export function useCompletionNotifications(): void {
-  const { sessions } = useSessions();
+  const { sessions, waiting, loading } = useSessions();
   const { setCurrentAgentId } = useProject();
   const navigate = useNavigate();
 
   const trackerRef = useRef(createCompletionTracker());
+  const waitingRef = useRef(createWaitingTracker());
+  // One that waits may have no row in the list.
+  const rowOf = (sessionId: string) =>
+    [...sessions, ...waiting].find((s) => s.sessionId === sessionId);
   // A click comes long after the effect ran, so it goes through a ref to the latest.
   const openRef = useRef<(sessionId: string) => void>(() => undefined);
   openRef.current = (sessionId) => {
     // Mirrors the sidebar's openSession: the current agent follows the Session.
-    const agentId = sessions.find((s) => s.sessionId === sessionId)?.agentId;
+    const agentId = rowOf(sessionId)?.agentId;
     if (agentId !== undefined) setCurrentAgentId(agentId);
     navigate(`/chat/${sessionId}`);
   };
@@ -53,16 +59,23 @@ export function useCompletionNotifications(): void {
     // notifications were switched off, are consumed silently here instead of surfacing on
     // a later blur or replaying the moment the preference is switched back on.
     const completed = trackerRef.current.observe(observedSessions(sessions));
+    const asking = waitingRef.current.observe(loading ? null : waiting.map((s) => s.sessionId));
     if (!enabled) return;
-    if (completed.length === 0) return;
+    if (completed.length === 0 && asking.length === 0) return;
     if (notificationPermission() !== "granted") return;
-    for (const sessionId of completed) {
-      const title =
-        sessions.find((s) => s.sessionId === sessionId)?.title ?? S.chat.defaultSessionTitle;
-      announceFinished(
-        { sessionId, title: S.notify.taskCompleteTitle, body: S.notify.taskCompleteBody(title) },
-        () => openRef.current(sessionId),
-      );
-    }
-  }, [enabled, sessions]);
+    const tell = (
+      sessionId: string,
+      words: (name: string) => Omit<FinishedNotice, "sessionId">,
+    ) => {
+      const name = rowOf(sessionId)?.title ?? S.chat.defaultSessionTitle;
+      announceFinished({ sessionId, ...words(name) }, () => openRef.current(sessionId));
+    };
+    for (const id of completed)
+      tell(id, (name) => ({
+        title: S.notify.taskCompleteTitle,
+        body: S.notify.taskCompleteBody(name),
+      }));
+    for (const id of asking)
+      tell(id, (name) => ({ title: S.notify.waiting(name), body: "", silent: true }));
+  }, [enabled, sessions, waiting, loading]);
 }

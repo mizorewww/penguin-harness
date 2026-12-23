@@ -8,7 +8,8 @@
  *   leaves every other row alone; a stamp change alone still lands.
  * - session_background sets or clears the named row's counts, and moves neither the glyph nor
  *   the status.
- * - session_approvals sets the named row's pending-approval count, zero included.
+ * - session_approvals sets the named row's pending-approval count, zero included, and since when
+ *   it waits: whoever asked first stays first as others start to wait, whenever their runs began.
  * - session_title renames the named row in place.
  * - An event for a Session no loaded page holds changes nothing (a status from another Project;
  *   one of this Project's is fetched — sessions-store.test.ts), and one that matches the row
@@ -33,6 +34,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerEvent, SessionInfo, SessionStatus } from "@prismshadow/penguin-server/api";
 import { applyUserEvent, createSessionsStore } from "../src/state/sessions";
 import { subscribeMachinesChanged } from "../src/state/machines";
+import { waitingSessions } from "../src/lib/waiting-sessions";
 import { isSessionUnread, markSessionSeen, type SessionSeenState } from "../src/lib/session-seen";
 
 import { sessionBackgroundTasks, sessionRowActivity } from "../src/lib/session-activity";
@@ -176,10 +178,11 @@ describe("session_background on the user channel", () => {
 });
 
 describe("session_approvals on the user channel", () => {
-  const approvalsEvent = (sessionId: string, count: number): ServerEvent => ({
+  const approvalsEvent = (sessionId: string, count: number, since?: string): ServerEvent => ({
     type: "session_approvals",
     sessionId,
     count,
+    ...(since !== undefined ? { since } : {}),
   });
 
   it("sets the named row's count and leaves every other row alone, then clears it at zero", () => {
@@ -189,6 +192,28 @@ describe("session_approvals on the user channel", () => {
     expect(rowOf(store, "a").pendingApprovalCount).toBe(0);
     applyUserEvent(store, [], approvalsEvent("b", 0), neverReload);
     expect(rowOf(store, "b").pendingApprovalCount).toBe(0);
+  });
+
+  it("keeps the one that has waited longest first as others start to wait", () => {
+    // The run that asks first is the one that started last: its row's stamp says nothing of it.
+    const store = storeWith(session("c"), session("b"), session("a"));
+    const order = () =>
+      waitingSessions(store.getState().sessions, store.getState().waits).map((s) => s.sessionId);
+    const asks = (sessionId: string, runMinute: string, askMinute: string) => {
+      const lastActiveAt = `2026-08-19T10:${runMinute}:00.000Z`;
+      applyUserEvent(store, [], stateEvent(sessionId, "running", lastActiveAt), neverReload);
+      const since = `2026-08-19T10:${askMinute}:00.000Z`;
+      applyUserEvent(store, [], approvalsEvent(sessionId, 1, since), neverReload);
+    };
+    asks("a", "30", "31");
+    expect(order()).toEqual(["a"]);
+    asks("b", "20", "32");
+    expect(order()).toEqual(["a", "b"]);
+    asks("c", "10", "33");
+    expect(order()).toEqual(["a", "b", "c"]);
+    applyUserEvent(store, [], approvalsEvent("a", 0), neverReload);
+    expect(order()).toEqual(["b", "c"]);
+    expect(rowOf(store, "a").waitingSince).toBeUndefined();
   });
 });
 

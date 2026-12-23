@@ -9,6 +9,7 @@
  *                   current row is one light fill sliding between them (`indicator`)
  *   SidebarContent  the Session list, and folded the way back to the last conversation in its
  *                   place (rail.tsx); or company mode's lists, whose rows stay as their icons
+ *   WaitingLine     the conversation that waits for the person, while one does (waiting-line.tsx)
  *   SidebarFooter   the account's row (account-footer.tsx), which opens the account menu
  *
  * The header, the nav and the account's row are in both states, and their icons never move: what
@@ -52,6 +53,7 @@ import { useSwapFade } from "../../lib/swap-fade";
 import { SidebarAccountFooter } from "./account-footer";
 import { OpenOnly, SIDEBAR_ROW, RowFill } from "./fold-row";
 import { SidebarRail } from "./rail";
+import { WaitingLine } from "./waiting-line";
 
 /** The New chat page. */
 const DRAFT_PATH = `/chat/${DRAFT_SESSION_ID}`;
@@ -262,6 +264,7 @@ export function renderMainSidebarFrame(scope: MainSidebarView) {
         </Lists>
         {!foldsInPlace && <SidebarRail />}
       </div>
+      <WaitingLine onNavigate={onNavigate} />
       <SidebarAccountFooter {...footer} />
       {dialogs}
       {sections.map(({ id, section: { Overlays } }) => (Overlays ? <Overlays key={id} /> : null))}

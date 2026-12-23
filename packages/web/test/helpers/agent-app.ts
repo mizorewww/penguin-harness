@@ -143,6 +143,7 @@ import { LocaleProvider } from "../../src/state/locale";
 import { ProjectProvider } from "../../src/state/project";
 import { MachinesProvider } from "../../src/state/machines";
 import { SessionsProvider } from "../../src/state/sessions";
+import { isSidebarRow, waitsForPerson } from "../../src/lib/session-grouping";
 import { NavigationGuard } from "../../src/lib/unsaved/navigation-guard";
 import { UnsavedPrompt } from "../../src/lib/unsaved/unsaved-prompt";
 import { PagesContext } from "../../src/lib/web-app-pages";
@@ -340,6 +341,8 @@ export function agentServer(
   initial: AgentConfigResponse = agentConfig(),
   options: {
     models?: ModelsResponse;
+    /** This server's conversations as the sidebar lists them, read anew at each request. */
+    sessions?: SessionInfo[];
     directory?: DirListResponse;
     chatDefaults?: ChatDefaultsDto;
     workbenches?: WorkbenchInfo[];
@@ -1001,7 +1004,14 @@ export function agentServer(
     if (path === SESSIONS_BATCH_PATH && method === "POST") {
       const { requests } = request.body as SessionsBatchRequest;
       return json({
-        results: requests.map((r) => ({ agentId: r.agentId, ok: true, sessions: [] })),
+        results: requests.map((r) => ({
+          agentId: r.agentId,
+          ok: true,
+          sessions: (options.sessions ?? []).filter(
+            (s) => s.agentId === r.agentId && isSidebarRow(s),
+          ),
+        })),
+        waiting: (options.sessions ?? []).filter(waitsForPerson),
       });
     }
     if (method !== "GET") {

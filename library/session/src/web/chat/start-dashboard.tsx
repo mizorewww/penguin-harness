@@ -36,7 +36,6 @@ import {
   useLocale,
   useProject,
   useSessions,
-  waitsForPerson,
 } from "@prismshadow/penguin-web/internal";
 import { TileIcon } from "@prismshadow/penguin-web/internal-hub";
 
@@ -76,7 +75,10 @@ export function StartDashboard({
   const activeProjectId = projectId ?? currentProject?.projectId ?? null;
   return (
     // `ui-start`: the whole start page, the composer included (the theme hook).
-    <div data-prompt-input-room="" className="group/start ui-start relative flex min-h-0 flex-1 flex-col">
+    <div
+      data-prompt-input-room=""
+      className="group/start ui-start relative flex min-h-0 flex-1 flex-col"
+    >
       {/* The conversation's transcript before its first message: the region a conversation
           scrolls in, holding the mark, the one line and the quick starts, centred in the room
           above the composer. They leave with the page once the first message is sent. */}
@@ -128,16 +130,14 @@ export function StartDashboard({
 /**
  * The home speaks about other work only when it needs the person: one row, just above the
  * composer and on its edges, while a conversation waits on an approval. One waiting opens
- * it; more say how many and open a list of them. Nothing waiting, it takes no room: the foot
+ * it; more say how many, name the one that has waited longest, as the sidebar does, and open a
+ * list of them. Nothing waiting, it takes no room: the foot
  * grows upward, so the composer under it never moves.
  */
 function WaitingRow() {
-  const { sessions } = useSessions();
+  const { waiting } = useSessions();
   const navigate = useNavigate();
   const avatarSrc = useAgentAvatarSrc();
-  const waiting = sessions
-    .filter(waitsForPerson)
-    .sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt));
   const open = (id: string) => navigate(`/chat/${encodeURIComponent(id)}`);
   const first = waiting[0];
   const title = (s: SessionInfo) => s.title ?? S.chat.defaultSessionTitle;
