@@ -5,6 +5,7 @@
  *   the sidebar folds, unfolds, or folds and is turned back halfway, then in every frame its
  *   paragraphs stand at one edge, also those that came on the way, none lies over the next, no hole
  *   opens between two, and the text ends where it ended.
+ * - And none of the text is cut off at the edge of the column it is on its way to.
  * - And scrolled up, the text on screen goes to its place the same way: at 1440 px, where its lines
  *   stay the same, no paragraph moves up or down at all.
  *
@@ -69,6 +70,36 @@ function film({ scroller, backAfter }) {
   });
 }
 
+/** Signs in and points the Project at the mock model; answers the Project's address. */
+async function setUp(page, width) {
+  await page.setViewportSize({ width, height: 860 });
+  await provisionAndLogin(page.request, "foldwriter", "password123");
+  await setAccountPrefs(page.request, { initialPasswordBannerDismissed: true });
+  const { projects } = await (await page.request.get(`${BASE}/api/projects`)).json();
+  const project = `${BASE}/api/projects/${projects[0].projectId}`;
+  const model = { ...MODEL, apiKey: "sk-mock", baseUrl: process.env.MOCK_URL, contextWindow: 1e6 };
+  const put = await page.request.put(`${project}/models`, {
+    data: { defaultModel: MODEL, models: [model] },
+  });
+  expect(put.ok(), "put models").toBeTruthy();
+  return project;
+}
+
+/** Opens a new conversation beside the sidebar and has a reply of 80 paragraphs written into it. */
+async function startWriting(page, project, folded) {
+  const made = await page.request.post(`${project}/agents/default_agent/sessions`, {
+    data: { ...MODEL, approvalMode: "allow-all" },
+  });
+  const { session } = await made.json();
+  await page.goto(`${BASE}/chat/${session.sessionId}`);
+  const box = page.locator('[data-pane] [data-slot="composer"] textarea');
+  await expect(box).toBeVisible();
+  await foldSidebar(page, folded);
+  await box.fill("scroll bounce test");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Paragraph 20\./)).toBeVisible({ timeout: 60_000 });
+}
+
 const WAYS = [
   { name: "folds", folded: false },
   { name: "unfolds", folded: true },
@@ -79,34 +110,9 @@ for (const width of [1440, 820])
   for (const { name, folded, backAfter } of WAYS)
     test(`the text stays together as the sidebar ${name} at ${width} px`, async ({ page }) => {
       test.setTimeout(180_000);
-      await page.setViewportSize({ width, height: 860 });
-      await provisionAndLogin(page.request, "foldwriter", "password123");
-      await setAccountPrefs(page.request, { initialPasswordBannerDismissed: true });
-      const { projects } = await (await page.request.get(`${BASE}/api/projects`)).json();
-      const project = `${BASE}/api/projects/${projects[0].projectId}`;
-      const model = {
-        ...MODEL,
-        apiKey: "sk-mock",
-        baseUrl: process.env.MOCK_URL,
-        contextWindow: 1e6,
-      };
-      const put = await page.request.put(`${project}/models`, {
-        data: { defaultModel: MODEL, models: [model] },
-      });
-      expect(put.ok(), "put models").toBeTruthy();
-
+      const project = await setUp(page, width);
       for (const up of [false, true]) {
-        const made = await page.request.post(`${project}/agents/default_agent/sessions`, {
-          data: { ...MODEL, approvalMode: "allow-all" },
-        });
-        const { session } = await made.json();
-        await page.goto(`${BASE}/chat/${session.sessionId}`);
-        const box = page.locator('[data-pane] [data-slot="composer"] textarea');
-        await expect(box).toBeVisible();
-        await foldSidebar(page, folded);
-        await box.fill("scroll bounce test");
-        await page.keyboard.press("Enter");
-        await expect(page.getByText(/^Paragraph 20\./)).toBeVisible({ timeout: 60_000 });
+        await startWriting(page, project, folded);
         if (up) {
           await page.locator(SCROLLER).hover();
           await page.mouse.wheel(0, -500);
@@ -144,3 +150,40 @@ for (const width of [1440, 820])
         expect(faults).toEqual([]);
       }
     });
+
+for (const [name, folded] of [
+  ["folds", false],
+  ["unfolds", true],
+])
+  test(`no text is cut off beside its column as the sidebar ${name}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const project = await setUp(page, 1440);
+    await startWriting(page, project, folded);
+    // So slow that the text is still far from its column when the picture is taken.
+    await page.addStyleTag({
+      content: ":root { --duration-spring-spatial-default: 20s !important; }",
+    });
+    const { x, y } = await page.evaluate(async (folded) => {
+      const column = document.querySelector('[data-pane] [data-slot="markdown"][data-reveal]');
+      const carried = () => column.getAnimations({ subtree: true }).some(({ id }) => id === "fold");
+      document.querySelector('[data-slot="window-nav"] button').click();
+      while (!carried()) await new Promise((done) => requestAnimationFrame(done));
+      const { left, right } = column.getBoundingClientRect();
+      const view = column.closest('[data-slot="message-scroller-viewport"]');
+      return { x: folded ? left - 60 : right + 4, y: view.getBoundingClientRect().top + 60 };
+    }, folded);
+    const strip = await page.screenshot({ clip: { x, y, width: 56, height: 400 } });
+    const ink = await page.evaluate(
+      async (png) => {
+        const image = await createImageBitmap(await (await fetch(png)).blob());
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const pen = canvas.getContext("2d");
+        pen.drawImage(image, 0, 0);
+        const { data } = pen.getImageData(0, 0, image.width, image.height);
+        const [r] = data;
+        return data.filter((value, i) => i % 4 === 0 && Math.abs(value - r) > 60).length;
+      },
+      `data:image/png;base64,${strip.toString("base64")}`,
+    );
+    expect(ink, "dark pixels in the strip beside the column").toBeGreaterThan(200);
+  });
