@@ -8,6 +8,8 @@
  * - And none of the text is cut off at the edge of the column it is on its way to.
  * - And scrolled up, the text on screen goes to its place the same way: at 1440 px, where its lines
  *   stay the same, no paragraph moves up or down at all.
+ * - And with the reply finished, a reader further up has the same text at the same height again once
+ *   the sidebar is back, however soon it turned.
  *
  * Every painted frame is read between its layout and its paint: an observer made in the frame's own
  * callback runs behind the app's.
@@ -89,7 +91,7 @@ async function setUp(page, width) {
  * Opens a new conversation beside the sidebar and has a reply written into it, which goes on until
  * the returned function is called: a slow machine takes longer to the fold than any fixed reply.
  */
-async function startWriting(page, project, folded) {
+async function startWriting(page, project, folded, prompt = "scroll bounce test without an end") {
   const made = await page.request.post(`${project}/agents/default_agent/sessions`, {
     data: { ...MODEL, approvalMode: "allow-all" },
   });
@@ -98,7 +100,7 @@ async function startWriting(page, project, folded) {
   const box = page.locator('[data-pane] [data-slot="composer"] textarea');
   await expect(box).toBeVisible();
   await foldSidebar(page, folded);
-  await box.fill("scroll bounce test without an end");
+  await box.fill(prompt);
   await page.keyboard.press("Enter");
   await expect(page.getByText(/^Paragraph 20\./)).toBeAttached({ timeout: 60_000 });
   return async () => {
@@ -202,3 +204,36 @@ for (const [name, folded] of [
     );
     expect(ink, "dark pixels in the strip beside the column").toBeGreaterThan(200);
   });
+
+test("a reader keeps the place as the sidebar folds and is turned back", async ({ page }) => {
+  test.setTimeout(180_000);
+  const project = await setUp(page, 820);
+  await startWriting(page, project, false, "scroll bounce test");
+  await expect(page.getByText(/^Paragraph 80\./)).toBeAttached({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
+  await page.locator(SCROLLER).hover();
+  await page.mouse.wheel(0, -4000);
+  await page.waitForTimeout(700);
+  const reading = () =>
+    page.evaluate((scroller) => {
+      const view = document.querySelector(scroller).getBoundingClientRect();
+      const [name, top] = [...document.querySelectorAll(`${scroller} [data-slot="markdown"] > p`)]
+        .map((el) => [/^Paragraph \d+/.exec(el.textContent)?.[0], el.getBoundingClientRect()])
+        .filter(([, { bottom }]) => bottom > view.top)
+        .map(([text, at]) => [text, at.top - view.top])[0];
+      return { name, top };
+    }, SCROLLER);
+  const was = await reading();
+  for (const back of [60, 130, 250]) {
+    await page.evaluate(async (back) => {
+      const press = () => document.querySelector('[data-slot="window-nav"] button').click();
+      press();
+      await new Promise((done) => setTimeout(done, back));
+      press();
+    }, back);
+    await expect(page.locator(".ui-shell[data-folding]")).toHaveCount(0);
+    const now = await reading();
+    expect(now.name, `turned back after ${back} ms`).toBe(was.name);
+    expect(Math.abs(now.top - was.top), `px, turned back after ${back} ms`).toBeLessThan(STILL);
+  }
+});
