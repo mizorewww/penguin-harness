@@ -125,6 +125,22 @@
       pointer-events: none;
     }
   }
+  /* A page's own bar pins outside a transcript, where nothing lays the page colour beside it: it
+     covers its own box and no more, or the strip beside it would show the image twice. */
+  .ui-shell[data-wallpaper]
+    [data-sticky-head][data-stuck]:not(
+      [role="dialog"] *,
+      [data-slot="message-scroller-viewport"] *
+    ) {
+    background-color: var(--ui-canvas);
+  }
+  .ui-shell[data-wallpaper]
+    [data-sticky-head][data-stuck]:not(
+      [role="dialog"] *,
+      [data-slot="message-scroller-viewport"] *
+    )::before {
+    inset: 0;
+  }
 }
 /* A pinned activity row (a work group's head, an open thinking or tool row) still pins. While it
    is stuck, its backdrop (`WallpaperBackdrop`) paints the page colour and the image again under
