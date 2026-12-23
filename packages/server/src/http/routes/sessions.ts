@@ -743,7 +743,11 @@ export function sessionsBatchRoutes(deps: SessionsRouteDeps): Hono<AppEnv> {
         });
       }
     }
-    return c.json({ results } satisfies SessionsBatchResponse);
+    // Not worth the pages: a failure here leaves the field out, which says nothing of who waits.
+    const waiting = await deps.sessionService
+      .waitingForPerson(projectId, view)
+      .catch(() => undefined);
+    return c.json({ results, waiting } satisfies SessionsBatchResponse);
   });
 
   return app;

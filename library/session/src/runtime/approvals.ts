@@ -47,6 +47,8 @@ import type { OutsidePath } from "@prismshadow/penguin-core/interfaces";
 export type { Approvals, PendingApproval };
 
 interface PendingEntry extends PendingApproval {
+  /** When it asked (ISO); a question put again keeps it. */
+  askedAt: string;
   /** The one answer, whoever waits for it: a question put again waits for the same one. */
   answer: Promise<ApprovalDecision>;
   /** The person's decision. */
@@ -102,6 +104,11 @@ export class ApprovalRegistry implements Approvals {
     return this.pending.size;
   }
 
+  get waitingSince(): string | undefined {
+    // The registry keeps the order the calls asked in.
+    return this.pending.values().next().value?.askedAt;
+  }
+
   /**
    * The questions asked so far under this `tool_call_id`, each as the origin of its call. An answer
    * without a question's id is clear only while there is one: with a second, its giver may have
@@ -148,6 +155,7 @@ export class ApprovalRegistry implements Approvals {
       };
       const entry: PendingEntry = {
         id: randomUUID(),
+        askedAt: new Date().toISOString(),
         toolCall,
         ...(toolCall.origin !== undefined ? { origin: toolCall.origin } : {}),
         ...(reason !== undefined ? { reason } : {}),

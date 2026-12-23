@@ -27,6 +27,10 @@ export abstract class SessionRuntimes {
   abstract adopt(row: SessionRow, session: RuntimeSession): void;
   abstract statusOf(sessionId: string): SessionStatus;
   abstract pendingApprovalCount(sessionId: string): number;
+  /** When the oldest approval the Session still waits for was asked (ISO); undefined while none waits. */
+  abstract waitingSince(sessionId: string): string | undefined;
+  /** The Sessions of one Project that wait for an approval now. */
+  abstract waitingIn(projectId: string): string[];
   abstract pendingFollowUpCount(sessionId: string): number;
   abstract backgroundTasksOf(sessionId: string): SessionBackgroundTasks | undefined;
   abstract pendingModel(sessionId: string): ModelRefDto | undefined;
@@ -167,11 +171,19 @@ export type SessionBackgroundEvent = {
  * A Session's count of tool calls waiting for a person's approval changed: a call was
  * escalated (every call under always-ask, rw/unknown calls under read-only), answered, or
  * denied by an interrupt. The count is the row's `pendingApprovalCount` as it stands after
- * the change, zeros included, so a list moves its mark without refetching; the calls
- * themselves are on the Session's own stream (`approval_request`, replayed on subscribe).
+ * the change, zeros included, so a list moves its mark without refetching, and `since` its
+ * `waitingSince`, absent at zero; the calls themselves are on the Session's own stream
+ * (`approval_request`, replayed on subscribe). `projectId` names the Session's Project, as
+ * `session_state` does; an older server leaves it out.
  * Published to the user channels of the Project's owner and members, like `session_state`.
  */
-export type SessionApprovalsEvent = { type: "session_approvals"; sessionId: string; count: number };
+export type SessionApprovalsEvent = {
+  type: "session_approvals";
+  sessionId: string;
+  projectId?: string;
+  count: number;
+  since?: string;
+};
 
 /** The user's role in a Project (the project domain's ProjectRole, restated — the session domain does not import the project domain). */
 export type ProjectRole = "owner" | "member";

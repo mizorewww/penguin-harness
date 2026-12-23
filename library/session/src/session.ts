@@ -415,6 +415,11 @@ export interface SessionInfo {
   status: SessionStatus;
   /** Number of approvals awaiting human decision (a persisted count outside server events, for list badges). */
   pendingApprovalCount: number;
+  /**
+   * When the oldest call that still waits for approval asked (ISO 8601): what puts the Sessions
+   * that wait in order. Absent while none waits.
+   */
+  waitingSince?: string;
   /** Number of queued follow-up tasks (`queueIfBusy`) awaiting auto-start once the session is idle. */
   pendingFollowUpCount: number;
   /** Whether a Trace record exists (a Task has been started). */
@@ -616,6 +621,8 @@ export interface RuntimeSession {
 /** A Session runtime's pending approvals, as its holder uses them — what the server's ApprovalRegistry implements. */
 export interface Approvals {
   readonly size: number;
+  /** When the oldest call that still waits asked (ISO); undefined while none waits. */
+  readonly waitingSince?: string | undefined;
   list(): PendingApproval[];
   /**
    * `signal` withdraws the question: it is answered `deny` and leaves the list. `outside` names the

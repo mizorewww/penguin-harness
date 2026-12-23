@@ -470,6 +470,12 @@ export interface SessionsBatchRequest {
 export interface SessionsBatchResponse {
   /** One entry per requested page, in request order (repeated Agent ids stay repeated). */
   results: SessionBatchResult[];
+  /**
+   * The Project's conversations that wait for a person's approval, whatever the pages ask for: an
+   * active one may be below them, and one the person archived is on none. Absent when they could
+   * not be read, and from a server older than the field.
+   */
+  waiting?: SessionInfo[];
 }
 
 /** POST /api/projects/:p/sessions/archive — archives every active Session of one Workspace group. */

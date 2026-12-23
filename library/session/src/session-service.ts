@@ -456,6 +456,7 @@ export class SessionService {
       source === "subagent" && (row.parentSessionId ?? null) === null
         ? stricterMode(row.approvalMode, "always-ask")
         : row.approvalMode;
+    const waitingSince = this.deps.manager.waitingSince(row.sessionId);
     const messagingChannel = this.deps.messagingChannel?.(row.sessionId) ?? null;
     const orgId = orgIds ? orgIds.get(row.sessionId) : this.deps.orgIdOfSession?.(row.sessionId);
     const backgroundTasks = this.deps.manager.backgroundTasksOf(row.sessionId);
@@ -477,6 +478,7 @@ export class SessionService {
       lastActiveAt: row.lastActiveAt,
       status: this.deps.manager.statusOf(row.sessionId),
       pendingApprovalCount: this.deps.manager.pendingApprovalCount(row.sessionId),
+      ...(waitingSince !== undefined ? { waitingSince } : {}),
       pendingFollowUpCount: this.deps.manager.pendingFollowUpCount(row.sessionId),
       hasTrace,
       archived: listCategory(source, listingMarksOf(row)) === "archived",
@@ -741,6 +743,25 @@ export class SessionService {
    */
   async activeRows(projectId: string, agentId: string, view?: ListingView): Promise<SessionRow[]> {
     return (await this.rowsInCategory(projectId, agentId, "active", view)).map(({ row }) => row);
+  }
+
+  /**
+   * The conversations of one Project that wait for a person: the active ones, and those a person
+   * opened and archived while they worked, which archiving does not stop. The sidebar's batch carries
+   * them beside its pages, which may hold none of them. What a program opened and nobody kept stays
+   * out, as do subagents and an organization's Sessions.
+   */
+  async waitingForPerson(projectId: string, view?: ListingView): Promise<SessionInfo[]> {
+    const rows = this.deps.manager
+      .waitingIn(projectId)
+      .flatMap((sessionId) => this.deps.sessions.findById(sessionId) ?? []);
+    // A Session that waits has run: it has a Trace.
+    const infos = await Promise.all(rows.map((row) => this.toInfo(row, true, undefined, view)));
+    return infos.filter(
+      (s) =>
+        s.orgId === undefined &&
+        (s.archived ? s.source === "user" : s.source !== "subagent" && s.source !== "company"),
+    );
   }
 
   /** The walk archivedRows and activeRows share: the Agent's own rows in one category. */
