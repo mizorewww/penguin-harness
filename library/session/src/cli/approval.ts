@@ -130,7 +130,7 @@ export const TYPE_AHEAD_MS = 30;
 
 /**
  * Reads away what was typed before the question: nothing reads the terminal while the run goes on,
- * so it keeps those keys, and a `y` meant for the shell would answer a question nobody had seen.
+ * so it keeps those keys, and they are no answer.
  * True when Ctrl-C was among them (raw mode delivers it as a key), which denies.
  */
 async function dropTypeAhead(terminal: ReadStream): Promise<boolean> {
