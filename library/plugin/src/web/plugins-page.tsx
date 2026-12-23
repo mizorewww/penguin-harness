@@ -70,9 +70,9 @@ import type {
 import {
   RefreshCwIcon,
   BotIcon,
+  CheckIcon,
   CircleAlertIcon,
   DownloadIcon,
-  EllipsisIcon,
   LayoutGridIcon,
   ListIcon,
   PuzzleIcon,
@@ -98,11 +98,6 @@ import {
   Spinner,
   Badge,
   Button,
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -121,6 +116,7 @@ import {
   PageFrame,
   PageHeader,
   PageHeaderActions,
+  PageHeaderMore,
   PageHeaderContent,
   PageHeaderTitle,
   SearchInput,
@@ -180,7 +176,6 @@ import {
   appWindowPath,
   notifyPluginsChanged,
   toastInstall,
-  WallpaperCover,
   useOnPluginModulesChanged,
   usePluginModuleRequests,
   toastApiError,
@@ -1887,37 +1882,35 @@ export function PluginsPage() {
               <InfoPopover subject={S.plugins.pageTitle}>{S.plugins.pageDesc}</InfoPopover>
             </PageHeaderTitle>
           </PageHeaderContent>
-          <PageHeaderActions>
-            <PluginsHeaderActions
-              isAdmin={isAdmin}
-              batch={
-                isAdmin && projectId !== null && (batchMode || rows.some(isBatchEligible))
-                  ? {
-                      on: batchMode,
-                      onToggle: () =>
-                        setBatchMode((was) => {
-                          if (was) setBatchSelected([]);
-                          return !was;
-                        }),
-                    }
-                  : null
-              }
-              machinePicker={
-                otherMachines.length > 0 ? (
-                  <MachinePicker
-                    aria-label={S.plugins.viewMachine}
-                    choices={machineChoices}
-                    value={allMachines ? ALL_MACHINES : (viewMachine ?? SELF_PENDING)}
-                    onChange={(id) => {
-                      if (id !== SELF_PENDING) setPickedMachine(id === ALL_MACHINES ? null : id);
-                    }}
-                  />
-                ) : null
-              }
-              onOpenSettings={() => requestSettings({ section: "plugins" })}
-              onImport={() => setImportOpen(true)}
-            />
-          </PageHeaderActions>
+          <PluginsHeaderActions
+            isAdmin={isAdmin}
+            batch={
+              isAdmin && projectId !== null && (batchMode || rows.some(isBatchEligible))
+                ? {
+                    on: batchMode,
+                    onToggle: () =>
+                      setBatchMode((was) => {
+                        if (was) setBatchSelected([]);
+                        return !was;
+                      }),
+                  }
+                : null
+            }
+            machinePicker={
+              otherMachines.length > 0 ? (
+                <MachinePicker
+                  aria-label={S.plugins.viewMachine}
+                  choices={machineChoices}
+                  value={allMachines ? ALL_MACHINES : (viewMachine ?? SELF_PENDING)}
+                  onChange={(id) => {
+                    if (id !== SELF_PENDING) setPickedMachine(id === ALL_MACHINES ? null : id);
+                  }}
+                />
+              ) : null
+            }
+            onOpenSettings={() => requestSettings({ section: "plugins" })}
+            onImport={() => setImportOpen(true)}
+          />
         </PageHeader>
         {/* The page's notices, one stack: what waits, what is degraded, what cannot run. */}
         <div className="flex flex-col gap-3 empty:hidden">
@@ -2012,15 +2005,16 @@ export function PluginsPage() {
         <div ref={barSentinel} aria-hidden className="-mb-6 h-px" />
         <div
           data-testid="plugins-filter-bar"
+          // Over a wallpaper: clear at rest; stuck, it paints the page colour and the image again.
+          data-sticky-head=""
           data-stuck={barStuck ? "" : undefined}
-          data-wallpaper-surface="canvas"
+          data-wallpaper-surface={barStuck ? undefined : "canvas"}
           className={cn(
             // A phone keeps the bar in the flow: stuck, its three lines would take a sixth of the screen.
             "relative z-sticky -mx-1 -mt-2 flex flex-col gap-3 border-b border-transparent bg-background px-1 pt-2 sm:sticky sm:top-0",
             barStuck && "sm:border-border sm:pb-2",
           )}
         >
-          {barStuck && <WallpaperCover />}
           {/* The bar: search and layout toggle first, then how the results are grouped and sorted;
               on a phone the grouping and sort selects wrap to a full line underneath. */}
           <div className="flex flex-wrap items-center gap-2">
@@ -2791,38 +2785,32 @@ export function PluginsHeaderActions({
 }) {
   if (!isAdmin) return null;
   return (
-    <>
+    <PageHeaderActions>
       {machinePicker}
       <Button size="sm" variant="outline" onClick={onImport}>
         <UploadIcon />
         {S.plugins.importPlugin}
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<Button size="icon-sm" variant="ghost" aria-label={S.plugins.moreActions} />}
-        >
-          <EllipsisIcon />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={onOpenSettings}>
-            <SettingsIcon />
-            {S.plugins.openSettings}
-          </DropdownMenuItem>
-          {batch !== null && (
-            <DropdownMenuCheckboxItem
-              data-testid="batch-download-toggle"
-              // The switch's effect is on the page under the menu: the menu gets out of its way.
-              closeOnClick
-              checked={batch.on}
-              onCheckedChange={batch.onToggle}
-            >
-              <DownloadIcon />
-              {S.plugins.installModel.batch.selectMode}
-            </DropdownMenuCheckboxItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
+      <PageHeaderMore>
+        <Button size="sm" variant="outline" onClick={onOpenSettings}>
+          <SettingsIcon />
+          {S.plugins.openSettings}
+        </Button>
+        {batch !== null && (
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="batch-download-toggle"
+            aria-pressed={batch.on}
+            onClick={batch.onToggle}
+          >
+            <DownloadIcon />
+            {S.plugins.installModel.batch.selectMode}
+            {batch.on && <CheckIcon className="ms-auto" />}
+          </Button>
+        )}
+      </PageHeaderMore>
+    </PageHeaderActions>
   );
 }
 
@@ -2855,9 +2843,7 @@ function ServerUninstallBody({
     return (
       <Alert variant="destructive">
         <CircleAlertIcon />
-        <AlertTitle className="font-normal" role="alert">
-          {target.error}
-        </AlertTitle>
+        <AlertTitle className="font-normal">{target.error}</AlertTitle>
         <AlertAction>
           <Button size="sm" variant="outline" onClick={retry}>
             {S.common.retry}

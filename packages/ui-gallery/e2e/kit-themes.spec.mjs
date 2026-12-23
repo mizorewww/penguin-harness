@@ -115,28 +115,35 @@ test("Appearance keeps pack names and choices readable at 320 px and XL text", a
 
 for (const width of [390, 1440]) {
   test(
-    "An invalid theme file shows the error above the open dialog at " + width + "px",
+    "An invalid theme file is explained in its row, and the button beside it stays free, at " +
+      width +
+      "px",
     async ({ page }) => {
       await openAppearance(page, width);
+      const button = page.getByRole("button", { name: /choose file/i });
       const choose = page.waitForEvent("filechooser");
-      await page.getByRole("button", { name: /choose file/i }).click();
+      await button.click();
       await (
         await choose
       ).setFiles({ name: "wrong.txt", mimeType: "text/plain", buffer: Buffer.from("invalid") });
-      const toast = page.locator('[data-slot="toast"]').last();
-      await expect(toast).toHaveCSS("opacity", "1");
-      await expect(toast).toBeInViewport();
-      await expect
-        .poll(() =>
-          toast.evaluate((node) => {
-            const rect = node.getBoundingClientRect();
-            return node.contains(
-              document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
-            );
-          }),
-        )
-        .toBe(true);
-      await expect(page.getByRole("dialog").first()).toBeVisible();
+      const row = page.locator('[data-slot="item"]').filter({ has: button });
+      const said = row.getByRole("alert");
+      await expect(said).toBeInViewport();
+      for (const el of [said, button]) {
+        // The words push the button down a line, which can take it past a phone's edge.
+        await el.evaluate((node) => node.scrollIntoView({ block: "center" }));
+        await expect
+          .poll(() =>
+            el.evaluate((node) => {
+              const rect = node.getBoundingClientRect();
+              return node.contains(
+                document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
+              );
+            }),
+          )
+          .toBe(true);
+      }
+      await expect(page.locator('[data-slot="toast"]')).toHaveCount(0);
     },
   );
 }
@@ -164,26 +171,23 @@ test("Collapsing the sidebar releases space for the conversation", async ({ page
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/app.html?route=/chat/s-hooks-index&mode=light&lang=en");
   await page.locator("html[data-gallery-ready]").waitFor();
-  const drawer = page.locator('[data-slot="sidebar-container"]');
-  const gap = page.locator('[data-slot="sidebar-gap"]');
-  const expanded = await drawer.evaluate((node) => node.offsetWidth);
-  expect(expanded).toBeGreaterThan(200);
+  // The content card starts where the sidebar ends: the conversation's room is the card's.
+  const card = page.locator(".shell-card");
+  const width = () => card.evaluate((node) => node.getBoundingClientRect().left);
+  const open = await width();
+  expect(open).toBeGreaterThan(200);
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  // The rail is 12 spacing units (its button between the group's padding), so it follows the
-  // theme pack's spacing unit rather than the root font size.
+  // Folded, the sidebar is its icon column, 10.5 spacing units, so it follows the theme pack's
+  // spacing unit rather than the root font size.
   const rail = await page.locator("html").evaluate((el) => {
     const probe = document.createElement("div");
-    probe.style.width = "calc(var(--spacing) * 12)";
+    probe.style.width = "calc(var(--spacing) * 10.5)";
     el.querySelector("body").append(probe);
-    const width = getComputedStyle(probe).width;
+    const width = probe.getBoundingClientRect().width;
     probe.remove();
     return width;
   });
-  for (const el of [drawer, gap]) await expect(el).toHaveCSS("width", rail);
-  // The rail's own toggle: the column's pane may still be fading out beside it, inert.
-  await page
-    .locator('[data-sidebar-layout="icon"]')
-    .getByRole("button", { name: "Expand sidebar" })
-    .click();
-  for (const el of [drawer, gap]) await expect(el).toHaveCSS("width", expanded + "px");
+  await expect.poll(width).toBeCloseTo(rail, 0);
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect.poll(width).toBeCloseTo(open, 0);
 });

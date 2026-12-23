@@ -265,8 +265,8 @@ export const zh = {
     "settings-storage": {
       title: "存储空间",
       description:
-        "设置的「对话与存储」页，停在存储空间一节：数据根的空间占用与按分类的用量条，按 Project 与按文件夹的明细，以及清理临时文件与旧对话的审阅弹窗。",
-      how: "侧栏底部的账户菜单 › 设置 › 存储空间。",
+        "设置的「对话与存储」页，停在存储空间一节：数据根的空间占用与按分类的用量条，按 Project 与按文件夹的明细，以及清理临时文件与旧对话的审阅页面。",
+      how: "侧栏底部的账户菜单 › 设置 › 对话与存储。",
     },
     "desktop-window": {
       title: "桌面窗口",
@@ -485,7 +485,7 @@ export const zh = {
       ] as readonly { name: string; detail: string }[],
     },
     hookJobs: {
-      "ui-glass": "磨砂面：盖在内容之上的临时层，白领的插件与技能图块",
+      "ui-glass": "浮层：盖在内容之上的临时层，白领的插件与技能图块",
       "ui-eyebrow": "为下方一组条目命名的分组标签",
       "ui-display": "页面或主视觉唯一的展示标题",
       "ui-live": "正在进行之物的动效",

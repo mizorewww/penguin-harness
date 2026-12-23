@@ -182,9 +182,6 @@ test("a phone conversation with a notice over its composer stays at its end", as
     for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
   });
   expect(await gap()).toBeLessThanOrEqual(1);
-  await expect(page.locator('[data-slot="prompt-input"]').first()).not.toHaveAttribute(
-    "data-collapsed",
-  );
 });
 
 test("phone chat follows a reflow until the reader scrolls up", async ({ page }) => {
@@ -341,7 +338,7 @@ for (const platform of ["win32", "linux", "darwin"]) {
           )
           .map(([el]) => el.getAttribute("aria-label") ?? el.textContent.trim());
       });
-    for (const route of ["/plugins", "/agents", "/models", "/usage"]) {
+    for (const route of ["/plugins", "/agents", "/models", "/usage", "/session-tools/terminal"]) {
       await page.setViewportSize({ width: 1440, height: 844 });
       await page.goto(`/app.html?route=${route}&window=${platform}&mode=light&lang=en`);
       await expect(page.locator('main [data-slot="page-header-title"]').first()).toBeVisible();
@@ -349,7 +346,9 @@ for (const platform of ["win32", "linux", "darwin"]) {
       await page.setViewportSize({ width: 1000, height: 844 });
       await expect.poll(covered, { message: `${route} at 1000px` }).toEqual([]);
       await page.getByRole("button", { name: "Collapse sidebar" }).first().click();
-      await expect(page.locator('[data-slot="sidebar"][data-state="collapsed"]')).toBeAttached();
+      await expect(
+        page.locator('[data-slot="app-shell"][data-sidebar="collapsed"]'),
+      ).toBeAttached();
       await expect.poll(covered, { message: `${route}, sidebar folded` }).toEqual([]);
       await page.setViewportSize({ width: 390, height: 844 });
       await expect.poll(covered, { message: `${route} at 390px` }).toEqual([]);

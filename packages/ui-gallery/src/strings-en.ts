@@ -238,8 +238,8 @@ export const en: GalleryStrings = {
     "settings-storage": {
       title: "Storage",
       description:
-        "Settings on Conversations & storage, at the storage section: what the data root holds with its usage bar by category, the breakdowns by Project and by folder, and the review dialogs that clean up temporary files and old chats.",
-      how: "The account menu at the bottom of the sidebar › Settings › Storage.",
+        "Settings on Conversations & storage, at the storage section: what the data root holds with its usage bar by category, the breakdowns by Project and by folder, and the reviews that clean up temporary files and old chats.",
+      how: "The account menu at the bottom of the sidebar › Settings › Conversations & storage.",
     },
     "desktop-window": {
       title: "Desktop window",
@@ -453,7 +453,7 @@ export const en: GalleryStrings = {
     },
     hookJobs: {
       "ui-glass":
-        "a frosted surface: a transient layer over content, and Frost's plugin and skill tiles",
+        "a floating layer: a transient surface over content, and Frost's plugin and skill tiles",
       "ui-eyebrow": "a group label naming the items below it",
       "ui-display": "the one display title of a page or hero",
       "ui-live": "motion for something running right now",

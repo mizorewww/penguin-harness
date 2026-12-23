@@ -47,10 +47,10 @@ for (const { width, split } of [
       .locator('[data-tree-path="README.md"]')
       .getByText("README.md", { exact: true });
     await expect(file).toBeVisible();
-    // The tree occupies the full dock until the split preview mounts.
-    await expect(page.getByText("Select a file to preview", { exact: true })).toHaveCount(
-      split ? 1 : 0,
-    );
+    // In one column the tree has the whole row; the preview stays mounted beside it, undrawn.
+    await expect(page.getByText("Select a file to preview", { exact: true })).toBeVisible({
+      visible: split,
+    });
     await page.evaluate(() => document.fonts.ready);
     expect(await file.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });
@@ -72,3 +72,20 @@ for (const lang of ["en", "zh"]) {
     ).toBe(true);
   });
 }
+
+test("what a sidebar entry says at its end stands at the row's end", async ({ page }) => {
+  await open(page, "/apps", 1440, "m");
+  const notes = page.locator("[data-nav-count]");
+  await expect(notes).toHaveCount(2);
+  const gaps = await notes.evaluateAll((all) =>
+    all.map(
+      (note) =>
+        note.closest('[data-sidebar="menu-button"]').getBoundingClientRect().right -
+        note.getBoundingClientRect().right,
+    ),
+  );
+  for (const gap of gaps) {
+    expect(gap).toBeGreaterThan(4);
+    expect(gap).toBeLessThan(12);
+  }
+});

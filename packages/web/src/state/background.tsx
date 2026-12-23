@@ -37,23 +37,16 @@ export function backgroundStyle(image: string | null, settings: BackgroundSettin
 }
 
 /**
- * What a page's bar paints under its words while it is stuck and content scrolls past beneath it,
- * over a wallpaper: the page colour and the image again, laid against the window exactly as the
- * shell's own layer is. The bar then looks as clear as the page around it and still hides what
- * passes. The bar is positioned, on a layer of its own, clear at rest
- * (`data-wallpaper-surface="canvas"`), and renders this only while it is stuck. With no wallpaper
- * this is nothing: the bar's own fill covers.
+ * The picture for the transcript's pinned heads, as a rule of its own (what it lies on and where:
+ * wallpaper.css). The picture stands in the rule itself: read through a custom property, its whole
+ * data URL is taken in again every time such a head changes, which takes longer than a frame.
  */
-export function WallpaperCover() {
-  const { image, settings } = useBackground();
-  if (image === null) return null;
+export function pinnedHeadsRule(image: string, settings: BackgroundSettings): string {
+  const layer = backgroundLayerStyle(image, settings);
   return (
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-behind overflow-hidden rounded-[inherit] bg-canvas"
-    >
-      <span className="absolute inset-0 bg-fixed" style={backgroundStyle(image, settings)} />
-    </span>
+    `.ui-shell[data-wallpaper] [data-sticky-head][data-stuck]::before { ` +
+    `background: ${layer.backgroundImage} ${layer.backgroundPosition} / ${layer.backgroundSize} ` +
+    `${layer.backgroundRepeat} fixed; opacity: ${layer.opacity}; }`
   );
 }
 

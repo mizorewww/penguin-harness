@@ -18,7 +18,7 @@ CLI 和服务器启动时会从工作目录加载 `.env` 文件。
 | `PENGUIN_WEB_DB` | 服务器 SQLite 数据库路径 | `<root>/web.db` |
 | `PENGUIN_WEB_DIST` | 前端静态资源目录 | 服务器包自带的 `web-dist`（源码检出中为 `packages/web/dist`） |
 | `PENGUIN_PREVIEW_ORIGIN` | 提供 Workspace HTML 预览的源，例如 `https://preview.example.com` | 未设置：每次请求推导对应的回环地址 |
-| `PENGUIN_GO_ORIGIN` | 服务端发起 Penguin Go Key 授权和余额查询时调用的可信源 | `https://go.penguin.ooo` |
+| `PENGUIN_GO_ORIGIN` | 服务端发起 Penguin Go Key 授权时调用的可信源；分组的 base URL 位于该源时，也在此查询余额 | `https://go.penguin.ooo` |
 | `MODELSCOPE_BRIDGE_URL` | 服务端发起 ModelScope Key 授权时调用的授权中转层地址 | `https://go.penguin.ooo/modelscope` |
 | `PENGUIN_TRUST_PROXY` | 设为 `1` 时信任 `x-forwarded-proto` 与 `x-forwarded-host` 请求头 | 未设置：两者都忽略。桌面应用的服务端会设置它 |
 | `PENGUIN_SEED_ADMIN_PASSWORD` | 预置内置管理员的固定初始密码（自动化测试 / e2e） | 未设置：生成随机密码 |
@@ -191,6 +191,8 @@ output = 30
 > [!WARNING]
 > 服务运行期间不要手动编辑 `.project_config.toml`。模型无权读写这个文件。
 
+文件不是合法的 TOML 时，其中的内容都不生效：新建 Session、模型列表和 Project 设置都会被拒绝，错误中写明文件和行号。Web App 在页面顶部显示同样的内容。改好那一行，再点 **重试** 即可。如果服务器是在文件损坏期间启动的，它跳过了这个 Project 的插件，需要重启才会加载。
+
 ### 分组连接信息
 
 `[providers.<id>]` 存一个分组的连接信息，以 provider id 为键：内置分组或你创建的分组。新建 Project 的文件为目录给出端点或协议的每个内置分组写好这张表：网关的 base URL 与协议、Penguin Go 的中转 base URL、vLLM 的协议与本地 base URL `http://127.0.0.1:8000/v1`。一方厂商分组与 custom 没有。模型库页面的分组设置与连接分组时都会写入它，不带 `--model-id` 的 `penguin config model add --provider <分组>` 同样写入。自建分组的这张表随该分组最后一个模型一并删除。
@@ -301,6 +303,8 @@ enabled = false
 | 规则的 `enabled` 不是布尔值 | 规则启用 |
 | 规则的 `action` 不是 `"deny"` 或 `"ask"` | `deny` |
 | 规则没有 `pattern` | 不生效：没有可匹配的正则表达式，不拦截任何命令 |
+
+键名拼错（例如 `enabeld`）时不起作用，因为它可能是更新的版本才认识的键。标签页和服务器日志会列出它，下次保存会去掉它。`[default_chat]` 里的键也一样，由**默认值**标签页列出。
 
 ### 生效方式
 

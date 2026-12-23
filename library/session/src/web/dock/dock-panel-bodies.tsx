@@ -10,14 +10,12 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { PageIdentity } from "@prismshadow/penguin-web/internal";
 import {
-  borrowedDockPanel,
-  dockTabs,
-  matchesDockOwner,
-  fullscreenDock,
-  type DockPosition,
-} from "./dock-state";
+  contextualDockPage,
+  dockPageId,
+  usePageWorkspace,
+} from "@prismshadow/penguin-web/internal";
+import { borrowedDockPanel, dockTabs, fullscreenDock, type DockPosition } from "./dock-state";
 import {
   dockWidthFor,
   MIN_CONVERSATION_WIDTH,
@@ -25,6 +23,7 @@ import {
   usePanelWidthValue,
 } from "./use-panel-width";
 import { LiveSize, useLiveSize } from "@prismshadow/penguin-ui";
+import { DockOwnerProvider, type DockOwner } from "./dock-owner";
 import type { DockMount } from "./use-dock-mount";
 
 export interface PanelBodyProps {
@@ -66,6 +65,28 @@ export const rightDockWidth = (preferred: number) => (width: number | null) =>
 
 const Containers = createContext<PanelContainers | null>(null);
 
+type Offset = readonly [top: number, left: number];
+/** Where the scrolled boxes in a container stand: moving it in the document puts them all at 0. */
+const offsets = new WeakMap<HTMLElement, Map<Element, Offset>>();
+
+function createContainer(): HTMLElement {
+  const container = document.createElement("div");
+  container.className = "flex h-full min-h-0 flex-col";
+  const boxes = new Map<Element, Offset>();
+  offsets.set(container, boxes);
+  container.addEventListener(
+    "scroll",
+    ({ target }) => {
+      if (!(target instanceof Element)) return;
+      if (!boxes.has(target))
+        for (const box of boxes.keys()) if (!box.isConnected) boxes.delete(box);
+      boxes.set(target, [target.scrollTop, target.scrollLeft]);
+    },
+    { capture: true, passive: true },
+  );
+  return container;
+}
+
 function place(container: HTMLElement, slot: HTMLElement) {
   if (container.parentNode === slot) return;
   if (
@@ -85,6 +106,10 @@ export function NativePanelSlot({ id }: { id: string }) {
     (slot: HTMLDivElement | null) => {
       if (!slot || !pool || !container) return;
       place(container, slot);
+      for (const [box, [top, left]] of offsets.get(container) ?? []) {
+        box.scrollTop = top;
+        box.scrollLeft = left;
+      }
       return () => {
         if (container.parentNode === slot && pool.parking.current)
           place(container, pool.parking.current);
@@ -95,26 +120,75 @@ export function NativePanelSlot({ id }: { id: string }) {
   return <div ref={attach} className="flex h-full min-h-0 flex-col" />;
 }
 
-export function useNativePanelSlots() {
-  return useContext(Containers) !== null;
+/**
+ * Which tabs have their body in a container that moves with them from dock to dock: every panel
+ * this page draws itself, a Session's tools in their own tabs included. An app that runs in its
+ * own frame has none, as the shell lays that frame over the dock and it is never moved.
+ */
+function useMovesWithTab(): (id: string) => boolean {
+  const pages = usePageWorkspace()?.layout.pages;
+  return (id) => {
+    const pageId = dockPageId(id);
+    if (pageId === null) return true;
+    const page = pages?.find((item) => item.id === pageId);
+    return page !== undefined && contextualDockPage(page.path) !== null;
+  };
+}
+
+/**
+ * The same, for a dock: never, where no {@link DockPanelArea} holds the containers. A body the area
+ * holds has its container, also on a page being left, whose tools may have lost their page already.
+ */
+export function useNativePanelSlots(): (id: string) => boolean {
+  const pool = useContext(Containers);
+  const moves = useMovesWithTab();
+  return (id) => pool !== null && (pool.nodes.has(id) || moves(id));
+}
+
+/**
+ * The row the conversation and its right dock stand in. It alone hears of the width a drag of the
+ * dock's edge ends with: what stands in it, a whole file tree among it, has nothing to draw for
+ * that and is laid out by CSS.
+ */
+function DockRow({
+  row,
+  size,
+  children,
+}: {
+  row: RefObject<HTMLDivElement | null>;
+  size: LiveSize;
+  children: ReactNode;
+}) {
+  const width = useLiveSize(size, rightDockWidth(usePanelWidthValue()));
+  return (
+    <div
+      ref={row}
+      data-dock-area
+      data-dock-row
+      data-right-dock-width={width}
+      className="flex min-h-0 min-w-0 flex-1"
+    >
+      {children}
+    </div>
+  );
 }
 
 export function DockPanelArea({
   mounts,
-  sessionId,
+  owner = null,
   Body,
   toolbar,
   right,
   children,
 }: {
   mounts: DockMount[] | null;
-  sessionId: string | null;
+  /** Whose docks these are. While they are not on screen, `mounts` are the ones it last had. */
+  owner?: DockOwner | null;
   Body: ComponentType<PanelBodyProps>;
   toolbar: ReactNode;
   right: ReactNode;
   children: ReactNode;
 }) {
-  const preferred = usePanelWidthValue();
   const area = useRef<HTMLDivElement>(null);
   const [size] = useState(() => new LiveSize());
   useLayoutEffect(() => {
@@ -137,31 +211,38 @@ export function DockPanelArea({
     observer.observe(element);
     return () => observer.disconnect();
   }, [size]);
-  const width = useLiveSize(size, rightDockWidth(preferred));
-  const page = useContext(PageIdentity);
   const parking = useRef<HTMLDivElement>(null);
   const pool = useRef<PanelContainers>({ nodes: new Map(), parking }).current;
   const last = useRef(new Map<string, PanelBodyProps>());
-  // Changing routes briefly detaches the conversation from the foreground dock.
-  // Return its actual editor when it is shown again, even after visiting another page.
-  const owns = mounts !== null && (sessionId === null || matchesDockOwner(sessionId, page?.id));
+  const movesWithTab = useMovesWithTab();
+  // A page that is not on screen keeps its bodies where they were: on the page being left they stay
+  // drawn until it is gone, and the actual editor is there again when it is come back to, even
+  // after visiting another page. None of them is active: it neither asks for, starts nor writes
+  // anything while another conversation is on screen.
+  const owns = mounts !== null && owner?.live !== false;
   const placements = new Map<string, PanelBodyProps>();
   if (owns) {
     for (const position of ["right", "bottom"] as const) {
       for (const { panel: id } of dockTabs(position)) {
-        if (last.current.has(id))
+        if (last.current.has(id) && movesWithTab(id))
           placements.set(id, { id, position, merged: false, active: false, fullscreen: false });
       }
     }
   } else {
     for (const [id, body] of last.current)
-      placements.set(id, { ...body, active: false, fullscreen: false });
+      placements.set(id, {
+        ...body,
+        active: false,
+        fullscreen: mounts !== null && body.fullscreen,
+      });
   }
-  for (const { view, open } of owns ? mounts : []) {
+  // A tab on its way from one dock to the other is in both while the first one closes: it is in
+  // the open one.
+  for (const { view, open } of owns ? [...mounts].sort((a, b) => +a.open - +b.open) : []) {
     if (!view) continue;
     for (const { panel } of view.tabs) {
       const id = borrowedDockPanel(panel) ?? panel;
-      if (id.startsWith(":")) continue;
+      if (!movesWithTab(id)) continue;
       placements.set(id, {
         id,
         ...(id !== panel ? { loanKey: panel } : {}),
@@ -176,39 +257,33 @@ export function DockPanelArea({
   for (const id of pool.nodes.keys()) if (!placements.has(id)) pool.nodes.delete(id);
   for (const id of placements.keys()) {
     if (!pool.nodes.has(id) && typeof document !== "undefined") {
-      const container = document.createElement("div");
-      container.className = "flex h-full min-h-0 flex-col";
-      pool.nodes.set(id, container);
+      pool.nodes.set(id, createContainer());
     }
   }
   return (
     <Containers.Provider value={pool}>
-      <Area.Provider value={size}>
-        <div
-          ref={area}
-          data-dock-area
-          data-dock-row
-          data-right-dock-width={width}
-          className="flex min-h-0 min-w-0 flex-1"
-        >
-          <div ref={parking} hidden />
-          <div
-            data-session-column
-            className="flex min-h-0 flex-1 flex-col"
-            style={{
-              minWidth: `min(${MIN_CONVERSATION_WIDTH}px, calc(100% - ${RESIZE_HANDLE_PX}px))`,
-            }}
-          >
-            {toolbar}
-            {children}
-          </div>
-          {right}
-          {[...placements.values()].map((props) => {
-            const node = pool.nodes.get(props.id);
-            return node ? createPortal(<Body {...props} />, node, props.id) : null;
-          })}
-        </div>
-      </Area.Provider>
+      <DockOwnerProvider value={owner}>
+        <Area.Provider value={size}>
+          <DockRow row={area} size={size}>
+            <div ref={parking} hidden />
+            <div
+              data-session-column
+              className="flex min-h-0 flex-1 flex-col"
+              style={{
+                minWidth: `min(${MIN_CONVERSATION_WIDTH}px, calc(100% - ${RESIZE_HANDLE_PX}px))`,
+              }}
+            >
+              {toolbar}
+              {children}
+            </div>
+            {right}
+            {[...placements.values()].map((props) => {
+              const node = pool.nodes.get(props.id);
+              return node ? createPortal(<Body {...props} />, node, props.id) : null;
+            })}
+          </DockRow>
+        </Area.Provider>
+      </DockOwnerProvider>
     </Containers.Provider>
   );
 }
