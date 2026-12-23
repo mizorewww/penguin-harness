@@ -56,6 +56,8 @@ export interface Path {
   at: (fold: number) => Record<string, string | number>;
   bends?: number[];
   jumps?: number[];
+  /** Stays as it ends until it is cancelled. */
+  holds?: boolean;
   pseudoElement?: string;
 }
 
@@ -73,7 +75,7 @@ function timingOf(animation: Animation) {
 /** Runs a part along with the edge, on the edge's own curve and clock. */
 export function run(
   el: Element,
-  { at, bends = [], jumps = [], pseudoElement }: Path,
+  { at, bends = [], jumps = [], holds = false, pseudoElement }: Path,
   edge: Edge,
 ): Animation {
   const { from, to, animation } = edge;
@@ -92,7 +94,13 @@ export function run(
       .map(([fold, by]) => ({ ...at(fold + by), offset: way(fold) })),
     { ...at(to), offset: 1 },
   ];
-  const running = el.animate(frames, { id: "fold", duration, easing, pseudoElement });
+  const running = el.animate(frames, {
+    id: "fold",
+    duration,
+    easing,
+    fill: holds ? "both" : "none",
+    pseudoElement,
+  });
   // Started when the edge was, so the two never part, whenever this one gets to run.
   if (animation.startTime === null) running.currentTime = animation.currentTime;
   else running.startTime = animation.startTime;

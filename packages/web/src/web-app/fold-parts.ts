@@ -6,7 +6,7 @@
 import { run, type Edge, type Path } from "./fold-edge";
 
 /** The lengths the ways are made of, in px, from the card's own style. */
-export interface Lengths {
+interface Lengths {
   /** The sidebar's width, open and folded. */
   open: number;
   rail: number;
@@ -18,7 +18,7 @@ export interface Lengths {
   foot: number;
 }
 
-export function lengthsOf(card: HTMLElement): Lengths {
+function lengthsOf(card: HTMLElement): Lengths {
   const style = getComputedStyle(card);
   const px = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
   return {
@@ -49,6 +49,17 @@ function ways({ open, rail, stop, gap, foot }: Lengths): [selector: string, path
   const room = (fold: number) => foot * Math.min(1, Math.max(0, (last - fold) / (last - clear)));
   const column = (fold: number) => Math.min(1, Math.max(0, (clear - fold) / (clear - whole)));
   return [
+    // All pages, docks and notices are cut at the card's edge. What they show is carried by the
+    // compositor, from when the page has its new layout: on a busy page behind the card or ahead of
+    // it, and it would lie over the sidebar. This box starts at the rail in both states. The cut
+    // stays until everything stands, which can be after the card.
+    [
+      '[data-slot="sidebar-inset"]',
+      {
+        at: (fold) => ({ clipPath: `inset(-100vh -100vw -100vh ${edge(fold) - rail}px)` }),
+        holds: true,
+      },
+    ],
     [".pk-sidebar-container", { at: (fold) => ({ width: `${edge(fold)}px` }) }],
     // What only one state shows is gone, or there, a little after the edge has passed over it.
     [
@@ -109,42 +120,10 @@ function ways({ open, rail, stop, gap, foot }: Lengths): [selector: string, path
   ];
 }
 
-const PAGE = '[data-slot="page-bar-content"]';
-
-/** The pages on screen; what one shows in a dock of its own is cut with it. */
-export function pagesOn(shell: HTMLElement): HTMLElement[] {
-  return [...shell.querySelectorAll<HTMLElement>(PAGE)].filter(
-    (page) => !page.parentElement!.closest(PAGE) && page.checkVisibility(),
-  );
-}
-
-/**
- * Cuts the page at the card's edge, on the card's own clock: what the page shows is carried a little
- * later than the card moves, and much later when the page is busy, and would lie over the sidebar
- * until then. For the page where it stands now, beside the rail or the sidebar; holds until it is
- * cancelled.
- */
-export function cutPages(
-  pages: HTMLElement[],
-  beside: "rail" | "sidebar",
-  { open, rail }: Lengths,
-  edge: Edge,
-): Animation[] {
-  const start = beside === "rail" ? rail : open;
-  const at = (fold: number) => ({
-    clipPath: `inset(-100vh -100vw -100vh ${rail + (open - rail) * fold - start}px)`,
-  });
-  return pages.map((page) => {
-    const cut = run(page, { at }, edge);
-    cut.effect!.updateTiming({ fill: "both" });
-    return cut;
-  });
-}
-
 /** Starts every part on screen on its way with the card's edge. */
-export function runParts(shell: HTMLElement, lengths: Lengths, edge: Edge): Animation[] {
+export function runParts(shell: HTMLElement, card: HTMLElement, edge: Edge): Animation[] {
   // Every part is found before the first starts, so the browser works out their style once.
-  const found = ways(lengths).flatMap(([selector, path]) =>
+  const found = ways(lengthsOf(card)).flatMap(([selector, path]) =>
     [...shell.querySelectorAll(selector)]
       .filter((el) => el.checkVisibility())
       .map((el) => ({ el, path })),

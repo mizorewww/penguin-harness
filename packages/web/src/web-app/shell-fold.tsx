@@ -15,7 +15,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useSidebar } from "@prismshadow/penguin-kit";
 import { carry, renew, snapshot, type Carried, type Snapshot } from "./fold-carry";
 import { begunNow, edgeNow, edgeOf, type Edge } from "./fold-edge";
-import { cutPages, lengthsOf, pagesOn, runParts, type Lengths } from "./fold-parts";
+import { runParts } from "./fold-parts";
 
 /** With less than this part of the edge's way left, the page takes its own time. */
 const LATE = 0.5;
@@ -28,10 +28,6 @@ const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce
 class Fold {
   private edge: Edge | null = null;
   private parts: Animation[] = [];
-  private lengths: Lengths | null = null;
-  /** What keeps the pages inside the card. */
-  private pages: HTMLElement[] = [];
-  private cuts: Animation[] = [];
   private carried: Carried | null = null;
   /** The page came late and is on a clock of its own. */
   private late = false;
@@ -81,11 +77,8 @@ class Fold {
     this.oneFoot(folded ? "open" : "rail");
     const edge = (this.edge = edgeOf(this.card));
     const before = this.parts;
-    this.pages = edge === null ? [] : pagesOn(this.shell);
-    this.lengths = edge === null ? null : lengthsOf(this.card);
-    this.parts = edge === null ? [] : runParts(this.shell, this.lengths!, edge);
+    this.parts = edge === null ? [] : runParts(this.shell, this.card, edge);
     for (const part of before) part.cancel();
-    this.cut();
     if (edge !== null && !this.late) this.carried?.turn(edge);
     // The first callback runs in the frame that answers the press, the second in the next. The page
     // is read in between, once that frame is drawn; one that is moving is read where it has come to.
@@ -113,7 +106,6 @@ class Fold {
     this.carried?.end();
     this.shell.setAttribute("data-page-folding", "");
     this.place();
-    this.cut();
     const now = edgeNow(edge);
     const onTime = now !== null && (now.now - now.to) / (now.from - now.to) >= LATE;
     this.late = !onTime;
@@ -125,17 +117,6 @@ class Fold {
       // Cancelled: turned back, or the card is gone. What did that has seen to the rest.
       () => undefined,
     );
-  }
-
-  /** Keeps the pages inside the card, from where they stand now. */
-  private cut(): void {
-    const before = this.cuts;
-    const beside = this.shell.getAttribute("data-page-beside") as "rail" | "sidebar" | null;
-    this.cuts =
-      this.edge === null || this.lengths === null || beside === null
-        ? []
-        : cutPages(this.pages, beside, this.lengths, this.edge);
-    for (const cut of before) cut.cancel();
   }
 
   private later(then: () => void): void {
@@ -211,9 +192,6 @@ class Fold {
     this.shell.removeAttribute("data-page-folding");
     for (const part of this.parts) part.cancel();
     this.parts = [];
-    for (const cut of this.cuts) cut.cancel();
-    this.cuts = [];
-    this.pages = [];
     this.carried?.end();
     this.carried = null;
     this.late = false;
