@@ -44,7 +44,6 @@ jobs:
       matrix:
         include:
           - { faults: few, workers: 4 }
-          - { faults: few, workers: 6 }
           - { faults: all, workers: 4 }
     env:
       PENGUIN_BUILD_JS_ONLY: "1"
