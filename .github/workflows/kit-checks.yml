@@ -1,30 +1,89 @@
 name: Kit Checks
 
-# Measuring only, not to land: where a page's time goes, and what differs between two states of a page.
 on:
   push:
-    branches: ["kit/sharp-pictures"]
+    branches:
+      - ui-rewrite
+      - kit/sharp-pictures
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  why:
+  # Draws every page of the demo app and compares it with the set of the commit before. On the line
+  # it also keeps its own set, for the branches that join that commit.
+  pictures:
     if: github.repository == 'mizorewww/penguin-harness'
-    name: Why, ${{ matrix.what }}
+    name: Pictures
+    # Named, since another system draws text a little differently.
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        what: [phases, states]
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-Pictures
+      # A set that is being drawn on the line is finished.
+      cancel-in-progress: ${{ github.ref_name != 'ui-rewrite' && github.ref_name != 'kit/sharp-pictures' }}
+    permissions:
+      contents: read
+      # To read the other set, which another run has kept.
+      actions: read
     env:
       PENGUIN_BUILD_JS_ONLY: "1"
+      GALLERY_SERVE: build
+      GALLERY_SET: ${{ github.workspace }}/packages/ui-gallery/test-results/set
+      LINE: ${{ github.ref_name == 'ui-rewrite' || github.ref_name == 'kit/sharp-pictures' }}
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
         with:
           build: "@prismshadow/penguin-server...,./plugins/**"
+          # It downloads while the build runs.
           alongside: bash scripts/install-playwright-browsers.sh @prismshadow/penguin-ui-gallery chromium
       - run: pnpm --filter @prismshadow/penguin-ui-gallery build
-      - run: node scripts/why.mjs ${{ matrix.what }}
-        working-directory: packages/ui-gallery
+
+      - name: Draw every page
+        id: draw
+        # A trace costs a picture a third of its time, so only the repeat of a failed one records
+        # it. A page drawn only on the repeat is named in the run's summary.
+        # One page for each deliberate fault; every page when the comparison itself is not the
+        # line's.
+        run: |
+          GALLERY_FAULTS=
+          for line in kit/next ui-rewrite; do
+            if git fetch --quiet --depth=1 origin "$line" && git diff --quiet FETCH_HEAD -- packages/ui-gallery/e2e/kit-snapshots.spec.mjs packages/ui-gallery/scripts/{compare-pictures,picture-breaks,still-picture}.mjs; then GALLERY_FAULTS=; fi
+          done
+          export GALLERY_FAULTS
+          pnpm --filter @prismshadow/penguin-ui-gallery test:e2e kit-snapshots.spec.mjs --fully-parallel --workers=4 --max-failures=10 --retries=1 --trace=on-first-retry --reporter=list,./e2e/repeated-reporter.mjs --output=test-results/pictures
+
+      - name: Compare them with those of the commit before
+        if: ${{ !cancelled() && steps.draw.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/ui-gallery/scripts/check-pictures.mjs "$GALLERY_SET" packages/ui-gallery/test-results/gallery-changed.html
+
+      - name: Keep the line's set
+        if: ${{ !cancelled() && steps.draw.outcome == 'success' && env.LINE == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-set
+          path: ${{ env.GALLERY_SET }}
+          retention-days: 14
+      - name: Keep the pages that changed, before and after
+        id: changed
+        if: ${{ !cancelled() && hashFiles('packages/ui-gallery/test-results/gallery-changed.html') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: packages/ui-gallery/test-results/gallery-changed.html
+          # Not zipped, GitHub opens it in the browser.
+          archive: false
+          retention-days: 7
+      - name: Link them in the summary
+        if: ${{ !cancelled() && steps.changed.outcome == 'success' }}
+        run: echo "[Before and after](${{ steps.changed.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the traces of pages that could not be drawn
+        if: ${{ !cancelled() && steps.draw.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-traces
+          path: packages/ui-gallery/test-results/pictures
+          if-no-files-found: ignore
+          retention-days: 7
