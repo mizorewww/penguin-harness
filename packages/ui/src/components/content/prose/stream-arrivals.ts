@@ -145,13 +145,17 @@ function disconnectTracker(host: Element): void {
   tracker.sheetListeners.clear();
 }
 
+/** A fade of the stylesheet's. What a script runs on the same element (the sidebar's fold carrying a
+ * paragraph) has a clock of its own. */
+const isFade = (animation: Animation): boolean => "animationName" in animation;
+
 function pinElement(el: Element, pinState?: WeakMap<Element, PinRecord>): boolean {
   const value = el.getAttribute(ARRIVE);
   if (value === null) return false;
   const at = Number(value);
   if (!Number.isFinite(at)) return false;
   if (typeof el.getAnimations !== "function") return false;
-  const animations = el.getAnimations();
+  const animations = el.getAnimations().filter(isFade);
   for (let i = 0; i < animations.length; i++) {
     const animation = animations[i]!;
     if (animation.startTime !== at) animation.startTime = at;
@@ -475,6 +479,7 @@ export function pinArrivals(host: Element): void {
     return;
   }
   for (const animation of host.getAnimations({ subtree: true })) {
+    if (!isFade(animation)) continue;
     const target = (animation.effect as { target?: Element | null } | null)?.target;
     const value = typeof target?.getAttribute === "function" ? target.getAttribute(ARRIVE) : null;
     if (value === null || value === undefined) continue;

@@ -18,6 +18,7 @@
  * - Given reduced motion, Primer's instant reveal or Console's typewriter, no text is ever a run.
  * - Given a run's element that React hands to a newer run, the fade on it starts again at the
  *   newer run's time; every run's fade starts when its run arrived, not when it was rendered.
+ * - Given another animation on a run's element, started by a script, it keeps its own start.
  */
 import { act, createElement as h } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +58,9 @@ function theme(tokens: Record<string, string>) {
 }
 
 const host = () => document.querySelector<HTMLElement>(".ui-stream")!;
+
+/** A run's fade as the browser gives it for a stylesheet's animation, not yet started. */
+const fadeOf = () => ({ animationName: "ui-stream-arrive", startTime: null as number | null });
 
 /** Moves the frame clock on, letting React commit what the frames and timers did. */
 async function advance(ms: number) {
@@ -223,7 +227,10 @@ describe("streaming text fading in", () => {
 
   it("starts every run's fade when the run arrived, also on an element handed to a newer run", async () => {
     theme(FROST);
-    const fades = new WeakMap<Element, { effect: { target: Element }; startTime: number | null }>();
+    const fades = new WeakMap<
+      Element,
+      { animationName: string; effect: { target: Element }; startTime: number | null }
+    >();
     Object.defineProperty(Element.prototype, "getAnimations", {
       configurable: true,
       value(this: Element, options?: { subtree?: boolean }) {
@@ -231,7 +238,7 @@ describe("streaming text fading in", () => {
         return [...this.querySelectorAll("[data-arrive]")].map((target) => {
           let fade = fades.get(target);
           if (fade === undefined) {
-            fade = { effect: { target }, startTime: null };
+            fade = { animationName: "ui-stream-arrive", effect: { target }, startTime: null };
             fades.set(target, fade);
           }
           return fade;
@@ -276,7 +283,7 @@ describe("streaming text fading in", () => {
       const span1 = document.createElement("span");
       span1.setAttribute("data-arrive", "1000");
       span1.textContent = "first";
-      const anim1 = { startTime: null as number | null };
+      const anim1 = fadeOf();
       anims.set(span1, [anim1]);
       container.appendChild(span1);
 
@@ -296,7 +303,7 @@ describe("streaming text fading in", () => {
       const span2 = document.createElement("span");
       span2.setAttribute("data-arrive", "1080");
       span2.textContent = "second";
-      const anim2 = { startTime: null as number | null };
+      const anim2 = fadeOf();
       anims.set(span2, [anim2]);
       container.appendChild(span2);
       pinArrivals(container);
@@ -304,10 +311,15 @@ describe("streaming text fading in", () => {
       expect(queries.get(span2)).toBe(1);
       expect(queries.get(span1)).toBe(1);
 
+      // A script's own animation on the element (the sidebar's fold) keeps the start it was given.
+      const carried = { startTime: 5000 as number | null };
+      anims.set(span1, [anim1, carried]);
+
       // 4. Reused element whose data-arrive stamp changes is re-pinned to the new stamp.
       span1.setAttribute("data-arrive", "1120");
       pinArrivals(container);
       expect(anim1.startTime).toBe(1120);
+      expect(carried.startTime).toBe(5000);
       expect(queries.get(span1)).toBe(2);
 
       // 5. Async DOM insertion (e.g. worker commit without parent re-render) is pinned on the
@@ -315,7 +327,7 @@ describe("streaming text fading in", () => {
       const span3 = document.createElement("span");
       span3.setAttribute("data-arrive", "1200");
       span3.textContent = "async";
-      const anim3 = { startTime: null as number | null };
+      const anim3 = fadeOf();
       anims.set(span3, [anim3]);
       container.appendChild(span3);
       await Promise.resolve();
@@ -328,13 +340,13 @@ describe("streaming text fading in", () => {
       span1.dispatchEvent(new Event("animationstart", { bubbles: true }));
       expect(queries.get(span1)).toBe(queriesBeforeFirstStart);
 
-      const restartedAnim = { startTime: null as number | null };
+      const restartedAnim = fadeOf();
       anims.set(span1, [restartedAnim]);
       span1.dispatchEvent(new Event("animationstart", { bubbles: true }));
       expect(restartedAnim.startTime).toBe(1120);
 
       // 7. Theme switching data-reveal on host mid-run re-pins active arrivals.
-      const themeAnim = { startTime: null as number | null };
+      const themeAnim = fadeOf();
       anims.set(span2, [themeAnim]);
       container.setAttribute("data-reveal", "instant");
       pinArrivals(container);
@@ -377,7 +389,7 @@ describe("streaming text fading in", () => {
       const span = document.createElement("span");
       span.setAttribute("data-arrive", "2000");
       span.textContent = "live";
-      const animInitial = { startTime: null as number | null };
+      const animInitial = fadeOf();
       anims.set(span, [animInitial]);
       container.appendChild(span);
 
@@ -386,7 +398,7 @@ describe("streaming text fading in", () => {
 
       // 1. Ancestor panel hidden -> shown (display: none -> "") without calling pinArrivals again:
       //    must re-pin in microtask BEFORE paint (no waiting for animationstart!).
-      const panelAnim = { startTime: null as number | null };
+      const panelAnim = fadeOf();
       panel.style.display = "none";
       anims.set(span, []);
       await Promise.resolve();
@@ -402,7 +414,7 @@ describe("streaming text fading in", () => {
       expect(queries.get(span)).toBe(queriesBeforeHeight);
 
       // 3. Ancestor `hidden` attribute toggled without React commit: re-pins before paint.
-      const hiddenAnim = { startTime: null as number | null };
+      const hiddenAnim = fadeOf();
       panel.hidden = true;
       anims.set(span, []);
       await Promise.resolve();
@@ -412,14 +424,14 @@ describe("streaming text fading in", () => {
       expect(hiddenAnim.startTime).toBe(2000);
 
       // 4. Theme switch on <html> (`data-theme`) re-pins before paint.
-      const themeAnim = { startTime: null as number | null };
+      const themeAnim = fadeOf();
       anims.set(span, [themeAnim]);
       document.documentElement.setAttribute("data-theme", "doodle");
       await Promise.resolve();
       expect(themeAnim.startTime).toBe(2000);
 
       // 5. Stylesheet swap in <head> (`<style>` added) re-pins before paint.
-      const sheetAnim = { startTime: null as number | null };
+      const sheetAnim = fadeOf();
       anims.set(span, [sheetAnim]);
       styleEl.textContent = "body {}";
       document.head.appendChild(styleEl);
