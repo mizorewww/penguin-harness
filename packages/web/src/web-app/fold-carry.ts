@@ -72,8 +72,9 @@ const STILL = 0.5;
 const LINE_IN = 1;
 const AT_ONCE = 0.01;
 /** Cuts nothing. A way with a clip in it is drawn by the page and one without by the compositor, which
- * is ahead when the page is busy: beside a cut paragraph, the others of its transcript have one too. */
-const UNCUT = "inset(-100vh -100vw)";
+ * is ahead when the page is busy: beside a cut paragraph, the others of its transcript have one too.
+ * It changes on the way, or the browser leaves it out. */
+const uncut = (fold: number) => `inset(-100vh ${-100 - fold}vw)`;
 /** The browser paints all of what it moves, off screen too: what is taller than this many windows (a
  * transcript, a turn with all its steps) stays, and what it holds on screen is moved. */
 const TALL = 1.5;
@@ -382,6 +383,9 @@ export function carry(before: Snapshot, edge: Edge): Carried {
   const copies: HTMLElement[] = [];
   /** How far off a part is with the edge at `fold`, if it is `off` now. */
   const aside = (off: number, fold: number) => (off * (fold - rest)) / (now - rest);
+  /** The same up or down in a transcript, where nothing goes with the card's edge: a fold turned back
+   * can go on past where this one began, and a line stays where it set out from. */
+  const down = (off: number, fold: number) => off * Math.min(1, aside(1, fold));
   const moved = new Map<Element, Move>();
   let cutting = false;
   /** What a reply gains on the way stands under the last lines before it, wherever those are. */
@@ -395,10 +399,11 @@ export function carry(before: Snapshot, edge: Edge): Carried {
       y += moved.get(at!)?.y ?? 0;
     }
     moved.set(el, { el, x, y });
-    go(el, (fold) => ({
-      translate: `${aside(x, fold)}px ${aside(y, fold)}px`,
-      ...(cutting && { clipPath: UNCUT }),
-    }));
+    const at = (fold: number) => ({
+      translate: `${aside(x, fold)}px ${down(y, fold)}px`,
+      ...(cutting && { clipPath: uncut(fold) }),
+    });
+    go(el, at, [now]);
   };
   const gains = new MutationObserver((records) => {
     for (const { addedNodes } of records)
@@ -492,18 +497,21 @@ export function carry(before: Snapshot, edge: Edge): Carried {
         return `inset(-4px -100vw ${cut}px)`;
       };
       const transcript = el.closest(TRANSCRIPT);
-      const uncut = cutting && transcript !== null;
+      const beside = cutting && transcript !== null;
+      const lower = transcript === null ? aside : down;
       const at = (fold: number) => ({
-        translate: `calc(${ownX} + ${aside(x, fold)}px) calc(${ownY} + ${aside(y, fold)}px)`,
-        ...(more >= STILL ? { clipPath: clip(aside(more, fold)) } : uncut && { clipPath: UNCUT }),
+        translate: `calc(${ownX} + ${aside(x, fold)}px) calc(${ownY} + ${lower(y, fold)}px)`,
+        ...(more >= STILL
+          ? { clipPath: clip(lower(more, fold)) }
+          : beside && { clipPath: uncut(fold) }),
       });
       // Turned back, the fold can go on past where this one began.
-      const most = Math.max(aside(more, 0), aside(more, 1));
+      const most = Math.max(lower(more, 0), lower(more, 1));
       const bends = cuts
         .filter((cut) => cut + LINE_IN < most)
         .flatMap((cut) => [cut + LINE_IN, cut + LINE_IN + AT_ONCE])
         .map((lacks) => rest + ((now - rest) * lacks) / more);
-      go(el, at, bends);
+      go(el, at, [now, ...bends]);
       moved.set(el, found.moves[i]!);
       for (let box = el; transcript !== null && box !== transcript; box = box.parentElement!)
         gains.observe(box.parentElement!, { childList: true });
