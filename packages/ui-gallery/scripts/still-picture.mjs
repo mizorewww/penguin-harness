@@ -43,25 +43,43 @@ export async function holdStill(page, time) {
 const STEP_MS = 100;
 
 /**
- * What the page and its iframes have drawn, in numbers; null while an iframe is still empty or a
- * worker owes an answer.
+ * What the page and its iframes have drawn, in numbers, and what they still wait for (`owed`): an
+ * iframe with nothing in it, an answer from a worker, an image on screen that has not arrived. An
+ * image that arrives changes neither the elements nor the text, so nothing else would tell.
  */
 async function drawn(page) {
   try {
     const frames = await Promise.all(
       page.frames().map((frame) =>
-        frame.evaluate(() => ({
-          loaded: document.readyState === "complete" && !globalThis.workersOwe?.(),
-          elements: document.querySelectorAll("*").length,
-          text: document.body.innerText.length,
-        })),
+        frame.evaluate(() => {
+          const elements = document.querySelectorAll("*").length;
+          const text = document.body.innerText.length;
+          const owed = [...document.images]
+            .filter((image) => {
+              const box = image.getBoundingClientRect();
+              return (
+                !(image.complete && image.naturalWidth > 0) &&
+                image.checkVisibility() &&
+                box.bottom >= 0 &&
+                box.right >= 0 &&
+                box.top <= innerHeight &&
+                box.left <= innerWidth
+              );
+            })
+            .map((image) => `the image ${(image.currentSrc || image.src).slice(0, 120)}`);
+          if (globalThis.workersOwe?.()) owed.push("a worker's answer");
+          if (document.readyState !== "complete" || text === 0) owed.push(location.pathname);
+          return { owed, seen: `${elements}:${text}` };
+        }),
       ),
     );
-    if (frames.some((frame) => !frame.loaded || frame.text === 0)) return null;
-    return frames.map((frame) => `${frame.elements}:${frame.text}`).join(" ");
+    return {
+      owed: frames.flatMap((frame) => frame.owed),
+      seen: frames.map((frame) => frame.seen).join(" "),
+    };
   } catch {
     // An iframe left or navigated during the reading.
-    return null;
+    return { owed: [], seen: null };
   }
 }
 
@@ -73,17 +91,24 @@ async function drawn(page) {
  *
  * Returns once `quiet` ms of readings in a row are the same. Each reading waits for the page's
  * main thread, so a busy page is given longer. A page still changing after `limit` ms is left as
- * it is: the picture then shows it.
+ * it is: the picture then shows it. A page without one of its images is no such page: it is given
+ * `patience` ms, and then there is no picture of it.
  */
-export async function settled(page, { quiet = 1500, limit = 30_000 } = {}) {
-  const until = Date.now() + limit;
+export async function settled(page, { quiet = 1500, limit = 30_000, patience = 120_000 } = {}) {
+  const begun = Date.now();
+  let until = begun + limit;
   let last = null;
   let still = 0;
   while (still < quiet && Date.now() < until) {
     await page.waitForTimeout(STEP_MS);
-    const now = await drawn(page);
-    still = now !== null && now === last ? still + STEP_MS : 0;
-    last = now;
+    const { owed, seen } = await drawn(page);
+    if (owed.length > 0) {
+      if (Date.now() > begun + patience)
+        throw new Error(`Still not there after ${patience / 1000} s: ${owed.join(", ")}`);
+      until = Date.now() + limit;
+    }
+    still = owed.length === 0 && seen !== null && seen === last ? still + STEP_MS : 0;
+    last = seen;
   }
 }
 

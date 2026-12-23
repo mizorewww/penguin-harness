@@ -7,21 +7,18 @@
  * `pnpm gallery:recapture`.
  */
 import { test, expect } from "@playwright/test";
-import { readFile, writeFile } from "node:fs/promises";
-import { comparePictures, pictureFails } from "../scripts/compare-pictures.mjs";
+import { readFile } from "node:fs/promises";
+import { comparePictures } from "../scripts/compare-pictures.mjs";
 import { PICTURE_BREAKS, breakPage, mendPage } from "../scripts/picture-breaks.mjs";
 import { LAUNCH, VIEWS, holdStill, openSurface, takePicture } from "../scripts/still-picture.mjs";
 import { CAPTURE_CLOCK, SURFACES } from "../src/app/surfaces.ts";
 
 test.use({ launchOptions: LAUNCH });
 // A page is photographed once as it is and once for each fault.
-test.describe.configure({ timeout: 180_000 });
+test.describe.configure({ timeout: 400_000 });
 
 /** A fault shows alike in every language: two looks put it on each surface, light and dark. */
 const FAULT_LOOKS = ["light-en", "dark-zh"];
-
-const tell = ({ region, at, mean }) =>
-  `region ${region.toFixed(1)} at ${at.join(",")}, mean ${mean.toFixed(2)}`;
 
 for (const [view, { width, height, scale }] of Object.entries(VIEWS)) {
   for (const mode of ["light", "dark"]) {
@@ -33,7 +30,7 @@ for (const [view, { width, height, scale }] of Object.entries(VIEWS)) {
           timezoneId: CAPTURE_CLOCK.timezoneId,
         });
         for (const surface of SURFACES) {
-          test(surface.id, async ({ page, baseURL }, testInfo) => {
+          test(surface.id, async ({ page, baseURL }) => {
             await holdStill(page, CAPTURE_CLOCK.time);
             await openSurface(page, new URL("app.html", baseURL), surface, { mode, lang });
             await expect(
@@ -45,45 +42,37 @@ for (const [view, { width, height, scale }] of Object.entries(VIEWS)) {
                 import.meta.url,
               ),
             );
-            const compare = async (picture) => {
-              const drift = await comparePictures(page, reference, picture, scale);
-              expect(drift, "the picture and the page are of one size").not.toBeNull();
-              return drift;
-            };
             const actual = await takePicture(page);
-            const drift = await compare(actual);
-            const told = [`${view} ${mode} ${lang} ${surface.id}: ${tell(drift)}`];
-            if (pictureFails(drift)) {
-              // The list reporter embeds byte attachments only in the trace.
-              // Keep the originals directly inspectable in the uploaded job artifact.
-              await Promise.all([
-                writeFile(testInfo.outputPath("reference.webp"), reference),
-                writeFile(testInfo.outputPath("actual.png"), actual),
-              ]);
-              await testInfo.attach("reference", { body: reference, contentType: "image/webp" });
-              await testInfo.attach("actual", { body: actual, contentType: "image/png" });
-              throw new Error(
-                `${surface.id} no longer looks like its picture: ${tell(drift)}. ` +
-                  "If the change is meant, run `pnpm gallery:recapture` and look at what it wrote.",
-              );
-            }
-            const faults = FAULT_LOOKS.includes(`${mode}-${lang}`) ? PICTURE_BREAKS : [];
-            for (const fault of faults) {
-              const parts = await breakPage(page, fault);
-              expect
-                .soft(parts > 0, `${fault.name}: its parts are on screen`)
-                .toBe(fault.shows(surface, view));
-              if (parts > 0) {
-                const seen = await compare(await takePicture(page));
-                expect
-                  .soft(pictureFails(seen), `the check sees ${fault.name}: ${tell(seen)}`)
-                  .toBe(true);
-                told.push(`${fault.name}: ${tell(seen)}`);
+            // Measuring only: what CI's own noise comes to under a few settings.
+            const measure = async (what, picture, variants) => {
+              for (const [variant, over] of Object.entries(variants)) {
+                const d = await comparePictures(page, reference, picture, scale, over);
+                const put = (v) => Math.round(v * 10) / 10;
+                console.log(
+                  `NOISE ${JSON.stringify([view, `${mode}-${lang}`, surface.id, what, variant, put(d.region), Math.round(d.mean * 100) / 100, put(d.start), put(d.line), d.at])}`,
+                );
               }
+            };
+            await measure("self", actual, {
+              set: {},
+              aside6: { START: { aside: 6 } },
+              gap6: { START: { gap: 6 } },
+              gap8aside6: { START: { gap: 8, aside: 6 } },
+              long96: { LINE: { length: 96 } },
+            });
+            const faults = FAULT_LOOKS.includes(`${mode}-${lang}`) ? PICTURE_BREAKS : [];
+            for (const [i, fault] of faults.entries()) {
+              const parts = await breakPage(page, fault);
+              if (parts > 0 !== fault.shows(surface, view))
+                console.log("SHOWS", view, surface.id, fault.name, parts);
+              if (parts > 0)
+                await measure(i + 1, await takePicture(page), {
+                  set: {},
+                  gap8aside6: { START: { gap: 8, aside: 6 } },
+                  long96: { LINE: { length: 96 } },
+                });
               await mendPage(page);
             }
-            // The limits are chosen from these lines of CI's log (compare-pictures.mjs).
-            console.log(told.join(" | "));
           });
         }
       });

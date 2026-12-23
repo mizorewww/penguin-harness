@@ -4,15 +4,17 @@
  * comparison that lets one through is too loose, whatever it says about an unbroken page.
  *
  * `shows` says where the thing is on screen, and the page has to agree: a renamed part must not
- * quietly take its fault out of the check. `parts` finds it, `only` takes one of the parts instead
- * of all, `style` breaks what was taken, and `onto` lays it over the first of those parts.
+ * quietly take its fault out of the check. `parts` finds it, `only` takes a slice of the parts
+ * instead of all, `style` breaks what was taken, and `onto` lays it over the first of those parts.
+ * `rule` breaks every element of the page and of its iframes at once.
  */
 
-/** A plugin's own app fills the page, in an iframe: its title is none of ours. */
+/** A plugin's own app fills the page, in an iframe: its title and its icons are none of ours. */
 const framed = (surface) => surface.route.startsWith("/apps?app=");
-/** On a phone Settings opens on its categories: rows of the sidebar's kind, under no title. */
-const categories = (surface, view) => view === "phone" && surface.id === "settings";
-const HIDDEN = { visibility: "hidden" };
+/** The sidebar stands beside the page; Settings puts its own list of categories in its place. */
+const sidebar = (surface, view) => view === "desktop" && !surface.signedOut;
+/** Not `visibility`, which would take the keyboard from a field and its ring from the page too. */
+const HIDDEN = { opacity: "0" };
 
 export const PICTURE_BREAKS = [
   { name: "the main column blank", parts: "main > *", style: HIDDEN, shows: () => true },
@@ -21,8 +23,7 @@ export const PICTURE_BREAKS = [
     parts: 'h1, [data-slot$="header-title"]',
     style: HIDDEN,
     // Storage opens at a card further down, its title scrolled away.
-    shows: (surface, view) =>
-      !framed(surface) && !categories(surface, view) && surface.id !== "settings-storage",
+    shows: (surface) => !framed(surface) && surface.id !== "settings-storage",
   },
   {
     name: "no composer",
@@ -33,21 +34,52 @@ export const PICTURE_BREAKS = [
   {
     name: "a sidebar row half over the one above it",
     parts: '[data-sidebar="menu-item"]',
-    only: 2,
+    only: [2, 3],
     style: { translate: "0 -50%" },
-    shows: (surface, view) =>
-      categories(surface, view) || (view === "desktop" && !surface.signedOut),
+    // On a phone Settings opens on its categories: rows of the sidebar's kind.
+    shows: (surface, view) => sidebar(surface, view) || surface.id === "settings",
   },
   {
     name: "the header's buttons under the window's",
-    parts: '[data-slot="page-header-actions"]',
+    parts: ':root[data-window-controls] [data-slot="page-header-actions"]',
     onto: '[data-slot="window-nav"] button',
-    shows: (surface) => Boolean(surface.window),
+    shows: (surface, view) => Boolean(surface.window) && view === "desktop",
+  },
+  {
+    name: "the icons at the sidebar's foot gone",
+    // After the user's own: help, archived chats and Settings.
+    parts: '[data-sidebar="footer"] button svg',
+    only: [1],
+    style: HIDDEN,
+    shows: (surface, view) => sidebar(surface, view) && !surface.open,
+  },
+  {
+    name: "one icon gone",
+    parts: "main svg",
+    only: [0, 1],
+    style: HIDDEN,
+    shows: (surface) => !framed(surface),
+  },
+  {
+    name: "the main column 8 px too far right",
+    parts: "main > *",
+    style: { translate: "8px 0" },
+    shows: () => true,
+  },
+  {
+    name: "no borders",
+    // Many an edge is a shadow without blur.
+    rule: "border-color: transparent !important; box-shadow: none !important",
+    shows: () => true,
   },
 ];
 
 /** Puts a fault on the page and returns how many of its parts are on screen; `mendPage` undoes it. */
-export function breakPage(page, { parts, only, style = {}, onto }) {
+export async function breakPage(page, { parts, only, style = {}, onto, rule }) {
+  if (rule) {
+    const counts = await Promise.all(page.frames().map((frame) => frame.evaluate(breakAll, rule)));
+    return counts.reduce((sum, count) => sum + count, 0);
+  }
   return page.evaluate(
     ({ parts, only, style, onto }) => {
       const shown = (selector) =>
@@ -62,8 +94,7 @@ export function breakPage(page, { parts, only, style = {}, onto }) {
             box.left < innerWidth
           );
         });
-      const found = shown(parts);
-      const taken = only === undefined ? found : found.slice(only, only + 1);
+      const taken = shown(parts).slice(...(only ?? []));
       const at = onto && shown(onto)[0]?.getBoundingClientRect();
       const from = taken[0]?.getBoundingClientRect();
       if (at && from) style = { translate: `${at.x - from.x}px ${at.y - from.y}px` };
@@ -88,6 +119,23 @@ export function breakPage(page, { parts, only, style = {}, onto }) {
   );
 }
 
-export function mendPage(page) {
-  return page.evaluate(() => globalThis.mendPicture.forEach((mend) => mend()));
+/** Runs in the page. */
+function breakAll(rule) {
+  const sheet = document.createElement("style");
+  const put = (rule) => {
+    sheet.textContent = `* { transition: none !important; ${rule} }`;
+    document.body.getBoundingClientRect();
+  };
+  document.head.append(sheet);
+  put(rule);
+  globalThis.mendPicture = [() => (put(""), sheet.remove())];
+  return document.querySelectorAll("body *").length;
+}
+
+export async function mendPage(page) {
+  const mend = () => {
+    globalThis.mendPicture?.forEach((mend) => mend());
+    globalThis.mendPicture = undefined;
+  };
+  await Promise.all(page.frames().map((frame) => frame.evaluate(mend)));
 }

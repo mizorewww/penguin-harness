@@ -31,7 +31,7 @@ import { isSandboxBackend, pluginPages, type PluginPage } from "./lib/plugin-pag
 import { usePluginPagesIndex } from "./plugin-pages-index";
 import { ModuleRequestsPage, useModuleRequestsWaiting } from "./module-requests-page";
 import { PluginPageBody, PluginRailIcon, pluginPageIcon, pluginVersionLabel } from "./plugin-page";
-import { PluginsSection, SettingsUnread } from "./plugins-section";
+import { PluginsSection } from "./plugins-section";
 import { HandIcon, PackageIcon } from "kubai-icons-react/line";
 import { useSectionProps } from "./section-props";
 import { LIT_ROWS, SettingsCard, SettingsLinkRow, pageIcon } from "./settings-kit";
@@ -41,31 +41,20 @@ import { settingsReturnPath } from "./settings-runtime";
 
 type Page = PluginPage<SettingsSectionCode>;
 
-/**
- * This viewer's plugin pages, null until the library (and an admin's plugin settings) answered; why
- * those settings could not be read (`failed`), and a way to ask for them again.
- */
-function usePluginPages(model: SettingsModel): {
-  pages: Page[] | null;
-  failed?: string | undefined;
-  retry?: (() => Promise<void>) | undefined;
-} {
+/** This viewer's plugin pages, once the library (and an admin's plugin settings) answered. */
+function usePluginPages(model: SettingsModel): Page[] | null {
   const locale = webLocale();
   const isAdmin = model.viewer.isAdmin;
   const machineIds = useSessionsIfAny()?.machineIds;
   const index = usePluginPagesIndex(true, isAdmin, machineIds);
-  const pages = useMemo(
+  return useMemo(
     () =>
       index === null
         ? null
         : pluginPages({ isAdmin, locale, sections: model.contributed, ...index }),
     [index, isAdmin, locale, model.contributed],
   );
-  return { pages, failed: index?.failed, retry: index?.retry };
 }
-
-/** The line under a plugin's name in a list: what it is, else what its row opens. */
-const pluginLine = (page: Page) => page.line ?? S.settingsPage.pluginOptions;
 
 /** The top of a plugin's page: its drawing, its name, what it is and its version. */
 function PluginHero({ page }: { page: Page }) {
@@ -73,7 +62,7 @@ function PluginHero({ page }: { page: Page }) {
   const item = page.library;
   const about =
     item === undefined || item.description === ""
-      ? page.line
+      ? undefined
       : localizedText(locale, item.description, item.descriptionZh);
   const version = pluginVersionLabel(page);
   return (
@@ -139,7 +128,7 @@ export function PluginsDirectory({
   /** The category's hero, drawn on the directory itself. */
   hero: ReactNode;
 }) {
-  const { pages, failed, retry } = usePluginPages(model);
+  const pages = usePluginPages(model);
   const isAdmin = model.viewer.isAdmin;
   const waiting = useModuleRequestsWaiting(isAdmin);
   const head = sub[0];
@@ -217,9 +206,6 @@ export function PluginsDirectory({
           />
         </SettingsCard>
       )}
-      {failed !== undefined && retry !== undefined && (
-        <SettingsUnread name={S.plugins.thisServer} reason={failed} onRetry={retry} />
-      )}
       {pages === null ? (
         <Waiting />
       ) : (
@@ -229,7 +215,6 @@ export function PluginsDirectory({
               <SettingsLinkRow
                 key={page.key}
                 label={page.title}
-                description={pluginLine(page)}
                 media={<PluginRailIcon page={page} />}
                 value={pluginVersionLabel(page)}
                 to={settingsPath({ category: "plugins", sub: [page.package] })}
@@ -239,7 +224,6 @@ export function PluginsDirectory({
               <SettingsLinkRow
                 key={data.key}
                 label={code.label()}
-                description={code.info?.() || S.settingsPage.pluginOptions}
                 icon={pageIcon(data.icon).line}
                 to={settingsPath({ category: "plugins", sub: [data.key] })}
               />
@@ -263,7 +247,7 @@ export function SandboxPages({
   hero: ReactNode;
 }) {
   const navigate = useNavigate();
-  const { pages, retry } = usePluginPages(model);
+  const pages = usePluginPages(model);
   if (sub.length > 0) {
     const pkg = sub.join("/");
     if (pages === null) return <Waiting />;
@@ -278,7 +262,6 @@ export function SandboxPages({
       <PluginsSection
         host="sandbox"
         machine={machine}
-        {...(retry !== undefined ? { onRetry: retry } : {})}
         onOpenSources={(targetMachine) =>
           void navigate(settingsRequestPath("plugins", { machine: targetMachine }))
         }
@@ -294,7 +277,6 @@ export function SandboxPages({
             <SettingsLinkRow
               key={page.key}
               label={page.title}
-              description={pluginLine(page)}
               media={<PluginRailIcon page={page} />}
               value={pluginVersionLabel(page)}
               to={settingsPath({ category: "sandbox", sub: [page.package] })}

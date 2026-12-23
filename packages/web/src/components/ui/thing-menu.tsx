@@ -121,9 +121,8 @@ export function ThingMenuButton({
   const [open, setOpen] = useState(false);
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      {/* The kit keeps a tooltip away while its control's menu is open. An `open` that comes and goes
-          here would draw another Tooltip, and the button, the menu's place, anew. */}
-      <Tooltip>
+      {/* No tooltip while the menu is open: it would stand on the menu. */}
+      <Tooltip {...(open ? { open: false } : {})}>
         <TooltipTrigger
           render={
             <DropdownMenuTrigger

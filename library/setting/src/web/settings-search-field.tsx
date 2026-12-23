@@ -3,7 +3,6 @@
  * under it, while it holds something, what it names in place of the categories.
  */
 import {
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -11,14 +10,14 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   type SearchInput,
 } from "@prismshadow/penguin-kit";
-import { S, isSettingsPath } from "@prismshadow/penguin-web/internal";
+import { S } from "@prismshadow/penguin-web/internal";
 import { PageIconMark } from "./settings-kit";
 import type { SearchResult } from "./settings-search";
 import { useSettingsSearch } from "./settings-search-index";
@@ -86,12 +85,6 @@ function SearchResults({
 }
 
 /**
- * What was last searched for, and the history entry it was typed at: a result may open a screen
- * outside Settings, and Back then finds the query and its results again.
- */
-let searched = { at: "", query: "" };
-
-/**
  * The field's props, and the results in place of the categories (null while it is empty). Enter
  * opens the best one; arrow down moves into the list. `onNavigate` runs as one is opened.
  */
@@ -100,15 +93,10 @@ export function useSettingsSearchField(onNavigate?: () => void): {
   results: ReactNode | null;
 } {
   const navigate = useNavigate();
-  const { key, pathname } = useLocation();
-  const [query, setQuery] = useState(() => (searched.at === key ? searched.query : ""));
+  const [query, setQuery] = useState("");
   const listRef = useRef<HTMLUListElement | null>(null);
   const searching = query.trim() !== "";
   const search = useSettingsSearch(searching);
-  useEffect(() => {
-    // On the way out it is still drawn, at an address of another screen.
-    if (isSettingsPath(pathname)) searched = { at: key, query };
-  }, [key, pathname, query]);
   const found = useMemo(() => (searching ? search(query) : []), [searching, search, query]);
   return {
     field: {

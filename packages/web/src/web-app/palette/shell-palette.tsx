@@ -28,6 +28,12 @@ import {
   FileTextIcon,
   FolderIcon,
   MessageSquareIcon,
+  PanelBottomIcon,
+  PanelRightIcon,
+  SettingsIcon,
+  SidebarIcon,
+  SquarePenIcon,
+  TerminalIcon,
 } from "kubai-icons-react/line";
 import type { KubaiIconComponent } from "kubai-icons-react";
 import { DRAFT_SESSION_ID, prepareNewChatDraft } from "@prismshadow/penguin-library-session/web";
@@ -37,7 +43,6 @@ import { PaletteDialog, type PalettePlacePicker } from "../../components/palette
 import { LineIcon } from "../../components/ui/group-list";
 import { agentSettingsPath } from "../../lib/agent-location";
 import { isConversationAgent } from "../../lib/builtin-agents";
-import { COMMAND_ICONS } from "../../lib/shortcuts/command-icons";
 import { SEARCH_PAGE, conversationTotal, searchWord } from "../../lib/palette/conversation-search";
 import { BATCH_MAX, chunks, matchItems } from "../../lib/palette/palette-match";
 import {
@@ -680,12 +685,12 @@ function useFiles(query: PaletteQuery, actions: ShellActions): PaletteSourceResu
 // Commands and pages
 
 /** The shell's own commands, ahead of the palette's standing ones. */
-const TOGGLES: ReadonlyArray<{ id: CommandId; words: string[] }> = [
-  { id: "sidebar.toggle", words: ["sidebar", "侧栏", "侧边栏"] },
-  { id: "dock.toggleRight", words: ["dock", "panel", "右侧"] },
-  { id: "dock.toggleBottom", words: ["dock", "panel", "底部", "下侧"] },
-  { id: "terminal.toggle", words: ["terminal", "shell", "终端"] },
-  { id: "terminal.new", words: ["terminal", "shell", "终端"] },
+const TOGGLES: ReadonlyArray<{ id: CommandId; icon: KubaiIconComponent; words: string[] }> = [
+  { id: "sidebar.toggle", icon: SidebarIcon, words: ["sidebar", "侧栏", "侧边栏"] },
+  { id: "dock.toggleRight", icon: PanelRightIcon, words: ["dock", "panel", "右侧"] },
+  { id: "dock.toggleBottom", icon: PanelBottomIcon, words: ["dock", "panel", "底部", "下侧"] },
+  { id: "terminal.toggle", icon: TerminalIcon, words: ["terminal", "shell", "终端"] },
+  { id: "terminal.new", icon: TerminalIcon, words: ["terminal", "shell", "终端"] },
 ];
 
 function useShellCommands(actions: ShellActions): PaletteItem[] {
@@ -699,7 +704,7 @@ function useShellCommands(actions: ShellActions): PaletteItem[] {
         id: "cmd:new-chat",
         title: S.commandPalette.newChat,
         keywords: ["new chat", "conversation", "新对话"],
-        icon: glyph(COMMAND_ICONS["chat.new"]),
+        icon: glyph(SquarePenIcon),
         shortcut: chordOf("chat.new"),
         run: () => {
           if (!runCommand("chat.new")) actions.go(`/chat/${DRAFT_SESSION_ID}`);
@@ -709,7 +714,7 @@ function useShellCommands(actions: ShellActions): PaletteItem[] {
         id: "cmd:settings",
         title: S.commandPalette.openSettings,
         keywords: ["settings", "preferences", "设置", "偏好"],
-        icon: glyph(COMMAND_ICONS["settings.open"]),
+        icon: glyph(SettingsIcon),
         shortcut: chordOf("settings.open"),
         run: () => requestSettings(),
       },
@@ -717,7 +722,7 @@ function useShellCommands(actions: ShellActions): PaletteItem[] {
         id: `cmd:${t.id}`,
         title: S.shortcuts.commands[t.id],
         keywords: t.words,
-        icon: glyph(COMMAND_ICONS[t.id]),
+        icon: glyph(t.icon),
         shortcut: chordOf(t.id),
         run: () => void runCommand(t.id),
       })),

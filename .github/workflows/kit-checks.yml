@@ -113,7 +113,7 @@ jobs:
         if: matrix.suite == 'Gallery'
         env:
           GALLERY_SERVE: build
-        run: pnpm --filter @prismshadow/penguin-ui-gallery test:e2e chat-layers.spec.mjs composer-phone.spec.mjs kit-prebuilt.spec.mjs kit-themes.spec.mjs narrow-content.spec.mjs --workers=2
+        run: pnpm --filter @prismshadow/penguin-ui-gallery test:e2e chat-layers.spec.mjs composer-phone.spec.mjs diagram-rest.spec.mjs kit-prebuilt.spec.mjs kit-themes.spec.mjs narrow-content.spec.mjs --workers=2
 
       # A failed interaction does not hide a picture that no longer matches.
       - name: Compare the Gallery's pictures

@@ -8,9 +8,9 @@
  * The button keeps one width in every state, and what recording has to say (how to cancel or
  * clear, or why a key was not taken) shows in the button's own tooltip, held open while it
  * records: nothing is added under the row, so the list never moves. The same words are a polite
- * status for a screen reader, which hears the button by its command and its keys.
+ * status for a screen reader.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Tooltip, TooltipContent, TooltipTrigger, cn } from "@prismshadow/penguin-kit";
 
 import {
@@ -30,14 +30,9 @@ import {
 import type { Chord } from "@prismshadow/penguin-web/internal";
 
 export function ShortcutRecorder({
-  ref: buttonRef,
-  name,
   chord,
   onCommit,
 }: {
-  ref: RefObject<HTMLButtonElement | null>;
-  /** The command the keys run. */
-  name: string;
   chord: Chord | null;
   /** A new chord, or null to unbind. */
   onCommit: (chord: Chord | null) => void;
@@ -45,6 +40,7 @@ export function ShortcutRecorder({
   const [state, setState] = useState<RecorderState>(RECORDER_IDLE);
   // The listeners below read the live state without re-registering on every keystroke.
   const stateRef = useRef<RecorderState>(state);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const recording = state.phase === "recording";
   /** The tooltip as the pointer or the keyboard asks for it; recording holds it open. */
   const [hinted, setHinted] = useState(false);
@@ -78,21 +74,21 @@ export function ShortcutRecorder({
       window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
     };
-  }, [recording, onCommit, update, buttonRef]);
+  }, [recording, onCommit, update]);
 
   const platform = currentPlatform();
   let content: ReactNode;
-  /** The same in words: what the button's name says after its command. */
-  let said: string;
   if (state.phase === "recording") {
-    said = state.preview !== null ? `${formatChord(state.preview, platform)}…` : S.shortcuts.record;
-    content = state.preview !== null ? <span className="font-mono">{said}</span> : said;
+    content =
+      state.preview !== null ? (
+        <span className="font-mono">{`${formatChord(state.preview, platform)}…`}</span>
+      ) : (
+        S.shortcuts.record
+      );
   } else if (chord !== null) {
-    said = formatChord(chord, platform);
     content = <ChordKbd chord={chord} />;
   } else {
-    said = S.shortcuts.unbound;
-    content = <span className="text-muted-foreground">{said}</span>;
+    content = <span className="text-muted-foreground">{S.shortcuts.unbound}</span>;
   }
 
   const recordingHint =
@@ -111,7 +107,6 @@ export function ShortcutRecorder({
               ref={buttonRef}
               size="sm"
               variant="outline"
-              aria-label={`${name}: ${said}`}
               aria-pressed={recording}
               onClick={() => {
                 if (!recording) update(recorderStart());
