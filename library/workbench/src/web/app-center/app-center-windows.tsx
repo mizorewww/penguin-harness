@@ -74,7 +74,7 @@ export function AppCenterWindows() {
       const ticket = requestAnimationFrame(() => {
         // The window may still stand in the conversation's other panel: nothing was left, and the
         // focus is where the reader has just put it.
-        if (document.getElementById(slotDomId("app:" + previous))?.hasAttribute("inert") === false)
+        if (document.getElementById(slotDomId("app:" + previous))?.dataset.pane !== undefined)
           return;
         document.getElementById(appTriggerId(previous))?.focus({ preventScroll: true });
       });
