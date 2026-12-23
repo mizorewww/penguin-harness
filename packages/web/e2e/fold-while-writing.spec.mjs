@@ -113,10 +113,12 @@ const WAYS = [
   { name: "folds", folded: false },
   { name: "unfolds", folded: true },
   { name: "folds and is turned back", folded: false, backAfter: 150 },
+  // The browser scrolls after the text when the lines over it wrap anew, but not in every frame.
+  { name: "folds and is turned back, not held by the browser,", backAfter: 150, unheld: true },
 ];
 
 for (const width of [1440, 820])
-  for (const { name, folded, backAfter } of WAYS)
+  for (const { name, folded = false, backAfter, unheld } of WAYS)
     test(`the text stays together as the sidebar ${name} at ${width} px`, async ({ page }) => {
       test.setTimeout(180_000);
       const project = await setUp(page, width);
@@ -127,6 +129,8 @@ for (const width of [1440, 820])
           await page.mouse.wheel(0, -500);
           await page.waitForTimeout(400);
         }
+        if (unheld)
+          await page.addStyleTag({ content: `${SCROLLER} { overflow-anchor: none !important; }` });
         const frames = await page.evaluate(film, { scroller: SCROLLER, backAfter });
         await stop();
 

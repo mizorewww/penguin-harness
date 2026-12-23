@@ -20,12 +20,22 @@ import { fitPromptInputDetails } from "@prismshadow/penguin-kit";
 import { run, type Edge, type Path } from "./fold-edge";
 import { letGo, readGrids, regrid, type Grids, type Place } from "./fold-grid";
 
+/** The first text on screen in a transcript. */
+interface Reading {
+  scroller: HTMLElement;
+  el: HTMLElement;
+  top: number;
+  scrollTop: number;
+}
+
 /** Where every part stood. */
 export class Snapshot extends Map<HTMLElement, Place> {
   /** What was out of the window. */
   readonly away = new Set<HTMLElement>();
   /** The transcripts that were read to their end. */
   readonly atEnd: HTMLElement[] = [];
+  /** What is being read in the others, and where the layout has it. */
+  reading: Reading[] = [];
   /** The titles that find their place by the fold's rules, and where their room ended. */
   readonly titles = new Map<HTMLElement, number>();
   /** The grids of cards, whose cards were turning into others. */
@@ -136,6 +146,43 @@ function toEnd(scrollers: HTMLElement[]): void {
   for (const el of scrollers) el.scrollTop = el.scrollHeight;
 }
 
+/** Where the layout has a part of a transcript: what is on its way there is taken off. */
+function laidOut(el: HTMLElement, scroller: HTMLElement): number {
+  let { top } = el.getBoundingClientRect();
+  for (let at: HTMLElement | null = el; at !== null && at !== scroller; at = at.parentElement)
+    top -= parseFloat(getComputedStyle(at).translate.split(" ")[1] ?? "0");
+  return top;
+}
+
+function readings(places: Snapshot): Reading[] {
+  const found: Reading[] = [];
+  for (const scroller of places.keys()) {
+    if (!scroller.matches(TRANSCRIPT_SCROLLER) || places.atEnd.includes(scroller)) continue;
+    if (scroller.querySelector(HELD) !== null) continue;
+    const { top } = scroller.getBoundingClientRect();
+    for (const [el, { text, y, height }] of places)
+      if (text !== null && y + height > top && scroller.contains(el)) {
+        const { scrollTop } = scroller;
+        found.push({ scroller, el, top: laidOut(el, scroller), scrollTop });
+        break;
+      }
+  }
+  return found;
+}
+
+/**
+ * What is being read stays where it is when the lines over it wrap anew. The browser scrolls after
+ * it, but not always in the frame a fold turns back in: where it has not, this does. Once a turn:
+ * from then on the reader may have scrolled.
+ */
+function toReading(places: Snapshot): void {
+  for (const { scroller, el, top } of places.reading.splice(0)) {
+    if (!el.isConnected) continue;
+    const off = laidOut(el, scroller) - top;
+    if (Math.abs(off) >= 1) scroller.scrollTop += off;
+  }
+}
+
 function read(places: Snapshot, el: HTMLElement): void {
   const at = placeOf(el);
   if (unseen(at)) return;
@@ -161,6 +208,7 @@ export function snapshot(shell: HTMLElement): Snapshot {
   for (const el of shell.querySelectorAll<HTMLElement>(TITLES))
     if (el.checkVisibility()) places.titles.set(el, roomEnd(el));
   places.atEnd.push(...atEnd.filter((el) => places.has(el)));
+  places.reading = readings(places);
   for (const el of places.keys())
     if (el.matches(TRANSCRIPT))
       places.written.observe(el, { childList: true, characterData: true, subtree: true });
@@ -172,6 +220,12 @@ export function snapshot(shell: HTMLElement): Snapshot {
 export function renew(places: Snapshot): void {
   const stale = places.stale || places.written.takeRecords().length > 0;
   places.written.disconnect();
+  // Scrolled since: the text is read where it has gone.
+  for (const at of places.reading) {
+    const { scrollTop } = at.scroller;
+    at.top -= scrollTop - at.scrollTop;
+    at.scrollTop = scrollTop;
+  }
   if (!stale) return;
   toEnd(places.atEnd);
   for (const transcript of [...places.keys()].filter((el) => el.matches(TRANSCRIPT))) {
@@ -179,6 +233,7 @@ export function renew(places: Snapshot): void {
       for (const el of [...found.keys()]) if (transcript.contains(el)) found.delete(el);
     read(places, transcript);
   }
+  places.reading = readings(places);
 }
 
 /** Where a title's room ends: at the first of what stands after it on its line. The find bar's place
@@ -448,6 +503,7 @@ export function carry(before: Snapshot, edge: Edge): Carried {
     // frame later: what is on screen is compared where it will stand.
     const look = () => {
       toEnd(before.atEnd);
+      toReading(before);
       return compare(before, roots, resized, grids);
     };
     let found = look();
