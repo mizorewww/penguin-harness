@@ -53,7 +53,9 @@ class Fold {
   /** A full page stands beside neither the sidebar nor its rail. */
   setAlone(alone: boolean): void {
     this.alone = alone;
-    this.place();
+    // It covers the card, and a fold under it has nothing left to show.
+    if (this.shell.hasAttribute("data-folding")) this.settle();
+    else this.place();
   }
 
   /** Puts the page beside the sidebar or its rail, at its final width. */
@@ -66,13 +68,9 @@ class Fold {
   turn(folded: boolean): void {
     const turn = ++this.turns;
     this.folded = folded;
-    this.stop();
     // At once with the page that brings the sidebar back (app-layout.tsx), too.
-    if (reducedMotion() || this.shell.hasAttribute("data-column-at-once")) {
-      this.rest();
-      this.place();
-      return;
-    }
+    if (reducedMotion() || this.shell.hasAttribute("data-column-at-once")) return this.settle();
+    this.stop();
     this.shell.setAttribute("data-folding", "");
     this.oneFoot(folded ? "open" : "rail");
     const edge = (this.edge = edgeOf(this.card));
@@ -80,6 +78,9 @@ class Fold {
     this.parts = edge === null ? [] : runParts(this.shell, this.card, edge);
     for (const part of before) part.cancel();
     if (edge !== null && !this.late) this.carried?.turn(edge);
+    // The card's motion is cancelled when it turns back, which is another turn, and when the card
+    // is hidden (a window made as narrow as a phone's) or gone: then the fold is over.
+    edge?.animation.finished.catch(() => this.turns === turn && this.settle());
     // The first callback runs in the frame that answers the press, the second in the next. The page
     // is read in between, once that frame is drawn; one that is moving is read where it has come to.
     this.frame = requestAnimationFrame(() => {
@@ -95,12 +96,7 @@ class Fold {
     // Nothing is read here before the page is turned, so its style is worked out once; but for a
     // reply that has grown since the page was read.
     const edge = this.edge;
-    // The card is gone already where the window has just become a phone's.
-    if (edge === null || edge.animation.playState === "idle") {
-      this.rest();
-      this.place();
-      return;
-    }
+    if (edge === null) return this.settle();
     const before = this.before ?? snapshot(this.shell);
     this.before = null;
     renew(before);
@@ -115,8 +111,8 @@ class Fold {
     void way.animation.finished.then(
       // Everything stands where it belongs; the frame after next has the time to let go of it.
       () => this.turns === turn && this.later(() => this.rest()),
-      // Cancelled: turned back, which is another turn, or the card is gone (a phone has none).
-      () => this.turns === turn && this.rest(),
+      // Cancelled: `turn` sees to that.
+      () => undefined,
     );
   }
 
@@ -185,7 +181,14 @@ class Fold {
     }
   }
 
-  /** Everything is where it belongs. */
+  /** Ends the fold here and now, with the page at its final width. */
+  private settle(): void {
+    this.stop();
+    this.rest();
+    this.place();
+  }
+
+  /** Everything is where it belongs: whatever the fold holds is let go of here, and only here. */
   private rest(): void {
     this.passFocus();
     this.shell.removeAttribute("data-folding");

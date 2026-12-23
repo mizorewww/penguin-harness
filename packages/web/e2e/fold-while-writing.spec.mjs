@@ -323,30 +323,85 @@ for (const [name, width, app] of [
     await stop();
   });
 
+/** What a fold leaves behind on the page once none runs: nothing. */
+const held = (page) =>
+  page.evaluate(() => {
+    const shell = document.querySelector(".ui-shell");
+    if (shell === null) return [];
+    const inset = shell.querySelector('[data-slot="sidebar-inset"]');
+    return [
+      ...["data-folding", "data-page-folding"].filter((mark) => shell.hasAttribute(mark)),
+      ...[...shell.querySelectorAll("[data-fold-reach]")].map(() => "a frame that reaches"),
+      ...document
+        .getAnimations()
+        .filter(({ id }) => id === "fold")
+        .map(({ effect }) => `a part on its way: ${effect.target?.dataset.slot}`),
+      ...(getComputedStyle(inset).clipPath === "none" ? [] : ["the cut"]),
+    ];
+  });
+const nothingHeld = (page, message) =>
+  expect.poll(() => held(page), { message, timeout: 5_000 }).toEqual([]);
+
+test.afterEach(({ page }) => nothingHeld(page, "held after the last fold"));
+
 for (const [way, folded] of [
   ["folds", false],
   ["unfolds", true],
 ])
-  test(`a window that becomes a phone's while the sidebar ${way} keeps nothing of the fold`, async ({
+  test(`nothing of a fold is held when it is broken off as the sidebar ${way}`, async ({
     page,
   }) => {
-    test.setTimeout(180_000);
-    const shell = page.locator(".ui-shell");
+    test.setTimeout(300_000);
     await setUp(page, 1440);
     await page.goto(`${BASE}/apps`);
-    await expect(shell).toBeVisible();
-    for (const after of [0, 30, 120]) {
+    const inset = page.locator('[data-slot="sidebar-inset"]');
+    await expect(inset).toBeVisible();
+    const press = () =>
+      page.evaluate(() => document.querySelector('[data-slot="window-nav"] button').click());
+    /** A fold in a wide window, `after` ms on its way. */
+    const begin = async (after) => {
       await page.setViewportSize({ width: 1440, height: 860 });
       await foldSidebar(page, folded);
-      await page.waitForTimeout(600);
-      await page.locator('[data-slot="window-nav"] button').first().dispatchEvent("click");
+      await page.waitForTimeout(400);
+      await press();
       await page.waitForTimeout(after);
+    };
+    for (const after of [0, 30, 120]) {
+      for (const width of [700, 390]) {
+        await begin(after);
+        await page.setViewportSize({ width, height: 860 });
+        await nothingHeld(page, `${width} px after ${after} ms`);
+        expect((await inset.boundingBox()).x, "the page has the window").toBeCloseTo(0, 0);
+      }
+      await begin(after);
       await page.setViewportSize({ width: 700, height: 860 });
-      await expect(shell, `narrowed after ${after} ms`).not.toHaveAttribute("data-folding");
-      await expect(shell).not.toHaveAttribute("data-page-folding");
-      const cut = await page.evaluate(
-        () => getComputedStyle(document.querySelector('[data-slot="sidebar-inset"]')).clipPath,
-      );
-      expect(cut, `narrowed after ${after} ms`).toBe("none");
+      await page.setViewportSize({ width: 1440, height: 860 });
+      await nothingHeld(page, `narrowed and widened again after ${after} ms`);
+
+      await begin(after);
+      await page.evaluate(() => {
+        history.pushState(null, "", "/agents");
+        dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await nothingHeld(page, `another page after ${after} ms`);
+
+      // In the background a page gets no frames; those it asked for come when it is back.
+      await begin(after);
+      await page.evaluate(async () => {
+        const own = window.requestAnimationFrame;
+        const asked = [];
+        window.requestAnimationFrame = (then) => -asked.push(then);
+        await new Promise((done) => setTimeout(done, 800));
+        window.requestAnimationFrame = own;
+        for (const then of asked) own(then);
+      });
+      await nothingHeld(page, `in the background from ${after} ms on`);
+
+      await begin(after);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await nothingHeld(page, `no motion from ${after} ms on`);
+      await begin(after);
+      await nothingHeld(page, "without motion");
+      await page.emulateMedia({ reducedMotion: null });
     }
   });
