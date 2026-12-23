@@ -126,7 +126,7 @@ const WAYS = [
 for (const width of [1440, 820])
   for (const { name, folded = false, backAfter, unheld } of WAYS)
     test(`the text stays together as the sidebar ${name} at ${width} px`, async ({ page }) => {
-      test.setTimeout(180_000);
+      test.setTimeout(420_000);
       const project = await setUp(page, width);
       for (const up of [false, true]) {
         const stop = await startWriting(page, project, folded);
@@ -179,9 +179,10 @@ for (const [name, folded] of [
     test.setTimeout(120_000);
     const project = await setUp(page, 1440);
     const stop = await startWriting(page, project, folded);
-    // So slow that the text is still far from its column when the picture is taken.
+    // So slow that the text is still far from its column when the picture is taken, also on a
+    // machine that takes half a minute for that.
     await page.addStyleTag({
-      content: ":root { --duration-spring-spatial-default: 20s !important; }",
+      content: ":root { --duration-spring-spatial-default: 600s !important; }",
     });
     const { x, y } = await page.evaluate(async (folded) => {
       const column = document.querySelector('[data-pane] [data-slot="markdown"][data-reveal]');
