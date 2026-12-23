@@ -11,6 +11,7 @@ import type {
   ModelRefDto,
   RuntimeSession,
   SessionBackgroundTasks,
+  SessionUnsaved,
   SessionStatus,
 } from "./session.js";
 import type { SessionRow } from "./repos/sessions.js";
@@ -33,6 +34,7 @@ export abstract class SessionRuntimes {
   abstract waitingIn(projectId: string): string[];
   abstract pendingFollowUpCount(sessionId: string): number;
   abstract backgroundTasksOf(sessionId: string): SessionBackgroundTasks | undefined;
+  abstract unsavedOf(sessionId: string): SessionUnsaved | undefined;
   abstract pendingModel(sessionId: string): ModelRefDto | undefined;
   abstract noticeModelConfigEdit(projectId: string): Promise<void>;
 }
@@ -82,6 +84,7 @@ export type SessionServiceEvent =
   | SessionTitleEvent
   | SessionStateEvent
   | SessionBackgroundEvent
+  | SessionUnsavedEvent
   | SessionApprovalsEvent;
 
 /**
@@ -165,6 +168,17 @@ export type SessionBackgroundEvent = {
   sessionId: string;
   processes: number;
   subagents: number;
+};
+
+/**
+ * The disk began to refuse a Session's Trace, refuses it for another reason, or took all of it
+ * again (`unsaved` null). Published to the user channels of the Project's owner and members, like
+ * `session_state`: the list and the open conversation read the row's `unsaved`.
+ */
+export type SessionUnsavedEvent = {
+  type: "session_unsaved";
+  sessionId: string;
+  unsaved: SessionUnsaved | null;
 };
 
 /**

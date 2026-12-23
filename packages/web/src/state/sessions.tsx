@@ -83,6 +83,7 @@ import type {
   SessionCategoryCounts,
   SessionInfo,
   SessionStatus,
+  SessionUnsaved,
 } from "@prismshadow/penguin-server/api";
 import { useStore } from "zustand/react";
 import { createStore } from "zustand/vanilla";
@@ -92,6 +93,7 @@ import { probeSession } from "../api/session-probe";
 import { openMachineEvents, openUserEvents } from "../api/sse";
 import { publishMachinesChanged, useMachines } from "./machines";
 import type { UserEventHandler } from "./user-events";
+import { useAskBeforeLeaving } from "../lib/use-ask-before-leaving";
 import { forgetSessionFiles } from "../lib/attachment-tray/kept-files";
 import { WORKBENCH_BUILDING_EVENT, WORKBENCH_UPDATED_EVENT } from "../lib/workbench-tabs";
 import { publishUserEvent } from "../lib/amsp/user-events";
@@ -544,6 +546,12 @@ interface SessionsStoreState {
    * the lookup has; never rejects.
    */
   findWaiting: (sessionId: string, source: string | null) => Promise<void>;
+  /**
+   * Whether the disk refuses one row's Trace, from the user channel's `session_unsaved`;
+   * undefined once all of it is saved. The open conversation says so above its composer, and
+   * leaving the page asks first while any row has it.
+   */
+  setUnsaved: (sessionId: string, unsaved: SessionUnsaved | undefined) => void;
 }
 
 /**
@@ -2041,6 +2049,22 @@ export function createSessionsStore() {
         rememberSessionMachine(sessionId, source);
         set({ waits: [...get().waits.filter((s) => s.sessionId !== sessionId), session] });
       },
+
+      /** Same drop rule as `setBackgroundTasks`: an unlisted id is ignored, an equal state is a no-op. */
+      setUnsaved: (sessionId, unsaved) => {
+        const prev = get().sessions;
+        const target = prev.find((s) => s.sessionId === sessionId);
+        if (!target) return;
+        const cur = target.unsaved;
+        if (cur?.reason === unsaved?.reason && cur?.since === unsaved?.since) return;
+        set({
+          sessions: prev.map((s) => {
+            if (s.sessionId !== sessionId) return s;
+            const { unsaved: _dropped, ...rest } = s;
+            return unsaved === undefined ? rest : { ...rest, unsaved };
+          }),
+        });
+      },
     };
   });
 }
@@ -2106,7 +2130,7 @@ export function applyUserEvent(
   // Session). The store gathers them and applies a batch as one update.
   if (ev.type === "session_archived" || ev.type === "session_deleted") {
     // Deleted wherever it was: in a list, on its archived page, one of a group in Settings.
-    if (ev.type === "session_deleted") forgetSessionFiles(ev.sessionId);
+    if (ev.type === "session_deleted") void forgetSessionFiles(ev.sessionId);
     store.getState().noteListingChange(
       ev.type === "session_deleted"
         ? { kind: "deleted", sessionId: ev.sessionId, projectId: ev.projectId }
@@ -2171,6 +2195,11 @@ export function applyUserEvent(
     state.setPendingApprovals(ev.sessionId, ev.count, ev.since);
     if (ev.count > 0 && (ev.projectId ?? state.projectId) === state.projectId)
       void state.findWaiting(ev.sessionId, source);
+    return;
+  }
+  // The disk began to refuse a Session's Trace, or has all of it again.
+  if (ev.type === "session_unsaved") {
+    store.getState().setUnsaved(ev.sessionId, ev.unsaved ?? undefined);
     return;
   }
   // The reconnect landed outside the channel's replay buffer, so an unknown number of the flips
@@ -2496,6 +2525,10 @@ export function SessionsProvider({
     });
     return () => conn.close();
   }, [store, projectId, shown, userEvents]);
+
+  // What the disk refused of a conversation is on this page and in the server's memory: closing
+  // or reloading the page asks first, and in the desktop app so does quitting, which ends both.
+  useAskBeforeLeaving(state.sessions.some((s) => s.unsaved !== undefined));
 
   // The store is told about a Project switch in the effect above, one commit after useProject()
   // reports it — and in that commit every descendant's effects run before this Provider's. So
