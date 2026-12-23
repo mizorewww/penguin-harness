@@ -82,6 +82,7 @@ export {
   RowIcon,
   useSidebarFolded,
 } from "./web-app/sidebar/fold-row";
+export * from "./lib/keep-equal";
 export * from "./lib/plugin-modules";
 export * from "./lib/project-change-events";
 export * from "./lib/project-scope";
@@ -192,6 +193,7 @@ export {
   pushMessage,
   pushMessages,
   seedHistoryWindow,
+  sessionRunning,
 } from "./lib/amsp/stream-model";
 export type {
   ChatItem,
@@ -327,7 +329,7 @@ export { goAhead, isSessionLeft, useIsPageLeft, usePageSession } from "./lib/pag
 export { PAGE_DRAG_TYPE, pageSessionId } from "./lib/page-layout";
 export type { OpenPage } from "./lib/page-layout";
 export * from "./lib/canvas-view";
-export { settleOverlays, useAskingPage } from "./lib/page-overlays";
+export { settleOverlays, useAskingPage, useCloseOutsidePages } from "./lib/page-overlays";
 export * from "./lib/page-slot";
 export { onceLeft } from "./lib/swap-fade";
 export * from "./lib/page-workspace-context";
@@ -463,6 +465,7 @@ export * from "./lib/amsp/user-events";
 export * from "./lib/file-path";
 export * from "./lib/module-gate";
 export * from "./lib/notification-pref";
+export * from "./lib/send-shortcut-pref";
 export * from "./lib/reader-find";
 export * from "./lib/settings-request";
 export * from "./lib/settings-categories";
