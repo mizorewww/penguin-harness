@@ -1,0 +1,146 @@
+/**
+ * The sidebar folds while a reply is being written out.
+ *
+ * - Given a reply that grows by a paragraph every 50 ms, read at its end at 1440 and at 820 px, when
+ *   the sidebar folds, unfolds, or folds and is turned back halfway, then in every frame its
+ *   paragraphs stand at one edge, also those that came on the way, none lies over the next, no hole
+ *   opens between two, and the text ends where it ended.
+ * - And scrolled up, the text on screen goes to its place the same way: at 1440 px, where its lines
+ *   stay the same, no paragraph moves up or down at all.
+ *
+ * Every painted frame is read between its layout and its paint: an observer made in the frame's own
+ * callback runs behind the app's.
+ */
+import { test, expect } from "@playwright/test";
+import { provisionAndLogin } from "./auth.mjs";
+import { setAccountPrefs } from "./account-prefs.mjs";
+import { foldSidebar } from "./shell-pages.mjs";
+
+const BASE = process.env.BASE_URL;
+const MODEL = { provider: "custom", modelId: "claude-4-8" };
+const SCROLLER = '[data-pane] [data-slot="message-scroller-viewport"]';
+/** Sub-pixel layout. */
+const STILL = 1.5;
+
+/** Presses the sidebar's button, once more after `backAfter` ms if given, and reads every frame. */
+function film({ scroller, backAfter }) {
+  const view = document.querySelector(scroller);
+  const shell = document.querySelector(".ui-shell");
+  const press = () => document.querySelector('[data-slot="window-nav"] button').click();
+  const read = () => {
+    const window = view.getBoundingClientRect();
+    const found = [];
+    for (const el of view.querySelectorAll('[data-slot="markdown"] > p')) {
+      const { top, bottom } = el.getBoundingClientRect();
+      if (bottom < window.top || top > window.bottom) continue;
+      const lines = document.createRange();
+      lines.selectNodeContents(el);
+      const { clipPath, lineHeight } = getComputedStyle(el);
+      // Lines that the ones under it have made no room for yet are cut away.
+      const cut = Number(/^inset\(\S+ \S+ ([\d.]+)px/.exec(clipPath)?.[1] ?? 0);
+      found.push({
+        name: /^Paragraph \d+/.exec(el.textContent)?.[0] ?? "",
+        left: lines.getBoundingClientRect().left,
+        top,
+        end: bottom - cut,
+        line: parseFloat(lineHeight),
+      });
+    }
+    return found;
+  };
+  return new Promise((done) => {
+    const frames = [];
+    let folded = 0;
+    const frame = () => {
+      const behind = new ResizeObserver(() => {
+        behind.disconnect();
+        frames.push(read());
+        folded = shell.hasAttribute("data-folding") ? 0 : folded + 1;
+        if (folded > 20) done(frames);
+        else requestAnimationFrame(frame);
+      });
+      behind.observe(shell);
+    };
+    requestAnimationFrame(() => {
+      frame();
+      setTimeout(press, 50);
+      if (backAfter) setTimeout(press, 50 + backAfter);
+    });
+  });
+}
+
+const WAYS = [
+  { name: "folds", folded: false },
+  { name: "unfolds", folded: true },
+  { name: "folds and is turned back", folded: false, backAfter: 150 },
+];
+
+for (const width of [1440, 820])
+  for (const { name, folded, backAfter } of WAYS)
+    test(`the text stays together as the sidebar ${name} at ${width} px`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width, height: 860 });
+      await provisionAndLogin(page.request, "foldwriter", "password123");
+      await setAccountPrefs(page.request, { initialPasswordBannerDismissed: true });
+      const { projects } = await (await page.request.get(`${BASE}/api/projects`)).json();
+      const project = `${BASE}/api/projects/${projects[0].projectId}`;
+      const model = {
+        ...MODEL,
+        apiKey: "sk-mock",
+        baseUrl: process.env.MOCK_URL,
+        contextWindow: 1e6,
+      };
+      const put = await page.request.put(`${project}/models`, {
+        data: { defaultModel: MODEL, models: [model] },
+      });
+      expect(put.ok(), "put models").toBeTruthy();
+
+      for (const up of [false, true]) {
+        const made = await page.request.post(`${project}/agents/default_agent/sessions`, {
+          data: { ...MODEL, approvalMode: "allow-all" },
+        });
+        const { session } = await made.json();
+        await page.goto(`${BASE}/chat/${session.sessionId}`);
+        const box = page.locator('[data-pane] [data-slot="composer"] textarea');
+        await expect(box).toBeVisible();
+        await foldSidebar(page, folded);
+        await box.fill("scroll bounce test");
+        await page.keyboard.press("Enter");
+        await expect(page.getByText(/^Paragraph 20\./)).toBeVisible({ timeout: 60_000 });
+        if (up) {
+          await page.locator(SCROLLER).hover();
+          await page.mouse.wheel(0, -500);
+          await page.waitForTimeout(400);
+        }
+        const frames = await page.evaluate(film, { scroller: SCROLLER, backAfter });
+
+        const seen = new Set(frames.flat().map((part) => part.name));
+        if (!up)
+          expect(seen.size, "the reply grew on the way").toBeGreaterThan(frames[0].length + 1);
+        const [{ line }] = frames[0];
+        const margin = frames[0][1].top - frames[0][0].end;
+        const faults = [];
+        frames.forEach((parts, i) => {
+          const say = (what) => faults.push(`${up ? "up" : "end"}, frame ${i}: ${what}`);
+          if (parts.length === 0) return say("no text on screen");
+          const lefts = parts.map((part) => part.left);
+          const apart = Math.max(...lefts) - Math.min(...lefts);
+          if (apart > STILL) say(`${apart.toFixed()} px between the edges`);
+          parts.slice(1).forEach((part, k) => {
+            const gap = part.top - parts[k].end;
+            // Five lines become three without the sidebar: what is under them closes up on the way.
+            if (gap < margin - STILL || gap > margin + 2 * line + STILL)
+              say(`${gap.toFixed()} px between ${parts[k].name} and the next`);
+          });
+          const moved = parts.at(-1).end - frames[0].at(-1).end;
+          if (!up && (moved > STILL || moved < -2 * line - STILL))
+            say(`the text ends ${moved.toFixed()} px from where it did`);
+          for (const part of up && width === 1440 && i > 0 ? parts : []) {
+            const was = frames[i - 1].find((other) => other.name === part.name);
+            if (was && Math.abs(was.top - part.top) > STILL)
+              say(`${part.name} moves by ${(part.top - was.top).toFixed()} px`);
+          }
+        });
+        expect(faults).toEqual([]);
+      }
+    });
