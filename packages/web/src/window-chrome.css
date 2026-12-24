@@ -345,6 +345,11 @@ body {
     overflow: clip;
     clip-path: inset(0 1px);
   }
+  /* What is in it keeps the open sidebar's width in both states: the box is cut at the moving edge,
+     and nothing inside is laid out or painted again on the way but the rows, which end there. */
+  .ui-shell [data-slot="sidebar-container"] [data-sidebar-layout] > * {
+    width: var(--sidebar-width);
+  }
   /* Hidden, it has no edge to drag. */
   .ui-shell[data-sidebar="collapsed"] .pk-sidebar-resize-handle {
     display: none;
@@ -719,13 +724,12 @@ body {
   [data-resizing] > .ui-shell [data-fold-rows] {
     --row-open: 0px;
   }
-  .ui-shell [data-fold-rows] .sidebar-row {
-    width: 100%;
+  .ui-shell .pk-sidebar-container .sidebar-row {
     transition-property: color, background-color;
     transition-duration: var(--duration-spring-effects-fast);
     transition-timing-function: var(--ease-spring-effects-fast);
   }
-  .ui-shell[data-sidebar="collapsed"] [data-fold-rows] .sidebar-row {
+  .ui-shell[data-sidebar="collapsed"] .pk-sidebar-container :is(.sidebar-row, [data-indicator]) {
     width: calc(var(--sidebar-width-icon) - var(--spacing) * 4);
   }
   .ui-shell [data-slot="sidebar-container"] [data-fold-rows] [data-only="open"] {
@@ -860,9 +864,6 @@ body {
 }
 .ui-shell [data-slot="sidebar-container"] .sidebar-foot {
   --foot-row: calc(var(--sidebar-width) - var(--spacing) * 4 - var(--foot-buttons));
-  > .sidebar-row {
-    width: min(100%, var(--foot-row));
-  }
   .sidebar-row-fill {
     flex-basis: var(--foot-row);
   }

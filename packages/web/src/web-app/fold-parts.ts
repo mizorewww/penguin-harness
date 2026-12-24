@@ -82,6 +82,19 @@ function ways({
         }),
       },
     ],
+    // The rows above and below the lists, and Settings' list, whose highlight measures it.
+    [
+      ".pk-sidebar-container :is(.sidebar-row:not([data-fold-rows] *, .sidebar-foot > *), [data-indicator])",
+      { at: (fold) => ({ width: `${edge(fold) - gap * 2}px` }) },
+    ],
+    // The account's ends where the three buttons begin (window-chrome.css: `--foot-buttons`).
+    [
+      ".sidebar-foot > .sidebar-row",
+      {
+        at: (fold) => ({ width: `${Math.min(edge(fold) - gap * 2, open - gap * 14)}px` }),
+        bends: [(open - gap * 12 - hidden) / (open - hidden)],
+      },
+    ],
     // A pinned heading's fill is what lies behind it, which turns into the page's surface. Over the
     // window's material and over a picture it has none.
     [
