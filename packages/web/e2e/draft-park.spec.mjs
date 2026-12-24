@@ -13,6 +13,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { setAccountPrefs } from "./account-prefs.mjs";
+import { watchSocket } from "./api-socket.mjs";
 import { provisionAndLogin, userFor } from "./auth.mjs";
 
 const BASE = process.env.BASE_URL;
@@ -166,31 +167,24 @@ test("New chat on a page that still loads leaves its words in the sidebar alone"
   expect(put.ok(), "put models").toBeTruthy();
 
   // The model list reaches the page at the moment its words are parked.
+  const isModels = ({ method, path }) => method === "GET" && /\/models(\?|$)/.test(path);
+  const { answerLate, nextCall } = await watchSocket(page);
+  let park;
+  const parked = new Promise((resolve) => (park = resolve));
+  answerLate(isModels, () => parked);
+  await page.exposeFunction("wordsParked", () => park());
   await page.addInitScript(() => {
-    const { fetch } = window;
     const { setItem } = Storage.prototype;
-    let park;
-    const parked = new Promise((resolve) => (park = resolve));
-    window.__held = 0;
-    window.fetch = async (...args) => {
-      const answer = await fetch(...args);
-      if (sessionStorage.parked || !/\/models(\?|$)/.test(String(args[0]?.url ?? args[0])))
-        return answer;
-      window.__held += 1;
-      await parked;
-      return answer;
-    };
     Storage.prototype.setItem = function (key, value) {
       setItem.call(this, key, value);
-      if (!key.startsWith("penguin.chatDrafts.")) return;
-      setItem.call(sessionStorage, "parked", "1");
-      park();
+      if (key.startsWith("penguin.chatDrafts.")) void window.wordsParked();
     };
   });
+  const asked = nextCall(isModels);
   await page.goto(`${BASE}/chat/new`);
   const box = page.locator('[data-pane] [data-slot="composer"] textarea').filter({ visible: true });
   await box.fill("typed too early");
-  await expect.poll(() => page.evaluate(() => window.__held)).toBeGreaterThan(0);
+  await asked;
   await page.getByRole("button", { name: "New chat" }).first().click();
 
   const row = page.getByRole("button", { name: "typed too early", exact: true });
