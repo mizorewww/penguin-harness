@@ -404,18 +404,30 @@ const close = (name: string): Act => ["close", name];
 /** A window with a word in its box. */
 const begun = [open("A"), type("A", "alpha")];
 
+const secondWindow: [string, Act[], string] = [
+  "a second window opened after typing",
+  [...begun, open("B"), send("A")],
+  "",
+];
+
 describe("a sent message stays sent, and what is typed stays", () => {
   it.each<[string, Act[], string]>([
     ["one window, typed on", [...begun, send("A"), type("A", "beta")], "beta"],
     ["one window, closed and opened again", [...begun, close("A"), open("B")], "alpha"],
-    ["a second window opened after typing", [...begun, open("B"), send("A")], ""],
-  ])("in every order: %s", { timeout: 120_000 }, async (name, acts, shouldBe) => {
-    const { faults, states } = await everyOrder(acts, shouldBe);
-    console.log(`${name}: ${faults.length} faults, ${states} states`);
-    expect(shortest(faults)).toBe("");
-  });
+    // A quarter of an hour and more: ORDERS=1 plays it whole, and it is among the drawn ones below.
+    ...(process.env.ORDERS ? [secondWindow] : []),
+  ])(
+    "in every order: %s",
+    { timeout: process.env.ORDERS ? 7_200_000 : 120_000 },
+    async (name, acts, shouldBe) => {
+      const { faults, states } = await everyOrder(acts, shouldBe);
+      console.log(`${name}: ${faults.length} faults, ${states} states`);
+      expect(shortest(faults)).toBe("");
+    },
+  );
 
   it.each<[string, Act[], string]>([
+    secondWindow,
     ["a second window, and typed on", [...begun, open("B"), send("A"), type("A", "beta")], "beta"],
     [
       "a third window opened after typing on",
