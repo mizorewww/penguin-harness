@@ -2340,6 +2340,188 @@ function sessionsListFor(
   return isCurrentProject(projectId, state.projectId) ? state : NOTHING_LISTED;
 }
 
+/** `make`, answered from its last call while it is asked the same: a memo that no component holds. */
+function once<A extends readonly unknown[], R>(make: (...args: A) => R): (...args: A) => R {
+  let last: { args: A; made: R } | null = null;
+  return (...args) => {
+    if (last === null || args.some((arg, i) => !Object.is(arg, last!.args[i])))
+      last = { args, made: make(...args) };
+    return last.made;
+  };
+}
+
+/** The map of the call before while the next one says the same: a list read again makes them anew. */
+function keptMap<K, V>(): (next: ReadonlyMap<K, V>) => ReadonlyMap<K, V> {
+  let held: ReadonlyMap<K, V> | null = null;
+  return (next) => (held = held === null ? next : keepMap(held, next));
+}
+
+/**
+ * What the surfaces that list the conversations read, made from the store's state, what stands
+ * apart from it (`base`) and the Project on screen. Asked the same it answers the same object, so
+ * it is worked out once however many read it, and who reads it is drawn again only when what they
+ * read has changed.
+ */
+function createListing() {
+  let still: SessionInfo[] = [];
+  const kept = {
+    pageState: keptMap<string, PagePosition>(),
+    counts: keptMap<string, SessionCategoryCounts>(),
+    workspaceCounts: keptMap<string, Readonly<Record<string, SessionCategoryCounts>>>(),
+    latest: keptMap<string, Readonly<Record<string, string>>>(),
+    latestActive: keptMap<string, Readonly<Record<string, string>>>(),
+  };
+
+  // Each its own object for as long as what it answers from stays: effects hang on them.
+  const isLoadedForOf = once(
+    (
+      pageState: ReadonlyMap<string, PagePosition>,
+      machineIds: string[],
+    ): SessionListValue["isLoadedFor"] => {
+      const sources = [null, ...machineIds];
+      // Loaded only when EVERY source has answered: one machine's first page arriving does not
+      // make the group complete, and treating it as loaded would hide the rest behind a
+      // "load more" that never appears.
+      return (agentId, workspaceGroup) =>
+        sourcesFor(sources, workspaceGroup).every((source) =>
+          pageState.has(pageKey(agentId, scopeOf(workspaceGroup), source)),
+        );
+    },
+  );
+  const hasMoreForOf = once(
+    (
+      pageState: ReadonlyMap<string, PagePosition>,
+      machineIds: string[],
+      countsByAgent: ReadonlyMap<string, SessionCategoryCounts>,
+    ): SessionListValue["hasMoreFor"] => {
+      const sources = [null, ...machineIds];
+      // More if ANY source has more — or if a source has not been asked at all and the counts,
+      // which are the sum over sources, say the Agent holds an active row. A group's own stream
+      // not asked yet has nothing more on a source whose whole stream is exhausted: every row the
+      // group has there is already in the pool (loadMoreFor settles such a stream without asking).
+      return (agentId, workspaceGroup) => {
+        const scope = scopeOf(workspaceGroup);
+        let anyUnloaded = false;
+        for (const source of sourcesFor(sources, workspaceGroup)) {
+          const position = pageState.get(pageKey(agentId, scope, source));
+          if (position !== undefined) {
+            if (position.hasMore) return true;
+            continue;
+          }
+          if (scope !== "" && pageState.get(pageKey(agentId, "", source))?.hasMore === false)
+            continue;
+          anyUnloaded = true;
+        }
+        if (!anyUnloaded) return false;
+        // Unloaded: the counts are the sum over sources, so anything they report is by
+        // definition still unfetched somewhere. A group's own stream is not in those counts,
+        // so an unloaded scoped stream answers from the Agent's active total — the group's
+        // share of it cannot exceed that.
+        return (countsByAgent.get(agentId)?.active ?? 0) > 0;
+      };
+    },
+  );
+  const activityWatermarkForOf = once(
+    (
+      pageState: ReadonlyMap<string, PagePosition>,
+      machineIds: string[],
+    ): SessionListValue["activityWatermarkFor"] =>
+      (agentIds, workspaceGroup) =>
+        watermarkFor({ pageState, machineIds }, agentIds, workspaceGroup),
+  );
+
+  // Keyed on the rows alone: rebuilding and sorting every Agent's bucket for any other change of
+  // the store would be pure waste.
+  const byAgentOf = once((rows: readonly SessionInfo[]) => {
+    const map = new Map<string, SessionInfo[]>();
+    for (const s of rows) {
+      const list = map.get(s.agentId);
+      if (list) list.push(s);
+      else map.set(s.agentId, [s]);
+    }
+    // Encounter order is not reliable (add() prepends, a live event moves a row's key in
+    // place): sort each Agent's list in activity order, the key the server pages by.
+    for (const list of map.values()) list.sort(mostRecentFirst);
+    return map;
+  });
+
+  const listOf = once(
+    (
+      base: SessionsBase,
+      sessions: SessionInfo[],
+      countsByAgent: SessionListValue["countsByAgent"],
+      workspaceCountsByAgent: SessionListValue["workspaceCountsByAgent"],
+      workspaceLatestByAgent: SessionListValue["workspaceLatestByAgent"],
+      workspaceLatestActiveByAgent: SessionListValue["workspaceLatestActiveByAgent"],
+      isLoadedFor: SessionListValue["isLoadedFor"],
+      hasMoreFor: SessionListValue["hasMoreFor"],
+      activityWatermarkFor: SessionListValue["activityWatermarkFor"],
+    ): SessionListValue => ({
+      ...base,
+      sessions,
+      byAgent: byAgentOf(sessions),
+      countsByAgent,
+      workspaceCountsByAgent,
+      workspaceLatestByAgent,
+      workspaceLatestActiveByAgent,
+      isLoadedFor,
+      hasMoreFor,
+      activityWatermarkFor,
+    }),
+  );
+
+  /** The conversations as a list lays them out (SessionListValue). */
+  const list = once(
+    (state: SessionsStoreState, base: SessionsBase, projectId: string | null): SessionListValue => {
+      const listed = sessionsListFor(state, projectId);
+      // The same rows while only a mark in one of them changes.
+      still = stillRows(still, listed.sessions);
+      const counts = kept.counts(listed.countsByAgent);
+      const pageState = kept.pageState(listed.pageState);
+      return listOf(
+        base,
+        still,
+        counts,
+        kept.workspaceCounts(listed.workspaceCountsByAgent),
+        kept.latest(listed.workspaceLatestByAgent),
+        kept.latestActive(listed.workspaceLatestActiveByAgent),
+        isLoadedForOf(pageState, base.machineIds),
+        hasMoreForOf(pageState, base.machineIds, counts),
+        activityWatermarkForOf(pageState, base.machineIds),
+      );
+    },
+  );
+
+  const allOf = once(
+    (
+      laidOut: SessionListValue,
+      sessions: SessionInfo[],
+      liveStatuses: SessionsContextValue["liveStatuses"],
+      askingMachineIds: string[],
+      listRound: number,
+    ): SessionsContextValue => {
+      const { byAgent: _laidOut, ...shared } = laidOut;
+      return { ...shared, sessions, liveStatuses, askingMachineIds, listRound };
+    },
+  );
+
+  /** Everything, each conversation with what goes on in it. */
+  const all = (
+    state: SessionsStoreState,
+    base: SessionsBase,
+    projectId: string | null,
+  ): SessionsContextValue =>
+    allOf(
+      list(state, base, projectId),
+      sessionsListFor(state, projectId).sessions,
+      state.liveStatuses,
+      state.askingMachineIds,
+      state.listRound,
+    );
+
+  return { list, all };
+}
+
 export function SessionsProvider({
   userEvents,
   children,
@@ -2369,6 +2551,7 @@ export function SessionsProvider({
   const [{ shown: shownStore, gather }] = useState(() => onceAFrame(store));
   const state = useStore(shownStore);
   const stores = useMemo(() => ({ store, shown: shownStore }), [store, shownStore]);
+  const [listing] = useState(createListing);
 
   /**
    * The Project's machines, whose Sessions belong in this list too — the ones this server
@@ -2599,11 +2782,6 @@ export function SessionsProvider({
   // the list is published only for the Project it was read for: under any other it is empty and
   // loading, never the previous Project's rows (their Agents paired with the new Project).
   const listed = sessionsListFor(state, projectId);
-  const pageState = useKeptMap(listed.pageState);
-  const countsByAgent = useKeptMap(listed.countsByAgent);
-  const workspaceCountsByAgent = useKeptMap(listed.workspaceCountsByAgent);
-  const workspaceLatestByAgent = useKeptMap(listed.workspaceLatestByAgent);
-  const workspaceLatestActiveByAgent = useKeptMap(listed.workspaceLatestActiveByAgent);
   // Read and found empty: the Agent list settled with no Agent in it — a Project that has none,
   // or no Project at all (whose Agent list settles empty too, state/project.tsx). A list of
   // Projects or Agents that could not be read is not this: nobody knows what is in it.
@@ -2636,53 +2814,6 @@ export function SessionsProvider({
   }, [listed.loading, nothingToList]);
   const machineIds = useKept(state.machineIds);
 
-  const sources = useMemo<(string | null)[]>(() => [null, ...machineIds], [machineIds]);
-
-  // Loaded only when EVERY source has answered: one machine's first page arriving does not
-  // make the group complete, and treating it as loaded would hide the rest behind a
-  // "load more" that never appears.
-  const isLoadedFor = useCallback(
-    (agentId: string, workspaceGroup?: string) =>
-      sourcesFor(sources, workspaceGroup).every((source) =>
-        pageState.has(pageKey(agentId, scopeOf(workspaceGroup), source)),
-      ),
-    [pageState, sources],
-  );
-
-  // More if ANY source has more — or if a source has not been asked at all and the counts,
-  // which are the sum over sources, say the Agent holds an active row. A group's own stream
-  // not asked yet has nothing more on a source whose whole stream is exhausted: every row the
-  // group has there is already in the pool (loadMoreFor settles such a stream without asking).
-  const hasMoreFor = useCallback(
-    (agentId: string, workspaceGroup?: string) => {
-      const scope = scopeOf(workspaceGroup);
-      let anyUnloaded = false;
-      for (const source of sourcesFor(sources, workspaceGroup)) {
-        const position = pageState.get(pageKey(agentId, scope, source));
-        if (position !== undefined) {
-          if (position.hasMore) return true;
-          continue;
-        }
-        if (scope !== "" && pageState.get(pageKey(agentId, "", source))?.hasMore === false)
-          continue;
-        anyUnloaded = true;
-      }
-      if (!anyUnloaded) return false;
-      // Unloaded: the counts are the sum over sources, so anything they report is by
-      // definition still unfetched somewhere. A group's own stream is not in those counts,
-      // so an unloaded scoped stream answers from the Agent's active total — the group's
-      // share of it cannot exceed that.
-      return (countsByAgent.get(agentId)?.active ?? 0) > 0;
-    },
-    [pageState, countsByAgent, sources],
-  );
-
-  const activityWatermarkFor = useCallback(
-    (agentIds: readonly string[], workspaceGroup?: string) =>
-      watermarkFor({ pageState, machineIds }, agentIds, workspaceGroup),
-    [pageState, machineIds],
-  );
-
   // Reads the store directly rather than the subscribed snapshot: this answers "is this id
   // already dead", and a caller asking that inside an effect must get the newest answer even
   // when it runs before its own re-render. Stable identity, so it never re-triggers effects.
@@ -2690,25 +2821,6 @@ export function SessionsProvider({
     (sessionId: string) => store.getState().deletedSessionIds.has(sessionId),
     [store],
   );
-
-  // The rows as a list lays them out: the same while only a mark in one of them changes.
-  const stillRef = useRef(listed.sessions);
-  const still = (stillRef.current = stillRows(stillRef.current, listed.sessions));
-
-  // Keyed on the rows alone: rebuilding and sorting every Agent's bucket for any other change of
-  // the store would be pure waste.
-  const byAgent = useMemo(() => {
-    const map = new Map<string, SessionInfo[]>();
-    for (const s of still) {
-      const list = map.get(s.agentId);
-      if (list) list.push(s);
-      else map.set(s.agentId, [s]);
-    }
-    // Encounter order is not reliable (add() prepends, a live event moves a row's key in
-    // place): sort each Agent's list in activity order, the key the server pages by.
-    for (const list of map.values()) list.sort(mostRecentFirst);
-    return map;
-  }, [still]);
 
   const machineLabels = useMemo<ReadonlyMap<string, string>>(() => {
     const entries = JSON.parse(machineLabelsJson) as [string | null, string][];
@@ -2763,42 +2875,8 @@ export function SessionsProvider({
     isDeleted,
   ]);
 
-  const list = useMemo<SessionListValue>(
-    () => ({
-      ...base,
-      sessions: still,
-      byAgent,
-      countsByAgent,
-      workspaceCountsByAgent,
-      workspaceLatestByAgent,
-      workspaceLatestActiveByAgent,
-      isLoadedFor,
-      hasMoreFor,
-      activityWatermarkFor,
-    }),
-    [
-      base,
-      still,
-      byAgent,
-      countsByAgent,
-      workspaceCountsByAgent,
-      workspaceLatestByAgent,
-      workspaceLatestActiveByAgent,
-      isLoadedFor,
-      hasMoreFor,
-      activityWatermarkFor,
-    ],
-  );
-  const value = useMemo<SessionsContextValue>(() => {
-    const { byAgent: _laidOut, ...shared } = list;
-    return {
-      ...shared,
-      sessions: listed.sessions,
-      liveStatuses: state.liveStatuses,
-      askingMachineIds: state.askingMachineIds,
-      listRound: state.listRound,
-    };
-  }, [list, listed.sessions, state.liveStatuses, state.askingMachineIds, state.listRound]);
+  const list = listing.list(state, base, projectId);
+  const value = listing.all(state, base, projectId);
 
   return (
     <SessionsStoreContext.Provider value={stores}>
@@ -2815,13 +2893,6 @@ export function SessionsProvider({
 function useKept<T>(value: T): T {
   const kept = useRef(value);
   kept.current = keepSame(kept.current, value);
-  return kept.current;
-}
-
-/** `useKept` for a map by id. */
-function useKeptMap<K, V>(value: ReadonlyMap<K, V>): ReadonlyMap<K, V> {
-  const kept = useRef(value);
-  kept.current = keepMap(kept.current, value);
   return kept.current;
 }
 
