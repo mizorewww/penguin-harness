@@ -343,8 +343,10 @@ for (const [name, width, app] of [
 function wayOfApp(backAfter) {
   const card = document.querySelector(".shell-card");
   const pane = document.querySelector('[data-pane="right"]');
-  // An app in a frame has no heading to see from here: its frame.
-  const heading = [...pane.querySelectorAll("h1, h2, iframe")].find((el) => el.checkVisibility());
+  // An app in a frame has no heading to see from here, only one for a screen reader: its frame.
+  const heading = [...pane.querySelectorAll("h1, h2, iframe")].find(
+    (el) => el.checkVisibility() && el.offsetWidth > 1,
+  );
   const tab = [...document.querySelectorAll('.pk-dock[data-side="right"] [role="tab"]')].find(
     (el) => el.checkVisibility(),
   );
