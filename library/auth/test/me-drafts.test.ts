@@ -167,7 +167,10 @@ describe("/api/me/drafts", () => {
     const over = { held: null, ended: { a: -2, b: -1 } };
     expect(await save(draft("one two x", { b: 1, a: 2 }))).toEqual(over);
     expect(await save(draft("one two x y", { b: 1, a: 3 }), {}, [""])).toEqual(over);
-    expect(await save(draft("y", { a: -2, b: -1, c: 1 }))).toBe("taken");
+    // New words get in once their page has heard that the draft was emptied.
+    const anew = draft("y", { a: -2, b: -1, c: 1 });
+    expect(await save(anew)).toEqual(over);
+    expect(await save(anew, {}, [""])).toBe("taken");
 
     // Emptied before the account ever had it: a save that comes late finds that written down.
     const late = { drafts: { "session:t": null }, known: { "session:t": [""] } };
