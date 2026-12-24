@@ -1149,7 +1149,10 @@ describe("a database from before the fonts' files: 2026-12-24-user-fonts", () =>
     try {
       db.exec("DROP TABLE user_fonts");
       stampThrough(db, "2026-12-22-queued-messages");
-      expect(migrate(db, { swapPath: true }).applied).toEqual(["2026-12-24-user-fonts"]);
+      expect(migrate(db, { swapPath: true }).applied).toEqual([
+        "2026-12-24-user-fonts",
+        "2026-12-24-user-draft-ends",
+      ]);
       db.exec("PRAGMA foreign_keys = ON");
       db.exec(
         "INSERT INTO users (user_id, password_hash, created_at) VALUES ('ann', 'x', '2026-12-24T00:00:00.000Z')," +
@@ -1165,6 +1168,56 @@ describe("a database from before the fonts' files: 2026-12-24-user-fonts", () =>
       const after = shape(db);
       rollbackTo(db, "2026-12-22-queued-messages");
       expect(hasTable(db, "user_fonts")).toBe(false);
+      migrate(db);
+      expect(shape(db)).toBe(after);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+// Given a database from before the drafts' ended writers, the upgrade adds their table on the swap
+// path and leaves the drafts as they are. A row goes with its draft, however that one goes, and a
+// draft that is written again keeps it. Down takes the table away and leaves the drafts.
+describe("a database from before the drafts' ended writers: 2026-12-24-user-draft-ends", () => {
+  it("adds the table, whose rows go with their draft, and down drops it", () => {
+    const db = openFresh();
+    try {
+      db.exec("DROP TABLE user_draft_ends");
+      stampThrough(db, "2026-12-24-user-fonts");
+      db.exec("PRAGMA foreign_keys = ON");
+      const at = "2026-12-24T00:00:00.000Z";
+      db.exec(
+        `INSERT INTO users (user_id, password_hash, created_at) VALUES ('ann', 'x', '${at}'), ('ben', 'x', '${at}')`,
+      );
+      const draft = db.prepare(
+        "INSERT INTO user_drafts (user_id, draft_key, value_json, updated_at) VALUES (?, ?, ?, ?)" +
+          " ON CONFLICT(user_id, draft_key) DO UPDATE SET value_json = excluded.value_json",
+      );
+      const rows = [
+        ["ann", "chat:p"],
+        ["ann", "session:s"],
+        ["ben", "chat:p"],
+      ] as const;
+      for (const [user, key] of rows) draft.run(user, key, '{"text":"a"}', at);
+      const drafts = () => db.prepare("SELECT * FROM user_drafts").all();
+      const before = drafts();
+      expect(migrate(db, { swapPath: true }).applied).toEqual(["2026-12-24-user-draft-ends"]);
+      expect(drafts()).toEqual(before);
+
+      const end = db.prepare("INSERT INTO user_draft_ends VALUES (?, ?, '{\"w1\":-1}')");
+      for (const [user, key] of rows) end.run(user, key);
+      draft.run("ann", "chat:p", '{"text":"b"}', at);
+      db.exec("DELETE FROM user_drafts WHERE draft_key = 'session:s'");
+      db.exec("DELETE FROM users WHERE user_id = 'ben'");
+      expect(db.prepare("SELECT user_id, draft_key FROM user_draft_ends").all()).toEqual([
+        { user_id: "ann", draft_key: "chat:p" },
+      ]);
+
+      const [after, kept] = [shape(db), drafts()];
+      rollbackTo(db, "2026-12-24-user-fonts");
+      expect(hasTable(db, "user_draft_ends")).toBe(false);
+      expect(drafts()).toEqual(kept);
       migrate(db);
       expect(shape(db)).toBe(after);
     } finally {

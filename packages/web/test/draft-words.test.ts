@@ -34,7 +34,6 @@ import {
   flushAccountSync,
   startAccountSync,
   stopAccountSync,
-  syncPendingKey,
   watchDraft,
   type DraftChange,
 } from "../src/lib/account-sync/sync";

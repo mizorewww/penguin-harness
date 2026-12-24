@@ -26,7 +26,7 @@
 import { INITIAL_THEME_ID } from "@prismshadow/penguin-ui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeCached } from "../src/lib/account-sync/cache";
-import { accountKeyOf, cacheKeyOf, planDrafts } from "../src/lib/account-sync/drafts";
+import { accountKeyOf, cacheKeyOf, newHere, planDrafts } from "../src/lib/account-sync/drafts";
 import { BACKGROUND_IMAGE_ID_KEY, planPrefs } from "../src/lib/account-sync/prefs";
 import {
   PREF_FLUSH_MS,
@@ -161,27 +161,42 @@ describe("reading the account's drafts into the cache", () => {
     const plan = planDrafts(
       { "session:s-1": { text: "account reply" }, "session:s-2": { text: "from elsewhere" } },
       cached,
-      { userId: "ann", importing: true, pending: new Set() },
+      { userId: "ann", importing: true },
     );
     expect(plan.upload).toEqual(["chat:p"]);
-    expect(plan.cache).toEqual([
-      ["penguin.chatDraft.session.ann.s-1", '{"text":"account reply"}'],
-      ["penguin.a2uiDraft.s-1:b", null],
-      ["penguin.chatDraft.session.ann.s-2", '{"text":"from elsewhere"}'],
-    ]);
+    expect(new Map(plan.cache.map(([key, draft]) => [key, draft]))).toEqual(
+      new Map([
+        ["penguin.chatDraft.ann.p", { json: '{"text":"typed here"}', unsaved: newHere("ann") }],
+        ["penguin.chatDraft.session.ann.s-1", { json: '{"text":"account reply"}' }],
+        ["penguin.a2uiDraft.s-1:b", { json: null }],
+        ["penguin.chatDraft.session.ann.s-2", { json: '{"text":"from elsewhere"}' }],
+      ]),
+    );
   });
 
   it("afterwards drops what the account lacks, keeps a pending edit, and does not resurrect a pending removal", () => {
-    const plan = planDrafts(
-      { "session:s-1": { text: "account reply" }, "session:s-3": { text: "deleted here" } },
-      cached,
-      { userId: "ann", importing: false, pending: new Set(["session:s-1", "session:s-3"]) },
-    );
-    expect(plan.cache).toEqual([
-      ["penguin.chatDraft.ann.p", null],
-      ["penguin.a2uiDraft.s-1:b", null],
+    const account = { "session:s-1": { text: "a reply" }, "session:s-3": { text: "deleted here" } };
+    const unsaved = (key: keyof typeof account) => ({
+      ...newHere("ann"),
+      was: JSON.stringify(account[key]),
+    });
+    const edited = new Map([
+      ...cached,
+      [
+        "penguin.chatDraft.session.ann.s-1",
+        JSON.stringify({ text: "a local reply", unsaved: unsaved("session:s-1") }),
+      ],
+      [
+        "penguin.chatDraft.session.ann.s-3",
+        JSON.stringify({ emptied: {}, unsaved: unsaved("session:s-3") }),
+      ],
     ]);
-    expect(plan.upload.sort()).toEqual(["session:s-1", "session:s-3"]);
+    const plan = planDrafts(account, edited, { userId: "ann", importing: false });
+    expect(plan.cache).toEqual([
+      ["penguin.chatDraft.ann.p", { json: null }, false],
+      ["penguin.a2uiDraft.s-1:b", { json: null }, false],
+    ]);
+    expect(plan.upload.toSorted()).toEqual(["session:s-1", "session:s-3"]);
   });
 });
 
