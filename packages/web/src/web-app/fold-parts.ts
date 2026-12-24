@@ -128,5 +128,11 @@ export function runParts(shell: HTMLElement, card: HTMLElement, edge: Edge): Ani
       .filter((el) => el.checkVisibility())
       .map((el) => ({ el, path })),
   );
+  // A right dock's header goes by the stylesheet, on a transition that would start when the browser
+  // gets to it: some frames after the card.
+  for (const header of shell.querySelectorAll(".pk-dock-header"))
+    for (const own of header.getAnimations({ subtree: true }))
+      if ((own as Partial<CSSTransition>).transitionProperty === "--fold")
+        own.startTime = edge.animation.startTime;
   return found.map(({ el, path }) => run(el, path, edge));
 }

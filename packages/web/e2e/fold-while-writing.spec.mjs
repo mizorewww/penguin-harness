@@ -367,6 +367,8 @@ function wayOfApp(backAfter) {
         far: Math.abs(to[1] - from[1]),
         ahead: Math.max(...seen.map((at) => share(at, 1) - share(at, 0))),
         widths: [...new Set(seen.map((at) => at[2]))],
+        /** How near the tab comes to the card's edge, which cuts it. */
+        tabRoom: Math.min(...seen.map((at) => at[3] - at[0])),
         tabAhead: Math.max(...seen.map((at) => share(at, 3) - share(at, 0))),
         /** The longest way between two frames, of the card, the heading and the tab. */
         steps: [0, 1, 3].map((i) =>
@@ -390,10 +392,11 @@ for (const [what, inFrame] of [
     )();
     await openApp(page, true, inFrame);
     for (const way of ["folds", "unfolds", "folds again"]) {
-      const { far, ahead, widths, tabAhead } = await page.evaluate(wayOfApp);
+      const { far, ahead, widths, tabAhead, tabRoom } = await page.evaluate(wayOfApp);
       expect(far, `${way}: the heading goes somewhere`).toBeGreaterThan(50);
       expect(ahead, `${way}: ahead of the card`).toBeLessThan(0.1);
       expect(tabAhead, `${way}: the tab ahead of the card`).toBeLessThan(0.1);
+      expect(tabRoom, `${way}: the tab beside the card's edge`).toBeGreaterThan(6);
       expect(widths.length, `${way}: widths ${widths}`).toBe(2);
     }
     for (const after of [30, 60, 150]) {
