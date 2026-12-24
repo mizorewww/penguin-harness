@@ -13,7 +13,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { setAccountPrefs } from "./account-prefs.mjs";
-import { provisionAndLogin } from "./auth.mjs";
+import { provisionAndLogin, userFor } from "./auth.mjs";
 
 const BASE = process.env.BASE_URL;
 const MOCK = process.env.MOCK_URL;
@@ -25,7 +25,7 @@ const PNG = Buffer.from(
 );
 
 test("new-chat click parks typed text as a sendable draft conversation", async ({ page }) => {
-  await provisionAndLogin(page.request, U, P);
+  await provisionAndLogin(page.request, userFor(U), P);
   const projects = await (await page.request.get(`${BASE}/api/projects`)).json();
   const projectId = projects.projects[0].projectId;
   const put = await page.request.put(`${BASE}/api/projects/${projectId}/models`, {
@@ -103,7 +103,7 @@ test("new-chat click parks typed text as a sendable draft conversation", async (
 });
 
 test("what is set in New chat stays over a visit to a conversation", async ({ page }) => {
-  await provisionAndLogin(page.request, "draftkeeps", P);
+  await provisionAndLogin(page.request, userFor("draftkeeps"), P);
   await setAccountPrefs(page.request, { initialPasswordBannerDismissed: true, lang: "en" });
   const project = (await (await page.request.get(`${BASE}/api/projects`)).json()).projects[0];
   const model = { provider: "custom", modelId: "claude-4-8" };
@@ -153,7 +153,7 @@ test("what is set in New chat stays over a visit to a conversation", async ({ pa
 test("New chat on a page that still loads leaves its words in the sidebar alone", async ({
   page,
 }) => {
-  await provisionAndLogin(page.request, "draftlate", P);
+  await provisionAndLogin(page.request, userFor("draftlate"), P);
   await setAccountPrefs(page.request, { initialPasswordBannerDismissed: true, lang: "en" });
   const project = (await (await page.request.get(`${BASE}/api/projects`)).json()).projects[0];
   const model = { provider: "custom", modelId: "claude-4-8" };
