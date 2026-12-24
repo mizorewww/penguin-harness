@@ -234,4 +234,21 @@ describe("/api/me/drafts", () => {
     expect(kept[key(1)]).toEqual({ text: "t" });
     expect(kept[key(DRAFTS_MAX_COUNT)]).toEqual({ text: "newest" });
   });
+
+  it("takes the rows an earlier version left for emptied drafts for none", async () => {
+    const insert = t.db.prepare(
+      `INSERT INTO user_drafts (user_id, draft_key, session_id, project_id, value_json, updated_at)
+       VALUES (?, ?, NULL, NULL, ?, ?)`,
+    );
+    insert.run("ann", "session:kept", JSON.stringify({ text: "old words" }), "2026-01-01");
+    for (let i = 0; i < DRAFTS_MAX_COUNT; i += 1)
+      insert.run("ann", `session:gone-${i}`, "null", "2026-01-02");
+
+    expect(await draftsOf(ann)).toEqual({ "session:kept": { text: "old words" } });
+    await ann.patch("/api/me/drafts", { drafts: { "session:new": { text: "new" } } });
+    expect(await draftsOf(ann)).toEqual({
+      "session:kept": { text: "old words" },
+      "session:new": { text: "new" },
+    });
+  });
 });
