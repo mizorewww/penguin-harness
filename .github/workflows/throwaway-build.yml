@@ -1,0 +1,42 @@
+# The lead's tool (.review/tools/gh-build.sh) puts this file into a throwaway branch build/**.
+name: Throwaway build
+on:
+  push:
+    branches: ["build/**"]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'mizorewww/penguin-harness'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PENGUIN_BUILD_JS_ONLY: "1"
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      # The commit asked for, without this file on top: builds stamp the commit they are made from.
+      - run: git checkout -q HEAD~1
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ci-build.mjs '@prismshadow/penguin-web...,@prismshadow/penguin-server...,./plugins/**'
+      - run: |
+          # Without fonts (the same in every build; gh-build.sh adds them from fonts-store) and maps: 18 instead of 57 MB.
+          L=$(ls -d packages/*/dist library/*/dist plugins/*/dist plugins/*/ifaces.json plugins/*/cli-ifaces.json packages/*/src/ifaces.json packages/*/src/*.gen.ts packages/web/test/ifaces.json 2>/dev/null | grep -v packages/desktop)
+          find $L -name '*.woff2' | sort > build-fonts.txt
+          tar cf - --exclude='*.woff2' --exclude='*.map' build-fonts.txt $L | zstd -T0 -15 -q -o dists.tgz
+          ls -la dists.tgz
+          echo "NAME=dists-$(git rev-parse HEAD)$([ "$PENGUIN_BUILD_JS_ONLY" = 1 ] || echo -types)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          # gh-build.sh takes it for the same commit instead of building again (gh-kept.py).
+          name: ${{ env.NAME }}
+          path: dists.tgz
+          compression-level: 0
+          retention-days: 1
