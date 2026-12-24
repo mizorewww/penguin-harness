@@ -150,6 +150,7 @@ jobs:
           pnpm --filter @prismshadow/penguin-kit typecheck
           pnpm --filter @prismshadow/penguin-web typecheck
           pnpm --filter @prismshadow/penguin-ui-gallery typecheck
+          pnpm --no-bail --filter @prismshadow/penguin-outer-pages --filter @prismshadow/penguin-browser-extension --filter @prismshadow/penguin-desktop typecheck
 
       # A failure above does not hide one in the next two steps.
       - name: Test UI compatibility
@@ -161,7 +162,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.suite == 'Types and app' }}
         run: |
           pnpm --no-bail --filter @prismshadow/penguin-ui-gallery --filter @prismshadow/penguin-desktop --filter @prismshadow/penguin-docs --filter @prismshadow/penguin-landing --filter @prismshadow/penguin-theme-pack --filter @prismshadow/penguin-outer-pages --filter @prismshadow/penguin-browser-extension --filter @penguinharness/task-manager test
-          pnpm --filter @prismshadow/penguin-server exec vitest run test/themes.test.ts
+          pnpm --filter @prismshadow/penguin-server exec vitest run test/themes.test.ts test/hmr-starting.test.ts test/model-oauth.test.ts
 
   # Half of a run's minutes.
   sees:
