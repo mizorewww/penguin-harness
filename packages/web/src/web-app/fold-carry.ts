@@ -357,7 +357,10 @@ function compare(
     let inside =
       wider || resized.has(el) || changed.has(el) || Math.abs(now.height - was.height) >= STILL;
     const farSide = now.x + now.width - was.x - was.width;
+    // A document in a frame, or a drawing, is one part: it never stays for what is in it.
+    const whole = el.matches(DRAWN);
     const frame =
+      !whole &&
       was.text === null &&
       Math.abs(was.x - startWas) < 1 &&
       Math.abs(now.x - startNow) < 1 &&
@@ -376,7 +379,7 @@ function compare(
       const clips = style.overflowX !== "visible";
       if (
         live &&
-        !el.matches(DRAWN) &&
+        !whole &&
         !underApp(el) &&
         (clips || painted(style) || style.display === "table" || el.matches(WORDS)) &&
         light(el)
@@ -390,7 +393,7 @@ function compare(
       } else if (!live && now.height - was.height >= STILL && painted(style)) {
         more = now.height - was.height;
         round = style.borderRadius;
-      } else if (live && clips && !painted(style) && Math.abs(farSide) < 1) {
+      } else if (live && !whole && clips && !painted(style) && Math.abs(farSide) < 1) {
         // A scroller that ends where it did (a document beside its list) would cut off what stands
         // there: it stays as the page's own does.
         [dx, dy, stays] = [-x, -y, true];

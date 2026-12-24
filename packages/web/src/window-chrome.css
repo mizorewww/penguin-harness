@@ -389,6 +389,11 @@
     > [data-pane="right"] {
     overflow: clip;
   }
+  /* While the page folds what it shows comes from the left, and a frame carried there is not to
+     reach past the card's far side. */
+  .ui-shell[data-page-folding] [data-page-viewport] > [data-pane="right"] {
+    clip-path: inset(0 0 0 -100vw round 0 0 var(--card-radius) 0);
+  }
   .ui-shell[data-sidebar="collapsed"]
     [data-page-viewport]:has(.pk-dock[data-side="right"] [aria-owns])
     > [data-pane="right"] {

@@ -289,12 +289,19 @@ function cuts({ busy, backAfter }) {
 }
 
 /** Opens the App Center beside the conversation, or over it. */
-async function openApp(page, grown) {
+async function openApp(page, grown, inFrame = false) {
   await page.getByRole("button", { name: "快捷方式", exact: true }).first().click();
   await page.getByRole("menuitem", { name: "打开应用中心", exact: true }).click();
   await expect(page.locator('[data-pane="right"] [data-slot="page-bar-content"]')).toBeVisible({
     timeout: 30_000,
   });
+  if (inFrame) {
+    await page
+      .locator('[data-pane="right"]')
+      .getByRole("button", { name: /^AI PPT/ })
+      .click();
+    await expect(page.locator('[data-pane="right"] iframe:visible')).toBeVisible();
+  }
   if (grown) await page.getByTestId("dock-fullscreen").filter({ visible: true }).first().click();
   await page.waitForTimeout(1000);
 }
@@ -336,7 +343,8 @@ for (const [name, width, app] of [
 function wayOfApp(backAfter) {
   const card = document.querySelector(".shell-card");
   const pane = document.querySelector('[data-pane="right"]');
-  const heading = [...pane.querySelectorAll("h1, h2")].find((el) => el.checkVisibility());
+  // An app in a frame has no heading to see from here: its frame.
+  const heading = [...pane.querySelectorAll("h1, h2, iframe")].find((el) => el.checkVisibility());
   const tab = [...document.querySelectorAll('.pk-dock[data-side="right"] [role="tab"]')].find(
     (el) => el.checkVisibility(),
   );
@@ -357,10 +365,9 @@ function wayOfApp(backAfter) {
         far: Math.abs(to[1] - from[1]),
         ahead: Math.max(...seen.map((at) => share(at, 1) - share(at, 0))),
         widths: [...new Set(seen.map((at) => at[2]))],
-        /** How far the tab's place beside the card's edge changes on the way. */
-        tabOff: Math.max(...seen.map((at) => Math.abs(at[3] - at[0] - (from[3] - from[0])))),
-        /** The longest way between two frames, of the card and of the heading. */
-        steps: [0, 1].map((i) =>
+        tabAhead: Math.max(...seen.map((at) => share(at, 3) - share(at, 0))),
+        /** The longest way between two frames, of the card, the heading and the tab. */
+        steps: [0, 1, 3].map((i) =>
           Math.max(...seen.slice(1).map((at, k) => Math.abs(at[i] - seen[k][i]))),
         ),
       });
@@ -369,27 +376,31 @@ function wayOfApp(backAfter) {
   });
 }
 
-test("an app grown to full moves with the card, laid out once", async ({ page }) => {
-  test.setTimeout(180_000);
-  const project = await setUp(page, 1440);
-  await (
-    await startWriting(page, project, false)
-  )();
-  await openApp(page, true);
-  for (const way of ["folds", "unfolds", "folds again"]) {
-    const { far, ahead, widths, tabOff } = await page.evaluate(wayOfApp);
-    expect(far, `${way}: the heading goes somewhere`).toBeGreaterThan(50);
-    expect(ahead, `${way}: ahead of the card`).toBeLessThan(0.1);
-    expect(tabOff, `${way}: the tab leaves the card's edge`).toBeLessThan(3);
-    expect(widths.length, `${way}: widths ${widths}`).toBe(2);
-  }
-  for (const after of [30, 60, 150]) {
-    const { steps, tabOff } = await page.evaluate(wayOfApp, after);
-    const [card, heading] = steps;
-    expect(heading, `turned back after ${after} ms: a jump`).toBeLessThan(card + 30);
-    expect(tabOff, `turned back after ${after} ms: the tab leaves the edge`).toBeLessThan(3);
-  }
-});
+for (const [what, inFrame] of [
+  ["an app", false],
+  ["an app in a frame", true],
+])
+  test(`${what} grown to full moves with the card, laid out once`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const project = await setUp(page, 1440);
+    await (
+      await startWriting(page, project, false)
+    )();
+    await openApp(page, true, inFrame);
+    for (const way of ["folds", "unfolds", "folds again"]) {
+      const { far, ahead, widths, tabAhead } = await page.evaluate(wayOfApp);
+      expect(far, `${way}: the heading goes somewhere`).toBeGreaterThan(50);
+      expect(ahead, `${way}: ahead of the card`).toBeLessThan(0.1);
+      expect(tabAhead, `${way}: the tab ahead of the card`).toBeLessThan(0.1);
+      expect(widths.length, `${way}: widths ${widths}`).toBe(2);
+    }
+    for (const after of [30, 60, 150]) {
+      const { steps } = await page.evaluate(wayOfApp, after);
+      const [card, heading, tab] = steps;
+      expect(heading, `turned back after ${after} ms: a jump`).toBeLessThan(card + 30);
+      expect(tab, `turned back after ${after} ms: the tab jumps`).toBeLessThan(card + 30);
+    }
+  });
 
 /** What a fold leaves behind on the page once none runs: nothing. */
 const held = (page) =>
