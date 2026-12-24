@@ -108,20 +108,28 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     const found = this.slot.read();
     const emptied = emptiedOf(found);
     const stored = emptied === false ? found : null;
-    const went = emptied !== false && found !== this.stored ? emptied : gone;
+    // Emptied before, and the box still shows the words: a page that is going away saves again.
+    const owed = this.owes && [null, this.stored].includes(found) && emptiedOf(this.stored);
+    const went = owed || (emptied !== false && found !== this.stored ? emptied : gone);
     const isGone = stored === null && went !== false;
-    const theirs = (stored !== null ? fieldsOf(JSON.parse(stored)) : isGone ? {} : now.seen) as T;
+    // One that is only missing counts as it stood when it was last compared.
+    const last = this.owes ? fieldsOf(JSON.parse(this.stored ?? "{}")) : now.seen;
+    const theirs = (stored !== null ? fieldsOf(JSON.parse(stored)) : isGone ? {} : last) as T;
+    // All that the box showed then had gone: whoever wrote since, those words are not added again.
+    const wasEmptied = this.owes && !(last as T).text;
     const isNew = isGone || (stored !== null && stored !== this.stored);
     const named = versionsOf(isGone ? { v: went } : theirs);
     const { draft, place } = joinBox(
       // The account's draft followed on the very one this box was compared with: it knew that.
-      (isNew && replaced !== this.stored ? this.seenBy(theirs, named) : now.seen) as Fields,
+      (isNew && !wasEmptied && replaced !== this.stored
+        ? this.seenBy(theirs, named)
+        : now.seen) as Fields,
       theirs as Fields,
       { ...mine, v: now.v } as Fields,
     );
     const joined = draft as unknown as T;
     const text = joined.text ?? "";
-    let v = bothVersions(now.v, named);
+    let v = bothVersions(wasEmptied ? endedVersions(now.v) : now.v, named);
     if (isGone) v = endedVersions(v);
     const ended = endedVersions(v);
     // Another window's text without this box's last words is written again with them.
@@ -145,7 +153,8 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     // One who has seen only that, and none of what this box adds to it, is compared with that.
     if (isNew && !isGone && isShown && named !== undefined)
       this.states.push({ seen: theirs, v: named });
-    if (hasEnded) this.states.push({ seen: isShown ? ({} as T) : now.seen, v: ended });
+    // A box that still shows the words has not ended: it is compared with them again.
+    if (hasEnded && isShown) this.states.push({ seen: {} as T, v: ended });
     if (after !== null) this.states.push({ seen, v: versionsOf(JSON.parse(after)) ?? v });
     // The first one stays: whatever this box wrote came after it.
     if (this.states.length > REMEMBERED) this.states.splice(1, 1);

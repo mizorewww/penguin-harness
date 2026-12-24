@@ -29,7 +29,8 @@ import {
 } from "./versions";
 
 type Listener<T> = (value: T) => void;
-type WriteListener = (key: string) => void;
+/** `isOver`: words of a draft were sent, emptied or deleted with it. */
+type WriteListener = (key: string, isOver: boolean) => void;
 
 const writeListeners = new Set<WriteListener>();
 const appliedListeners = new Set<Listener<void>>();
@@ -43,8 +44,8 @@ export function subscribeCachedWrites(listener: WriteListener): () => void {
   return () => void writeListeners.delete(listener);
 }
 
-function noteWrite(key: string): void {
-  for (const listener of [...writeListeners]) listener(key);
+function noteWrite(key: string, isOver = false): void {
+  for (const listener of [...writeListeners]) listener(key, isOver);
 }
 
 /**
@@ -223,6 +224,7 @@ function edit(key: string, next: string | null, as = EMPTIED): void {
   const gone = emptiedOf(stored);
   const known = unsaved?.ended ?? (typeof gone === "object" ? gone : {});
   const { json, ended } = settleVersions(next, before, known);
+  if (Object.keys(ended).some((name) => !Object.hasOwn(known, name))) noteWrite(key, true);
   if (user === null) return writeDraft(key, { json, unsaved });
   const own = unsaved?.user === user ? unsaved : { was: before, tried: [], user };
   if (json === null) return emptyDraft(key, as, { ...own, ended });

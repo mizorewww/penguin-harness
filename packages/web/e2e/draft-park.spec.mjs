@@ -6,6 +6,10 @@
  *
  * Given goal mode with a budget, a Skill and a picture in New chat and nothing typed, when a
  * conversation is opened and Back pressed, or the page loaded again, then all of them are there.
+ *
+ * Given a page that has just opened, when New chat is pressed and the model list arrives before the
+ * page changes, then the words stand in the sidebar alone, also after a reload: the page that goes
+ * away saves once more, and not into the slot that was emptied.
  */
 import { test, expect } from "@playwright/test";
 import { setAccountPrefs } from "./account-prefs.mjs";
@@ -144,4 +148,61 @@ test("what is set in New chat stays over a visit to a conversation", async ({ pa
   await allThere();
   await page.reload();
   await allThere();
+});
+
+test("New chat on a page that still loads leaves its words in the sidebar alone", async ({
+  page,
+}) => {
+  await provisionAndLogin(page.request, "draftlate", P);
+  await setAccountPrefs(page.request, { initialPasswordBannerDismissed: true, lang: "en" });
+  const project = (await (await page.request.get(`${BASE}/api/projects`)).json()).projects[0];
+  const model = { provider: "custom", modelId: "claude-4-8" };
+  const put = await page.request.put(`${BASE}/api/projects/${project.projectId}/models`, {
+    data: {
+      defaultModel: model,
+      models: [{ ...model, apiKey: "sk-mock", baseUrl: MOCK, contextWindow: 200000 }],
+    },
+  });
+  expect(put.ok(), "put models").toBeTruthy();
+
+  // The model list reaches the page at the moment its words are parked.
+  await page.addInitScript(() => {
+    const { fetch } = window;
+    const { setItem } = Storage.prototype;
+    let park;
+    const parked = new Promise((resolve) => (park = resolve));
+    window.__held = 0;
+    window.fetch = async (...args) => {
+      const answer = await fetch(...args);
+      if (sessionStorage.parked || !/\/models(\?|$)/.test(String(args[0]?.url ?? args[0])))
+        return answer;
+      window.__held += 1;
+      await parked;
+      return answer;
+    };
+    Storage.prototype.setItem = function (key, value) {
+      setItem.call(this, key, value);
+      if (!key.startsWith("penguin.chatDrafts.")) return;
+      setItem.call(sessionStorage, "parked", "1");
+      park();
+    };
+  });
+  await page.goto(`${BASE}/chat/new`);
+  const box = page.locator('[data-pane] [data-slot="composer"] textarea').filter({ visible: true });
+  await box.fill("typed too early");
+  await expect.poll(() => page.evaluate(() => window.__held)).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "New chat" }).first().click();
+
+  const row = page.getByRole("button", { name: "typed too early", exact: true });
+  const isParkedAlone = async () => {
+    await expect(row).toHaveCount(1);
+    await expect(box).toHaveCount(1); // the page before it has faded out
+    await expect(box).toHaveValue("");
+  };
+  await isParkedAlone();
+  // Longer than the page and the account take to save a draft.
+  await page.waitForTimeout(2_500);
+  await isParkedAlone();
+  await page.reload();
+  await isParkedAlone();
 });

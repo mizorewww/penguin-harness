@@ -98,7 +98,8 @@ describe("a draft that another device writes too", () => {
     const text = (value: unknown) => (value === null ? null : JSON.stringify(value));
     for (const [key, value] of Object.entries(drafts)) {
       const stored = account.get(key) ?? null;
-      const knows = () => older || known[key]!.includes(draftMark(text(stored)));
+      const knows = () =>
+        older || !account.has(key) || known[key]!.includes(draftMark(text(stored)));
       const judged = judgeSave({ value, ended: body.ended[key]!, knows }, stored, ended);
       if (!older) ended = judged.ended;
       if (older || judged.isTaken) account.set(key, value);
@@ -258,7 +259,7 @@ describe("a draft that another device writes too", () => {
     expect(reads()).toBe(2);
     type("one two three");
     await flushAccountSync();
-    elsewhere(draft("one two three"));
+    elsewhere(account.get(KEY));
     await vi.advanceTimersByTimeAsync(DRAFT_READ_MS);
     expect(reads()).toBe(2);
     elsewhere(null);

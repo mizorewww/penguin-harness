@@ -238,7 +238,7 @@ function markEdit(s: SyncState, name: string): void {
 }
 
 /** A user edit of a cached key: track it and schedule the send. */
-function onCachedWrite(key: string): void {
+function onCachedWrite(key: string, isOver: boolean): void {
   const pref = pendingPrefOfKey(key);
   if (pref !== null) {
     // A new image makes the cached id a lie until the account answers with the new one.
@@ -261,7 +261,8 @@ function onCachedWrite(key: string): void {
   state.drafts.add(draftKey);
   state.touched.add(key);
   state.putOff.delete(draftKey);
-  schedule(state, DRAFT_FLUSH_MS);
+  // Nobody types on in what is over, and the page may close: other devices would still show it.
+  schedule(state, isOver ? 0 : DRAFT_FLUSH_MS);
 }
 
 subscribeCachedWrites(onCachedWrite);
@@ -518,13 +519,15 @@ async function readBehind(s: SyncState): Promise<void> {
     const mark = s.behind.get(key) ?? null;
     s.behind.delete(key);
     s.touched.delete(cacheKey);
+    const cached = rawGet(cacheKey);
     s.asked = key;
     const answer = await api.getDrafts(key).catch(() => null);
     s.asked = null;
     if (state !== s) return;
     // A draft of one's own to save meanwhile: the account answers that with what it holds.
     if (s.drafts.has(key)) continue;
-    if (answer === null || s.touched.has(cacheKey)) {
+    // What another window wrote can be here before word of it.
+    if (answer === null || s.touched.has(cacheKey) || rawGet(cacheKey) !== cached) {
       if (!s.behind.has(key)) s.behind.set(key, mark);
       // The answer can be older than what is here by now.
       if (answer !== null) readSoon(s, DRAFT_READ_MS);

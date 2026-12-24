@@ -130,7 +130,8 @@ function answer(body: Record<"drafts" | "known" | "ended", Record<string, unknow
   const value = body.drafts[KEY];
   const [next, known] = [value === null ? null : JSON.stringify(value), body.known[KEY]];
   const stored = account ?? null;
-  const knows = () => (known as string[]).includes(draftMark(stored)) || stored === next;
+  const knows = () =>
+    account === undefined || (known as string[]).includes(draftMark(stored)) || stored === next;
   const save = { value, ended: body.ended[KEY] as Versions, knows };
   const judged = judgeSave(save, held(stored), ended);
   ended = judged.ended;

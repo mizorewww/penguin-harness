@@ -85,10 +85,12 @@ function judgeOf(
     judge: (stored) => {
       const { valueJson: json = null, endedJson = null } = stored ?? {};
       const before = asVersions(JSON.parse(endedJson ?? "{}")) ?? {};
-      const save = { value, ended: now ?? {}, knows: () => knows(json) };
+      // One that is not there was never written, or dropped to make room.
+      const isKnown = () => stored === undefined || knows(json);
+      const save = { value, ended: now ?? {}, knows: isKnown };
       const { isTaken, ended: after } = judgeSave(save, json && JSON.parse(json), before);
       return {
-        isTaken: now === undefined ? stored === undefined || knows(json) : isTaken,
+        isTaken: now === undefined ? isKnown() : isTaken,
         endedJson: Object.keys(after).length > 0 ? JSON.stringify(after) : null,
       };
     },

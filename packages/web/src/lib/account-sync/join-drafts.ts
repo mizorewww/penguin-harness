@@ -19,7 +19,7 @@ const isFields = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const fieldsOf = (value: unknown): Fields => (isFields(value) ? value : {});
-const textOf = (box: unknown): string => {
+export const textOf = (box: unknown): string => {
   const { text } = fieldsOf(box);
   return typeof text === "string" ? text : "";
 };

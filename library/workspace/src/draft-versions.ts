@@ -78,7 +78,7 @@ export interface DraftSave {
   value: unknown;
   /** The writers that ended with this edit. */
   ended: Versions;
-  /** Whether the page names the stored state as the one its edit began at. */
+  /** Whether the page names the stored state as the one its edit began at, or nothing is stored. */
   knows: () => boolean;
 }
 
@@ -105,7 +105,6 @@ export function judgeSave(
     hasWords(draft) && haveAllEnded(versionsOf(draft), now);
   const held = draftsIn(stored);
   const isKnown = () =>
-    stored === null ||
     save.knows() ||
     (held.length > 0 && held.every(isOver)) ||
     holdsWrites(versionsOf(save.value), versionsOf(stored));

@@ -21,7 +21,8 @@ import {
   type CachedDraft,
   type Unsaved,
 } from "./cache";
-import { contentOf, fieldsOf, isSending, joinDrafts, kindOf } from "./join-drafts";
+import { contentOf, fieldsOf, isSending, joinDrafts, kindOf, textOf } from "./join-drafts";
+import { commonWords } from "./join-text";
 import { allEnded, haveAllEnded, holdsWrites, versionsOf, type Versions } from "./versions";
 
 interface DraftFamily {
@@ -96,6 +97,11 @@ const sendingOf = (value: unknown): unknown => fieldsOf(value).sending;
 function reached(json: string | null, theirs: AccountDraft): boolean {
   if (json === theirs.json) return true;
   const [live, held] = [liveOf(storedVersions(json)), storedVersions(theirs.json)];
+  // A page that names no writers wrote the account's: what it has all words of, it went on from.
+  if (json !== null && theirs.json !== null && held === undefined) {
+    const words = textOf(valueOf(json));
+    return words !== "" && commonWords(words, textOf(valueOf(theirs.json))) === words;
+  }
   const last = (name: string) =>
     Math.max(...[held, theirs.ended].map((side) => Math.abs(side?.[name] ?? 0)));
   return live.length > 0 && live.every(([name, write]) => last(name) >= write);
