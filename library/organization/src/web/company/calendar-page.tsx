@@ -325,9 +325,17 @@ export function CalendarPage() {
   }, [events, employeeFilter, range.startMs, range.endMs, now]);
   const byDay = useMemo(() => instancesByDay(instances), [instances]);
   // The day and week columns open an hour above the first event; the night above is one scroll away.
+  // A month taller than the window opens with today's week in sight.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el === null || view === "month") return;
+    if (el === null) return;
+    if (view === "month") {
+      const week = el
+        .querySelector('[aria-current="date"]')
+        ?.closest<HTMLElement>("[data-cal-week]");
+      if (week) el.scrollTop = week.offsetTop + week.offsetHeight - el.clientHeight;
+      return;
+    }
     // A quarter of an hour more, for the label that stands on the first line.
     const first = Math.min(...instances.map((i) => dayFraction(i.atMs) * 24)) - 1;
     el.scrollTop = (el.scrollHeight * Math.max(0, Math.min(OPEN_AT_HOUR, first) - 0.25)) / 24;
@@ -528,11 +536,11 @@ export function CalendarPage() {
                   </span>
                   <span
                     data-cal-time
-                    className="shrink-0 truncate tabular-nums text-muted-foreground"
+                    className="flex h-4 shrink-0 flex-wrap gap-x-1 overflow-hidden tabular-nums text-muted-foreground"
                   >
-                    {narrow
-                      ? timeLabel(i.atMs)
-                      : `${timeLabel(i.atMs)} · ${names.get(i.event.agentId) ?? i.event.agentId}`}
+                    {timeLabel(i.atMs)}
+                    {/* Whole or not at all: without the room it wraps out of the line. */}
+                    {!narrow && <span>{`· ${names.get(i.event.agentId) ?? i.event.agentId}`}</span>}
                   </span>
                 </span>
               ) : (
@@ -869,7 +877,7 @@ export function CalendarPage() {
             </span>
           ))}
         </div>
-        <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {/* One event and its gap, never seen: what a line of a day measures (useDayLines). */}
           <div ref={lineRef} aria-hidden className="invisible absolute pb-0.5">
             <Button size="xs" tabIndex={-1}>

@@ -19,14 +19,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useSearchParams } from "react-router";
-import type {
-  OrgBudgetAlert,
-  OrgFinanceResponse,
-} from "@prismshadow/penguin-library-organization/types";
+import type { OrgFinanceResponse } from "@prismshadow/penguin-library-organization/types";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
   Badge,
   Button,
   InfoPopover,
@@ -59,7 +53,7 @@ import {
   toast,
   useFieldReturnFocus,
 } from "@prismshadow/penguin-kit";
-import { CheckIcon, ChevronRightIcon, PencilIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, PencilIcon, XIcon } from "lucide-react";
 import { guardLeave, useUnsavedChanges } from "@prismshadow/penguin-ui";
 import {
   api,
@@ -73,7 +67,7 @@ import {
   ReadFailed,
 } from "@prismshadow/penguin-web/internal";
 
-import { TrendChart } from "@prismshadow/penguin-library-observability/web";
+import { RequestsChart } from "@prismshadow/penguin-library-observability/web";
 
 import { useCompany } from "./company-state";
 
@@ -88,6 +82,7 @@ import {
   toStoredUsd,
   unitLabel,
 } from "./budget-input";
+import { BudgetAlert } from "./budget-alert";
 import {
   dailyBreaks,
   financeBudgetTone,
@@ -274,31 +269,6 @@ export function BudgetEditor({
       </InputGroup>
       <p className="text-xs text-muted-foreground">{S.company.finance.budgetEmptyHint}</p>
     </div>
-  );
-}
-
-/** Who is near their budget, or stopped by it, in one sentence; how to go on where it stopped them. */
-function BudgetAlert({
-  paused = false,
-  alerts,
-  names,
-}: {
-  /** The budget has stopped them; otherwise they are near it. */
-  paused?: boolean;
-  alerts: readonly OrgBudgetAlert[];
-  names: ReadonlyMap<string, string>;
-}) {
-  if (alerts.length === 0) return null;
-  const words = S.company.finance;
-  const who = words.listOf(alerts.map((a) => names.get(a.agentId) ?? a.agentId));
-  return (
-    <Alert variant="warning">
-      <TriangleAlertIcon />
-      <AlertTitle>
-        {paused ? words.pausedAlert(who, alerts.length) : words.warnedAlert(who, alerts.length)}
-      </AlertTitle>
-      {paused && <AlertDescription>{words.alertsHint}</AlertDescription>}
-    </Alert>
   );
 }
 
@@ -514,7 +484,7 @@ export function FinancePage() {
           <Table className="@max-xl/main:table-fixed">
             <TableHeader>
               <TableRow>
-                <TableHead>{S.company.overview.employees}</TableHead>
+                <TableHead>{S.company.calendar.employee}</TableHead>
                 <TableHead className="@max-xl/main:hidden">
                   <span className="inline-flex items-center gap-1">
                     {S.company.finance.cumulative}
@@ -587,7 +557,7 @@ export function FinancePage() {
                                       </Badge>
                                     )}
                                 </span>
-                                <span className="truncate text-xs text-muted-foreground">
+                                <span className="truncate text-xs text-muted-foreground @max-xl/main:whitespace-normal">
                                   {leads.has(employee.agentId)
                                     ? `${employee.title} · ${S.company.finance.withReports}`
                                     : employee.title}
@@ -655,13 +625,23 @@ export function FinancePage() {
 
         {series.length > 0 && (
           <FinanceSection title={S.company.finance.trend} info={S.company.finance.trendInfo}>
-            <TrendChart
+            <RequestsChart
               label={S.company.finance.trend}
               series={series}
+              entities={[
+                {
+                  label: S.company.finance.kpiTotal,
+                  requests: series.map((day) => day.requests),
+                  completed: series.map((day) => day.completed),
+                  denominator: series.map((day) => day.denominator),
+                  values: series.map((day) => day.cost),
+                },
+              ]}
               granularity="day"
               currency={currency}
               breaks={dailyBreaks(data.daily)}
-              money={(usd) => formatOrgMoney(usd, currency)}
+              measure="cost"
+              showKey={false}
             />
           </FinanceSection>
         )}
