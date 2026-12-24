@@ -8063,20 +8063,30 @@ export const zh = {
       createTitle: "新建日程",
       editTitle: (title: string): string => `编辑日程「${title}」`,
       employee: "员工",
-      name: "文件名",
-      nameHint: "即文件名（不含 .toml），创建后不可改",
-      prompt: "提示词",
+      name: "文件",
+      titlePlaceholder: "例如：早潮核对",
+      prompt: "要做什么",
       enabled: "启用",
       startAt: "开始时间",
-      endAt: "结束时间",
-      period: "周期",
-      periodHint: "30m / 12h / 7d，留空为一次性；最短 5m",
+      endAt: "重复到",
+      period: "重复",
+      repeats: {
+        once: "不重复",
+        hourly: "每小时",
+        daily: "每天",
+        weekly: "每周",
+        custom: "自定义",
+      },
+      /** A repeat of one's own: every so many minutes, hours or days. */
+      every: "间隔",
+      periodUnit: "单位",
+      periodUnits: { m: "分钟", h: "小时", d: "天" },
       /** The editor's checks on Save, each with its fix (the kit's Forms pattern). */
       errEmployee: "请选择日程所属的员工。",
-      errName: "请使用字母、数字、_ 或 -，以字母或数字开头（最多 64 位）。",
+      errTitle: "请填写日程名称。",
       errPrompt: "请填写员工到点要做的事。",
       errStart: "请选择开始时间。",
-      errPeriod: "请写数字加 m、h 或 d，最短 5m，如 30m、12h、7d。",
+      errPeriod: "最短间隔是 5 分钟。",
       delete: "删除日程",
       deleteConfirm: (name: string): string => `确认删除日程「${name}」？`,
       outcome: "结果",
@@ -8087,8 +8097,7 @@ export const zh = {
       disabledNote: "已停用",
       invalidFiles: "解析失败的日程文件",
       empty: "还没有日程",
-      emptyHint:
-        "日程驱动员工的工位会话按时巡检看板、推进工单，点右上角「新建日程」为某位员工安排一条。",
+      emptyHint: "到了日程的时间，员工会自己开始工作，例如每天早上检查看板。",
       moreEvents: (n: number): string => `还有 ${n} 项`,
       /** The month cell's "+N more" is a button: its accessible name, and the day panel it opens. */
       moreEventsExpand: (n: number): string => `还有 ${n} 项，展开`,
@@ -8098,9 +8107,9 @@ export const zh = {
       openDay: "查看当天",
       weekdays: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"] as readonly string[],
       allDay: "全天",
-      promptHint: "写下你希望员工在这一刻做的巡检，例如：检查看板、推进自己的工单、在频道汇报",
+      promptHint: "例如：检查看板，推进自己的工单，在频道里汇报",
       monthTitle: (year: number, month: number): string => `${year} 年 ${month} 月`,
-      /** How an event recurs, for the legend: the period read as a cadence with the time of day. */
+      /** How an event recurs, for an event's hint: the period read as a cadence with the time of day. */
       cadence: {
         once: "一次性",
         minutes: (n: number): string => `每 ${n} 分钟`,
@@ -8111,11 +8120,6 @@ export const zh = {
         weeks: (n: number, time: string): string => `每 ${n} 周 ${time}`,
         invalid: "周期无效",
       },
-      /** A legend entry: the event and its schedule, and what parts two entries. */
-      legendEntry: (title: string, cadence: string): string => `${title}（${cadence}）`,
-      legendSeparator: "、",
-      legendEmpty: "还没有日程",
-      legendFilter: (name: string): string => `只看 ${name} 的日程`,
       createAt: (label: string): string => `在 ${label} 新建日程`,
       /** The "×" that puts the empty-calendar note away for good (the same sentence stays in the page's "?"). */
       dismissHint: "知道了",
@@ -8255,7 +8259,7 @@ export const zh = {
       thisPeriod: "本周期",
       prevPeriod: "上周期",
       total: "合计",
-      unpriced: "* 部分用量使用了未配置价格的模型，成本为下限",
+      unpriced: "部分模型没有配置价格，实际支出更高。",
       budget: "预算",
       editBudget: "编辑预算",
       budgetPlaceholder: "不限",
@@ -8263,36 +8267,25 @@ export const zh = {
       budgetSaved: "预算已更新",
       own: "本人支出",
       cumulative: "累计支出",
-      /** The spend tree reads cumulative against budget in one column; own spend rides in the row tooltip. */
-      cumulativeBudget: "累计成本 / 预算",
       ratio: "占比",
       warned: "已告警",
       paused: "预算已暂停",
       spendTree: "按员工",
       ticketsTable: "工单支出",
       ticketsInfo: "每张工单的贡献会话成本；总成本沿父工单累加。挂到多张工单的会话按份数分摊。",
-      ticketsEmpty: "本周期没有工单支出",
       rolledUp: "总成本",
       /** The ledger's fold: child tickets are hidden until the parent's chevron opens them. */
       expandChildren: "展开子工单",
       collapseChildren: "收起子工单",
       childCount: (n: number): string => `${n} 张子工单`,
       trend: "趋势",
-      alerts: "告警与暂停",
-      alertsEmpty: "本周期没有告警",
-      alertWarned: (name: string, at: string): string => `${name} 于 ${at} 达到预算预警比例`,
-      alertPaused: (name: string, at: string): string =>
-        `${name} 于 ${at} 达到预算上限，已暂停自动触发`,
       alertsHint: "解除方式：调高该员工的预算，或清空预算；下一次巡检自动恢复。",
-      /** The KPI row under the title. */
+      /** The page's one figure. */
       kpiTotal: "合计支出",
-      orgBudget: "组织预算（CEO）",
-      kpiEmployees: "员工",
-      budgetsSet: (n: number): string => `${n} 人设了预算`,
+      ofBudget: (budget: string, used?: string): string =>
+        used === undefined ? `预算 ${budget}` : `预算 ${budget} · 已用 ${used}`,
       thresholds: (warn: string, pause: string): string =>
-        cjk`达到 ${warn} 告警，达到 ${pause} 暂停`,
-      kpiAlerts: "告警与暂停",
-      alertsSummary: (warned: number, paused: number): string => `${warned} 告警 · ${paused} 暂停`,
+        cjk`员工及其下属的支出达到预算的 ${warn} 时告警，达到 ${pause} 时暂停他们的自动触发。`,
       /** Column header explanations, and the tree's root mark. */
       cumulativeInfo: "本人加全部下属的支出之和；预算与占比按这个口径。",
       rolledUpInfo: "本工单与子工单的成本之和。",
@@ -8304,14 +8297,10 @@ export const zh = {
       editBudgetOf: (name: string): string => `编辑 ${name} 的预算`,
       /** The trend section. */
       trendInfo: "组织全部会话每天的成本合计，按组织时区分日；只画有支出的日子。",
-      trendEmpty: "本周期还没有支出记录",
-      /** The alert list. */
-      alertsInfo:
-        "每次巡检核对累计支出与预算：达到组织的预警比例记一次告警，达到暂停比例暂停该员工及其下属的自动触发；解除后自动恢复。",
-      pausedGroup: "已暂停自动触发",
-      warnedGroup: "已告警",
-      warnedAt: (at: string): string => `${at} 达到预警比例`,
-      pausedAt: (at: string): string => `${at} 达到暂停比例`,
+      listOf: (names: readonly string[]): string => names.join("、"),
+      withReports: "含全部下属",
+      warnedAlert: (who: string, _n: number): string => `${who}的支出快到预算了`,
+      pausedAlert: (who: string, _n: number): string => `${who}的预算已用完，自动触发已暂停`,
       /** A refetch failed while the last good data is still on screen. */
     },
     /**
@@ -8380,15 +8369,14 @@ export const zh = {
       createTitle: "新建频道",
       creating: "创建中…",
       created: "频道已创建",
+      ownId: "自定频道 id",
       idField: "频道 id",
-      idRequired: "请填写 id，或根据显示名称生成。",
       /** Save pressed with the channel's name emptied. */
       nameRequired: "请填写频道名称。",
       idHint: "2–64 位，小写字母开头，可含小写字母、数字和下划线",
       idReserved: "default_channel 留给全员频道",
       idTaken: "这个 id 已经被占用",
       nameField: "显示名",
-      nameHint: "留空则用 id",
       purposeHint: "一句话说明这个频道是做什么的",
       /** The message stream. */
       empty: "还没有消息",
@@ -8414,7 +8402,6 @@ export const zh = {
       /** Day separators, paging and the read cursor in the stream. */
       today: "今天",
       yesterday: "昨天",
-      noEarlier: "没有更早的记录",
       unreadDivider: "以下为未读",
       newMessages: (n: number): string => `${n} 条新消息`,
       /** The composer's @ autocomplete. */

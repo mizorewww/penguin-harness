@@ -7700,20 +7700,30 @@ Example: Optimize the current app's interface so complete beginners with no tech
       createTitle: "New calendar event",
       editTitle: (title: string): string => `Edit “${title}”`,
       employee: "Employee",
-      name: "File name",
-      nameHint: "The file name (without .toml); fixed once created",
-      prompt: "Prompt",
+      name: "File",
+      titlePlaceholder: "For example: Morning tide check",
+      prompt: "What to do",
       enabled: "Enabled",
       startAt: "Start",
-      endAt: "End",
-      period: "Period",
-      periodHint: "30m / 12h / 7d, empty for a one-off; 5m at the shortest",
+      endAt: "Repeat until",
+      period: "Repeat",
+      repeats: {
+        once: "Once",
+        hourly: "Every hour",
+        daily: "Every day",
+        weekly: "Every week",
+        custom: "Custom",
+      },
+      /** A repeat of one's own: every so many minutes, hours or days. */
+      every: "Every",
+      periodUnit: "Unit",
+      periodUnits: { m: "minutes", h: "hours", d: "days" },
       /** The editor's checks on Save, each with its fix (the kit's Forms pattern). */
       errEmployee: "Choose the employee the event belongs to.",
-      errName: "Use letters, digits, _ or -, starting with a letter or digit (up to 64).",
+      errTitle: "Give the event a name.",
       errPrompt: "Enter what the employee should do at this time.",
       errStart: "Pick when the event starts.",
-      errPeriod: "Use a number with m, h or d, at least 5m: 30m, 12h or 7d.",
+      errPeriod: "The shortest repeat is 5 minutes.",
       delete: "Delete event",
       deleteConfirm: (name: string): string => `Delete event “${name}”?`,
       outcome: "Outcome",
@@ -7725,7 +7735,7 @@ Example: Optimize the current app's interface so complete beginners with no tech
       invalidFiles: "Calendar files that failed to parse",
       empty: "No events yet",
       emptyHint:
-        "Calendar events drive employees' desk sessions to check the board and push tickets on time; use New event, top right, to schedule one for an employee.",
+        "At an event’s time the employee starts work by itself, such as checking the board every morning.",
       moreEvents: (n: number): string => `${n} more`,
       /** The month cell's "+N more" is a button: its accessible name, and the day panel it opens. */
       moreEventsExpand: (n: number): string => `${n} more, expand`,
@@ -7737,8 +7747,7 @@ Example: Optimize the current app's interface so complete beginners with no tech
       openDay: "Open the day",
       weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as readonly string[],
       allDay: "All day",
-      promptHint:
-        "What the employee should sweep at this moment, e.g. check the board, push its tickets, report in a channel",
+      promptHint: "For example: check the board, push your tickets, report in the channel",
       monthTitle: (year: number, month: number): string =>
         `${
           [
@@ -7756,7 +7765,7 @@ Example: Optimize the current app's interface so complete beginners with no tech
             "December",
           ][month - 1] ?? month
         } ${year}`,
-      /** How an event recurs, for the legend: the period read as a cadence with the time of day. */
+      /** How an event recurs, for an event's hint: the period read as a cadence with the time of day. */
       cadence: {
         once: "One-off",
         minutes: (n: number): string => `Every ${n} min`,
@@ -7767,12 +7776,6 @@ Example: Optimize the current app's interface so complete beginners with no tech
         weeks: (n: number, time: string): string => `Every ${n} weeks ${time}`,
         invalid: "Invalid period",
       },
-      /** A legend entry: the event and its schedule, and what parts two entries. */
-      legendEntry: (title: string, cadence: string): string =>
-        `${title} (${cadence.toLowerCase()})`,
-      legendSeparator: ", ",
-      legendEmpty: "No events yet",
-      legendFilter: (name: string): string => `Show only ${name}'s events`,
       createAt: (label: string): string => `New event at ${label}`,
       /** The "×" that puts the empty-calendar note away for good (the same sentence stays in the page's "?"). */
       dismissHint: "Got it",
@@ -7910,7 +7913,7 @@ Example: Optimize the current app's interface so complete beginners with no tech
       thisPeriod: "This period",
       prevPeriod: "Previous period",
       total: "Total",
-      unpriced: "* Some usage ran on a model without pricing; the cost is a lower bound",
+      unpriced: "Some models have no price, so the real spend is higher.",
       budget: "Budget",
       editBudget: "Edit budget",
       budgetPlaceholder: "Unbounded",
@@ -7918,8 +7921,6 @@ Example: Optimize the current app's interface so complete beginners with no tech
       budgetSaved: "Budget updated",
       own: "Own spend",
       cumulative: "Cumulative",
-      /** The spend tree reads cumulative against budget in one column; own spend rides in the row tooltip. */
-      cumulativeBudget: "Cumulative spend / budget",
       ratio: "Ratio",
       warned: "Warned",
       paused: "Budget paused",
@@ -7927,30 +7928,20 @@ Example: Optimize the current app's interface so complete beginners with no tech
       ticketsTable: "Ticket spend",
       ticketsInfo:
         "Each ticket's contributing-session cost; the total cost adds up along parent tickets. A session attached to several tickets is shared between them.",
-      ticketsEmpty: "No ticket spend this period",
       rolledUp: "Total cost",
       /** The ledger's fold: child tickets are hidden until the parent's chevron opens them. */
       expandChildren: "Show child tickets",
       collapseChildren: "Hide child tickets",
       childCount: (n: number): string => `${n} child ticket${n === 1 ? "" : "s"}`,
       trend: "Trend",
-      alerts: "Alerts and pauses",
-      alertsEmpty: "No alerts this period",
-      alertWarned: (name: string, at: string): string =>
-        `${name} reached the warning ratio of its budget at ${at}`,
-      alertPaused: (name: string, at: string): string =>
-        `${name} reached its budget at ${at}; automatic triggers paused`,
       alertsHint:
         "To lift a pause, raise the employee's budget or clear it; the next check resumes it automatically.",
-      /** The KPI row under the title. */
+      /** The page's one figure. */
       kpiTotal: "Total spend",
-      orgBudget: "Organization budget (CEO)",
-      kpiEmployees: "Employees",
-      budgetsSet: (n: number): string => `${n} with a budget`,
-      thresholds: (warn: string, pause: string): string => `${warn} warns, ${pause} pauses`,
-      kpiAlerts: "Alerts and pauses",
-      alertsSummary: (warned: number, paused: number): string =>
-        `${warned} warned · ${paused} paused`,
+      ofBudget: (budget: string, used?: string): string =>
+        used === undefined ? `Budget ${budget}` : `Budget ${budget} · ${used} used`,
+      thresholds: (warn: string, pause: string): string =>
+        `An employee and everyone under them are warned at ${warn} of their budget; at ${pause} their automatic runs pause.`,
       /** Column header explanations, and the tree's root mark. */
       cumulativeInfo:
         "The employee's own spend plus every subordinate's; budget and ratio use this measure.",
@@ -7964,14 +7955,12 @@ Example: Optimize the current app's interface so complete beginners with no tech
       /** The trend section. */
       trendInfo:
         "The daily cost of every session in the organization, by the organization's timezone; only days with spend are drawn.",
-      trendEmpty: "No spend recorded this period yet",
-      /** The alert list. */
-      alertsInfo:
-        "Every check compares cumulative spend with the budget: reaching the organization's warning ratio records a warning, reaching its pause ratio pauses the employee's and its subordinates' automatic triggers; lifting the pause resumes them.",
-      pausedGroup: "Automatic triggers paused",
-      warnedGroup: "Warned",
-      warnedAt: (at: string): string => `reached the warning ratio at ${at}`,
-      pausedAt: (at: string): string => `reached the pause ratio at ${at}`,
+      listOf: (names: readonly string[]): string => new Intl.ListFormat("en").format(names),
+      withReports: "with everyone below",
+      warnedAlert: (who: string, n: number): string =>
+        `${who} ${n === 1 ? "is" : "are"} close to the budget`,
+      pausedAlert: (who: string, n: number): string =>
+        `${who} ${n === 1 ? "has" : "have"} used up the budget; automatic runs are paused`,
       /** A refetch failed while the last good data is still on screen. */
     },
     channels: {
@@ -8029,15 +8018,14 @@ Example: Optimize the current app's interface so complete beginners with no tech
       createTitle: "New channel",
       creating: "Creating…",
       created: "Channel created",
+      ownId: "Set your own channel id",
       idField: "Channel id",
-      idRequired: "Enter an id, or generate one from the display name.",
       /** Save pressed with the channel's name emptied. */
       nameRequired: "Enter a name for the channel.",
       idHint: "2–64 characters: a lowercase letter first, then a–z, 0–9 or _",
       idReserved: "default_channel belongs to the all-hands channel",
       idTaken: "That id is already taken",
       nameField: "Display name",
-      nameHint: "Defaults to the id",
       purposeHint: "One line on what this channel is for",
       empty: "No messages yet",
       emptyHint:
@@ -8060,7 +8048,6 @@ Example: Optimize the current app's interface so complete beginners with no tech
         "Sent automatically by an employee's work run, N relays down an @-chain: a message from a person or the calendar is hop 0, an employee's reply from the run it triggered is hop 1 (unmarked), the reply of the next employee it @-mentioned is hop 2 … At the organization's chain limit (3 by default) an @ is recorded but triggers nobody, so two employees cannot @ each other all night.",
       today: "Today",
       yesterday: "Yesterday",
-      noEarlier: "No earlier messages",
       unreadDivider: "Unread",
       newMessages: (n: number): string => `${n} new message${n === 1 ? "" : "s"}`,
       mentionPanel: "Mention",
