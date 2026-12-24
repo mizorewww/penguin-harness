@@ -815,7 +815,12 @@ export function carry(before: Snapshot, edge: Edge, letGoOfLast = () => {}): Car
       // waited for, and carried with the new motion.
       settled.disconnect();
       clock = back;
-      const turned = parts.map((part) => ({ ...part, running: run(part.el, part.path, back) }));
+      // The card can be back before the page is turned back: the parts stay by it until then.
+      const turned = parts.map(({ el, path }) => ({
+        el,
+        path,
+        running: run(el, { ...path, holds: true }, back),
+      }));
       for (const { running } of parts) running.cancel();
       parts = turned;
     },
