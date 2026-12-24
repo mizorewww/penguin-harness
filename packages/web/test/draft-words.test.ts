@@ -645,6 +645,18 @@ describe("two devices by turns", () => {
   });
 });
 
+it("names no two writers alike", () => {
+  // With six letters two of them once were, in seed 1870 of the test above: the words of the new
+  // writer passed for the ended ones of the other, and the box did not get them.
+  const box = new BoxDraft<{ text?: string; v?: Record<string, number> }>(
+    { read: () => null, write: (left) => void (stored = left.v) },
+    {},
+  );
+  let stored: Record<string, number> | undefined;
+  box.save({ text: "a" }, () => true);
+  expect(Object.keys(stored!)).toEqual([expect.stringMatching(/^w[0-9a-f]{16}$/)]);
+});
+
 describe("a draft that is emptied and sent many times", () => {
   type Stored = { text: string; v?: Record<string, number> };
   const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);

@@ -83,8 +83,11 @@ export const hasEnded = (was: Versions = {}, now: Versions = {}): boolean => {
 export const shareWrites = (was: Versions = {}, a: Versions = {}, b: Versions = {}): boolean =>
   liveOf(a).some(([page, write]) => Math.min(write, b[page] ?? 0) > Math.abs(was[page] ?? 0));
 
-/** With a letter first: an object lists names that are whole numbers before all others. */
-const newName = (): string => `w${randomHex(6)}`;
+/**
+ * Long enough that no two writers ever draw the same one: a draft would take the words of one for
+ * the other's. With a letter first: an object lists names that are whole numbers before all others.
+ */
+const newName = (): string => `w${randomHex(16)}`;
 
 /** One who writes drafts: each box of each page is its own, and a new one for each draft. */
 export class Writer {
