@@ -392,20 +392,12 @@ body {
        again among the moving parts, in each frame. Not at rest, where the layer would only take
        memory; and by its opacity, which moves nothing `fixed` in it. The condition names the panel: with
        a `*` there every element of the app is styled anew as the fold begins and ends. */
-    &:where(.ui-shell[data-folding] .pk-dock) {
+    &:where(.ui-shell[data-folding] [data-position]) {
       will-change: opacity;
     }
   }
   .ui-shell .pk-dock .pk-dock-sub-bar:not(.sticky) {
     position: relative;
-  }
-  /* A dock grown over the page is what the card holds: the right one's header is then the top row,
-     its tabs clear of the window's buttons as a title is, and what it covers is not drawn, so it
-     needs no fill where the card or the chrome shows. */
-  .ui-shell .pk-dock[data-side="right"] [data-fullscreen] [data-slot="dock-header"] {
-    padding-inline-start: calc(
-      max(0px, max(var(--fold-x), var(--shell-nav-end)) - var(--dock-left)) + var(--spacing) * 2
-    );
   }
   /* It slides out from under the window's end, where the switches stand on the bar: its header ends
      before them all the way, by a cut that goes with the dock's width (100% of it is the header's
@@ -414,12 +406,6 @@ body {
     --cut: calc(var(--controls-room, 0px) + var(--switches) + var(--switches-edge));
     clip-path: inset(-100vh var(--cut) -100vh -100vw);
     transition: clip-path var(--duration-spring-spatial-default) var(--ease-spring-spatial-default);
-
-    &:where([data-fullscreen] .pk-dock-header) {
-      transition:
-        --fold var(--duration-spring-spatial-default) var(--ease-spring-spatial-default),
-        clip-path var(--duration-spring-spatial-default) var(--ease-spring-spatial-default);
-    }
   }
   .ui-shell .pk-dock[data-side="right"][data-state="closed"] .pk-dock-header {
     clip-path: inset(-100vh calc(100% + var(--cut)) -100vh -100vw);
@@ -433,10 +419,18 @@ body {
   }
   .ui-shell .pk-dock[data-side="right"].transition-none .pk-dock-header {
     transition-property: none;
-
-    &:where([data-fullscreen] .pk-dock-header) {
-      transition-property: --fold;
-    }
+  }
+  /* A dock grown over the page is what the card holds: the right one's header is then the top row,
+     its tabs clear of the window's buttons as a title is, and what it covers is not drawn, so it
+     needs no fill where the card or the chrome shows. */
+  .ui-shell .pk-dock[data-side="right"] [data-fullscreen] [data-slot="dock-header"] {
+    padding-inline-start: calc(
+      max(0px, max(var(--fold-x), var(--shell-nav-end)) - var(--dock-left)) + var(--spacing) * 2
+    );
+    /* Only here it follows the sidebar's edge; also while the dock's own size is not animated. */
+    transition:
+      --fold var(--duration-spring-spatial-default) var(--ease-spring-spatial-default),
+      clip-path var(--duration-spring-spatial-default) var(--ease-spring-spatial-default);
   }
   .ui-shell[data-column-at-once] .pk-dock[data-side="right"] .pk-dock-header {
     transition: none;
