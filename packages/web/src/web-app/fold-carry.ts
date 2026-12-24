@@ -62,9 +62,9 @@ const HELD = "[data-message-scroller-spacer]:not([hidden])";
 /** Boxes that place themselves by measuring the page, some frames late; what holds one is not moved. */
 const PLACED = '[data-pane="right"], [data-fullscreen="full"] > *';
 const LATE_FRAMES = 6;
+const PANE = '[data-pane="right"]';
 /** The page of an app in the right dock, docked or grown: only its pane places itself, around it. */
-const paneOf = (el: HTMLElement) =>
-  el.matches(PAGE) ? el.closest<HTMLElement>('[data-pane="right"]') : null;
+const paneOf = (el: HTMLElement) => (el.matches(PAGE) ? el.closest<HTMLElement>(PANE) : null);
 /** The box in a dock that places the app over it (session-app-dock.tsx). */
 const ANCHOR = '[aria-owns^="workspace-page-"]';
 /** A dock may take its width by measuring the page, once that is laid out. */
@@ -434,6 +434,13 @@ function compare(
   return { moves, resizes, cutters, drawn };
 }
 
+/** Takes out of `all` those that go. */
+function take(all: HTMLElement[], goes: (el: Element) => boolean): HTMLElement[] {
+  const taken = all.filter(goes);
+  all.splice(0, all.length, ...all.filter((el) => !taken.includes(el)));
+  return taken;
+}
+
 /** A part on its way. */
 interface Part {
   el: HTMLElement;
@@ -445,15 +452,19 @@ interface Part {
 export interface Carried {
   /** The card has turned back: every part turns with it, in the page as it is laid out now. */
   turn(edge: Edge): void;
-  /** Lets go of every part. */
-  end(): void;
+  /**
+   * Lets go of every part. What is in a pane that places itself goes on its way until that pane is
+   * placed anew, if `next` says so: it is let go of with what this returns.
+   */
+  end(next?: boolean): () => void;
 }
 
 /**
  * Moves everything in `before` from where it stood to where it stands now, with the card's running
- * fold. Called once the page has its new width, in the same frame.
+ * fold. Called once the page has its new width, in the same frame. `letGoOfLast` ends what is still
+ * under way from a fold that turned back.
  */
-export function carry(before: Snapshot, edge: Edge): Carried {
+export function carry(before: Snapshot, edge: Edge, letGoOfLast = () => {}): Carried {
   const { to: rest, now } = edge;
   let parts: Part[] = [];
   let clock = edge;
@@ -668,7 +679,11 @@ export function carry(before: Snapshot, edge: Edge): Carried {
     );
   };
   const again = () => {
-    late = late.filter((el) => stands(el) || !apply([el]));
+    late = late.filter((el) => {
+      if (stands(el)) return true;
+      letGoOfLast();
+      return !apply([el]);
+    });
   };
   // A pane is placed after this frame's callbacks, and is drawn in the same frame: what is in it is
   // carried before that.
@@ -677,7 +692,8 @@ export function carry(before: Snapshot, edge: Edge): Carried {
     keepTitles();
     // One that has its width with the page is carried with it: a turn of its own would do it twice.
     late = late.filter(stands);
-    apply(roots);
+    if (roots.some((el) => paneOf(el) !== null && !late.includes(el))) letGoOfLast();
+    apply(roots.filter((el) => paneOf(el) === null || !late.includes(el)));
     for (const pane of late.map(paneOf))
       if (pane) panes.observe(pane, { attributeFilter: ["style"] });
   };
@@ -721,18 +737,25 @@ export function carry(before: Snapshot, edge: Edge): Carried {
       for (const { running } of parts) running.cancel();
       parts = turned;
     },
-    end() {
+    end(next = false) {
       stop();
+      letGoOfLast();
       gains.disconnect();
-      for (const { running } of parts) running.cancel();
-      letGo(grids, copies);
-      for (const el of reaching) {
-        el.removeAttribute("data-fold-reach");
-        el.style.removeProperty("--fold-inset");
-        el.style.removeProperty("--fold-margin");
-        el.style.removeProperty("--fold-over");
-        el.style.removeProperty("--fold-back");
-      }
+      const drop = (goes: (el: Element) => boolean) => {
+        for (const { el, running } of parts) if (goes(el)) running.cancel();
+        parts = parts.filter(({ el }) => !goes(el));
+        letGo(take(grids, goes), take(copies, goes));
+        for (const el of [...reaching].filter(goes)) {
+          reaching.delete(el);
+          el.removeAttribute("data-fold-reach");
+          el.style.removeProperty("--fold-inset");
+          el.style.removeProperty("--fold-margin");
+          el.style.removeProperty("--fold-over");
+          el.style.removeProperty("--fold-back");
+        }
+      };
+      drop((el) => !next || el.closest(PANE) === null);
+      return () => drop(() => true);
     },
   };
 }

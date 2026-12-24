@@ -333,14 +333,16 @@ for (const [name, width, app] of [
  * Presses the sidebar's button and reads, in every frame as it is drawn, which share of its way the
  * card has done and which the heading of the app in the right pane, and how wide that pane is.
  */
-function wayOfApp() {
+function wayOfApp(backAfter) {
   const card = document.querySelector(".shell-card");
   const pane = document.querySelector('[data-pane="right"]');
   const heading = [...pane.querySelectorAll("h1, h2")].find((el) => el.checkVisibility());
   const leftOf = (el) => el.getBoundingClientRect().left;
   const read = () => [leftOf(card), leftOf(heading), Math.round(pane.offsetWidth)];
   const seen = [read()];
-  document.querySelector('[data-slot="window-nav"] button').click();
+  const press = () => document.querySelector('[data-slot="window-nav"] button').click();
+  press();
+  if (backAfter) setTimeout(press, backAfter);
   const until = performance.now() + 1500;
   return new Promise((done) => {
     const frame = () => {
@@ -352,6 +354,10 @@ function wayOfApp() {
         far: Math.abs(to[1] - from[1]),
         ahead: Math.max(...seen.map((at) => share(at, 1) - share(at, 0))),
         widths: [...new Set(seen.map((at) => at[2]))],
+        /** The longest way between two frames, of the card and of the heading. */
+        steps: [0, 1].map((i) =>
+          Math.max(...seen.slice(1).map((at, k) => Math.abs(at[i] - seen[k][i]))),
+        ),
       });
     };
     requestAnimationFrame(() => setTimeout(frame));
@@ -370,6 +376,11 @@ test("an app grown to full moves with the card, laid out once", async ({ page })
     expect(far, `${way}: the heading goes somewhere`).toBeGreaterThan(50);
     expect(ahead, `${way}: ahead of the card`).toBeLessThan(0.1);
     expect(widths.length, `${way}: widths ${widths}`).toBe(2);
+  }
+  for (const after of [30, 60, 150]) {
+    const { steps } = await page.evaluate(wayOfApp, after);
+    const [card, heading] = steps;
+    expect(heading, `turned back after ${after} ms: a jump`).toBeLessThan(card + 30);
   }
 });
 

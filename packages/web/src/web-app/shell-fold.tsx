@@ -100,14 +100,14 @@ class Fold {
     const before = this.before ?? snapshot(this.shell);
     this.before = null;
     renew(before);
-    this.carried?.end();
+    const last = this.carried?.end(true);
     this.shell.setAttribute("data-page-folding", "");
     this.place();
     const now = edgeNow(edge);
     const onTime = now !== null && (now.now - now.to) / (now.from - now.to) >= LATE;
     this.late = !onTime;
     const way = onTime ? now : begunNow(edge);
-    this.carried = carry(before, way);
+    this.carried = carry(before, way, last);
     void way.animation.finished.then(
       // Everything stands where it belongs; the frame after next has the time to let go of it.
       () => this.turns === turn && this.later(() => this.rest()),
