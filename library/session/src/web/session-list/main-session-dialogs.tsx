@@ -3,6 +3,7 @@
  * renaming a Workspace, a `Dialog` with one `Field` whose draft is the dialog's own; deleting a
  * Workspace or a parked draft, an `AlertDialog` that names what goes.
  */
+import { memo, type RefObject } from "react";
 import {
   Button,
   Dialog,
@@ -19,6 +20,7 @@ import { useFormDraft, useGuardedClose } from "@prismshadow/penguin-ui";
 import { S, useCloseOutsidePages, workspaceLabel } from "@prismshadow/penguin-web/internal";
 
 import { draftSessionTitle } from "../chat";
+import type { ListNow } from "./main-folder";
 import type { MainSidebarState } from "./main-sidebar-controller";
 import { ConfirmDelete, Linger } from "./session-dialogs";
 
@@ -85,26 +87,58 @@ function RenameWorkspaceDialog(props: {
   );
 }
 
+/** What the dialogs show, each a value or a setter that stays the same. */
+type DialogsShown = Pick<
+  MainSidebarState,
+  | "settleFocus"
+  | "deletingWorkspace"
+  | "setDeletingWorkspace"
+  | "deletingWorkspaceBusy"
+  | "deletingDraft"
+  | "setDeletingDraft"
+  | "renamingWorkspace"
+  | "setRenamingWorkspace"
+  | "workspaceAliasText"
+>;
+
 export function renderMainSessionDialogs(scope: MainSidebarState) {
-  const {
-    conversationDialogs,
-    settleFocus,
-    deletingWorkspace,
-    setDeletingWorkspace,
-    deletingWorkspaceBusy,
-    deletingDraft,
-    setDeletingDraft,
-    renamingWorkspace,
-    setRenamingWorkspace,
-    workspaceAliasText,
-    confirmDeleteDraft,
-    confirmRenameWorkspace,
-    confirmDeleteWorkspace,
-  } = scope;
   return (
     <>
-      {conversationDialogs}
+      {scope.conversationDialogs}
+      <ListDialogs
+        latest={scope.latestRef}
+        settleFocus={scope.settleFocus}
+        deletingWorkspace={scope.deletingWorkspace}
+        setDeletingWorkspace={scope.setDeletingWorkspace}
+        deletingWorkspaceBusy={scope.deletingWorkspaceBusy}
+        deletingDraft={scope.deletingDraft}
+        setDeletingDraft={scope.setDeletingDraft}
+        renamingWorkspace={scope.renamingWorkspace}
+        setRenamingWorkspace={scope.setRenamingWorkspace}
+        workspaceAliasText={scope.workspaceAliasText}
+      />
+    </>
+  );
+}
 
+/**
+ * Drawn again when one of them opens, closes or changes, and not as conversations come and go: an
+ * answer asks for the list as it is by then (`latest`).
+ */
+const ListDialogs = memo(function ListDialogs({
+  latest,
+  settleFocus,
+  deletingWorkspace,
+  setDeletingWorkspace,
+  deletingWorkspaceBusy,
+  deletingDraft,
+  setDeletingDraft,
+  renamingWorkspace,
+  setRenamingWorkspace,
+  workspaceAliasText,
+}: DialogsShown & { latest: RefObject<ListNow> }) {
+  return (
+    <>
       {/* Rename workspace (alias edit, the same dialog as rename chat): the alias
           replaces the directory basename as the group label; leaving it blank reverts to
           the basename — so an empty save is valid here, unlike the chat rename. */}
@@ -116,7 +150,7 @@ export function renderMainSessionDialogs(scope: MainSidebarState) {
             onClosed={closed}
             path={workspace.path}
             initialAlias={workspaceAliasText}
-            onRename={(alias) => confirmRenameWorkspace(alias)}
+            onRename={(alias) => latest.current.confirmRenameWorkspace(alias)}
             onClose={() => setRenamingWorkspace(null)}
           />
         )}
@@ -141,7 +175,7 @@ export function renderMainSessionDialogs(scope: MainSidebarState) {
         busy={deletingWorkspaceBusy}
         onClose={() => setDeletingWorkspace(null)}
         onClosed={settleFocus}
-        onConfirm={() => void confirmDeleteWorkspace()}
+        onConfirm={() => void latest.current.confirmDeleteWorkspace()}
       />
 
       {/* Delete parked draft: purely local, but the typed content is gone for good. */}
@@ -155,8 +189,8 @@ export function renderMainSessionDialogs(scope: MainSidebarState) {
         }
         onClose={() => setDeletingDraft(null)}
         onClosed={settleFocus}
-        onConfirm={confirmDeleteDraft}
+        onConfirm={() => latest.current.confirmDeleteDraft()}
       />
     </>
   );
-}
+});

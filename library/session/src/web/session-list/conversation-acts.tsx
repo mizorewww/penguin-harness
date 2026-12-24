@@ -8,7 +8,7 @@
  * calls the hook: it renders `dialogs` somewhere that outlives the menu and the list the menu was
  * opened from. They hold their own state, so opening one renders nothing of that surface.
  */
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -227,7 +227,13 @@ interface Ask {
 }
 type Desk = StoreApi<{ ask: Ask | null }>;
 
-function ConversationDialogs({ desk, place }: { desk: Desk; place: RefObject<ActPlace> }) {
+const ConversationDialogs = memo(function ConversationDialogs({
+  desk,
+  place,
+}: {
+  desk: Desk;
+  place: RefObject<ActPlace>;
+}) {
   const ask = useStore(desk, (state) => state.ask);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReactNode>(null);
@@ -322,7 +328,7 @@ function ConversationDialogs({ desk, place }: { desk: Desk; place: RefObject<Act
       )}
     </>
   );
-}
+});
 
 export interface ConversationActs {
   /** The acts on `session`, for `conversationMenu`'s `run`. One function for the hook's lifetime. */

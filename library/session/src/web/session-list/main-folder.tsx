@@ -105,6 +105,8 @@ export const Folder = memo(
 );
 
 type Scope = ReturnType<typeof useMainSidebarRenderGroupBody>;
+/** The list as it is by now, for a part that is not drawn again with every change (`latestRef`). */
+export type ListNow = Scope;
 
 /** A Workspace folder's menu. */
 function workspaceEntries(scope: Scope, key: string, contributed: RowExtensions): RowActionItem[] {
@@ -174,5 +176,5 @@ export function useMainSidebarFolderActs(scope: Scope) {
     showRest: (...list) => latest.current.showRest(...list),
     showLess: (...list) => latest.current.showLess(...list),
   };
-  return { ...scope, folderActs: acts.current };
+  return { ...scope, folderActs: acts.current, latestRef: latest };
 }

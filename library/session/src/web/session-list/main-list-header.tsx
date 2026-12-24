@@ -12,7 +12,11 @@
  *
  * Every heading sticks to the top of the sidebar's scroller, on the sidebar's fill, so the
  * controls stay in reach while the first section is on screen (sticky-heads.tsx).
+ *
+ * Nothing in the first heading changes as conversations come and go, so it is drawn from plain
+ * values, and a press in it asks for the list as it is by then (`latest`).
  */
+import { memo, type RefObject } from "react";
 import {
   FolderPlusIcon,
   PlusIcon,
@@ -44,6 +48,7 @@ import {
 import type { GroupMode } from "@prismshadow/penguin-web/internal";
 import { WorkspaceSelect } from "@prismshadow/penguin-web/internal-hub";
 
+import type { ListNow } from "./main-folder";
 import type { MainSidebarState } from "./main-sidebar-controller";
 import { LIST_HEAD_STICKY } from "./sticky-heads";
 import { CrossFade } from "./list-motion";
@@ -70,29 +75,64 @@ export function SectionHeading({ label }: { label: string }) {
   );
 }
 
+/** What the heading shows, each a value or a setter that stays the same. */
+type HeadingShown = Pick<
+  MainSidebarState,
+  | "currentProjectId"
+  | "groupMode"
+  | "sortMode"
+  | "searchOpen"
+  | "setSearchOpen"
+  | "searchInputRef"
+  | "searchQuery"
+  | "setSearchQuery"
+  | "listSettingsOpen"
+  | "setListSettingsOpen"
+  | "canDrag"
+  | "newEntity"
+  | "newEntityLabel"
+>;
+
 export function renderMainListHeader(scope: MainSidebarState, label: string) {
-  const {
-    navigate,
-    currentProjectId,
-    groupMode,
-    sortMode,
-    searchOpen,
-    setSearchOpen,
-    searchInputRef,
-    searchQuery,
-    setSearchQuery,
-    listSettingsOpen,
-    setListSettingsOpen,
-    canDrag,
-    setGroupMode,
-    setSortMode,
-    closeSearch,
-    newChat,
-    newEntity,
-    newEntityLabel,
-    addWorkspace,
-    onNavigate,
-  } = scope;
+  return (
+    <ListHeading
+      label={label}
+      latest={scope.latestRef}
+      currentProjectId={scope.currentProjectId}
+      groupMode={scope.groupMode}
+      sortMode={scope.sortMode}
+      searchOpen={scope.searchOpen}
+      setSearchOpen={scope.setSearchOpen}
+      searchInputRef={scope.searchInputRef}
+      searchQuery={scope.searchQuery}
+      setSearchQuery={scope.setSearchQuery}
+      listSettingsOpen={scope.listSettingsOpen}
+      setListSettingsOpen={scope.setListSettingsOpen}
+      canDrag={scope.canDrag}
+      newEntity={scope.newEntity}
+      newEntityLabel={scope.newEntityLabel}
+    />
+  );
+}
+
+const ListHeading = memo(function ListHeading({
+  label,
+  latest,
+  currentProjectId,
+  groupMode,
+  sortMode,
+  searchOpen,
+  setSearchOpen,
+  searchInputRef,
+  searchQuery,
+  setSearchQuery,
+  listSettingsOpen,
+  setListSettingsOpen,
+  canDrag,
+  newEntity,
+  newEntityLabel,
+}: HeadingShown & { label: string; latest: RefObject<ListNow> }) {
+  const closeSearch = () => latest.current.closeSearch();
   /*
    * Mode-dependent create: what gets created follows the grouping. Agent grouping opens the
    * Agents page's create dialog (route state); workspace grouping opens the same directory
@@ -104,14 +144,14 @@ export function renderMainListHeader(scope: MainSidebarState, label: string) {
       <ListIconButton
         label={newEntityLabel}
         onClick={() => {
-          navigate("/agents", { state: { create: true } });
-          onNavigate?.();
+          latest.current.navigate("/agents", { state: { create: true } });
+          latest.current.onNavigate?.();
         }}
       >
         <LineIcon icon={PlusIcon} />
       </ListIconButton>
     ) : newEntity === "chat" ? (
-      <ListIconButton label={newEntityLabel} onClick={() => newChat()}>
+      <ListIconButton label={newEntityLabel} onClick={() => latest.current.newChat()}>
         <LineIcon icon={SquarePenIcon} />
       </ListIconButton>
     ) : (
@@ -121,7 +161,7 @@ export function renderMainListHeader(scope: MainSidebarState, label: string) {
         key={currentProjectId ?? "no-project"}
         projectId={currentProjectId ?? ""}
         workspace=""
-        onChange={addWorkspace}
+        onChange={(path, machineId) => latest.current.addWorkspace(path, machineId)}
         // The sidebar's + is where a workspace is created, so it is where the machine is chosen.
         chooseMachine
         clearable={false}
@@ -205,7 +245,7 @@ export function renderMainListHeader(scope: MainSidebarState, label: string) {
             <DropdownMenuLabel>{S.chat.groupModeSection}</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={groupMode}
-              onValueChange={(value) => setGroupMode(value as GroupMode)}
+              onValueChange={(value) => latest.current.setGroupMode(value as GroupMode)}
             >
               {(
                 [
@@ -226,7 +266,7 @@ export function renderMainListHeader(scope: MainSidebarState, label: string) {
             <DropdownMenuLabel>{S.chat.sortModeSection}</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={sortMode}
-              onValueChange={(value) => setSortMode(value as typeof sortMode)}
+              onValueChange={(value) => latest.current.setSortMode(value as typeof sortMode)}
             >
               {/* Manual order is offered only where a drag can actually happen (see canDrag). */}
               {canDrag && (
@@ -245,4 +285,4 @@ export function renderMainListHeader(scope: MainSidebarState, label: string) {
       </DropdownMenu>
     </div>
   );
-}
+});
