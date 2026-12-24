@@ -1,0 +1,45 @@
+name: Browser specs once
+on:
+  push:
+    branches: ["build/specs-penguin-harness-cd326b8097-091310"]
+permissions:
+  contents: read
+jobs:
+  e2e:
+    if: github.repository == 'mizorewww/penguin-harness'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1]
+    env:
+      PENGUIN_BUILD_JS_ONLY: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build, with browsers installing alongside
+        run: |
+          bash scripts/install-playwright-browsers.sh @prismshadow/penguin-web chromium webkit >"$RUNNER_TEMP/browsers.log" 2>&1 &
+          browsers=$!
+          node scripts/ci-build.mjs '@prismshadow/penguin-server...,@prismshadow/penguin-web...'
+          status=0
+          wait "$browsers" || status=$?
+          cat "$RUNNER_TEMP/browsers.log"
+          exit "$status"
+      - name: Specs
+        env:
+          SKIP_BUILD: "1"
+        run: xvfb-run --auto-servernum pnpm --filter @prismshadow/penguin-web test:e2e e2e/look.spec.mjs --shard=${{ matrix.shard }}/1
+      - name: Pictures, traces and logs
+        if: always() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: specs-${{ matrix.shard }}
+          path: |
+            packages/web/test-results/
+            packages/web/e2e-logs/
+          if-no-files-found: ignore
+          retention-days: 2
