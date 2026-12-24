@@ -99,6 +99,8 @@ function installRecorder(foot) {
       }
       return frames;
     },
+    /** The names of the icons on screen now. */
+    names: () => [...icons().keys()],
     /** Folds and unfolds once, and keeps what is there in both states. Returns the names. */
     async share() {
       const open = icons();
@@ -114,7 +116,11 @@ function installRecorder(foot) {
           .filter(([name]) => foot.includes(name))
           .map(([name, [at]]) => [name, { open: at, folded: folded.get(name)[0] }]),
       );
-      return { shared: [...shared.keys()], placed: [...placed.keys()] };
+      return {
+        shared: [...shared.keys()],
+        placed: [...placed.keys()],
+        seen: { open: [...open.keys()], folded: [...folded.keys()] },
+      };
     },
     /**
      * Presses the button `presses` times, `apart` ms between two, and holds every painted frame to
@@ -190,8 +196,15 @@ function installRecorder(foot) {
 /** Every way to press the button, and what stays where it is through each. */
 async function holdStill(page, expected, foot = FOOT) {
   await page.evaluate(() => document.fonts.ready);
+  // A list can have its rows a moment after the page is there. What is kept is told from what the
+  // open sidebar shows, so that has to be all of it.
+  const missing = async () => {
+    const names = await page.evaluate(() => window.__icons.names());
+    return expected.filter((name) => !names.some((s) => s.includes(name)));
+  };
+  await expect.poll(missing, { message: "not yet in the open sidebar" }).toEqual([]);
   await page.waitForTimeout(500);
-  const { shared, placed } = await page.evaluate(() => window.__icons.share());
+  const { shared, placed, seen } = await page.evaluate(() => window.__icons.share());
   const WAYS = [
     ["folds", 1, 0],
     ["unfolds", 1, 0],
@@ -218,7 +231,7 @@ async function holdStill(page, expected, foot = FOOT) {
   for (const name of expected)
     expect(
       shared.some((s) => s.includes(name)),
-      `the folded sidebar keeps ${name}: ${shared}`,
+      `the folded sidebar keeps ${name}: open ${seen.open}, folded ${seen.folded}`,
     ).toBe(true);
   expect(placed, "the foot's icons, open and folded").toEqual(foot);
 }
