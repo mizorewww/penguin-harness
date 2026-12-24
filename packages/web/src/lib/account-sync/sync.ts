@@ -97,6 +97,12 @@ export const DRAFT_FLUSH_MS = 1000;
 export const DRAFT_READ_MS = 1000;
 /** How long a draft is left alone while a message is on its way out of it on another device. */
 const SENDING_WAIT_MS = 60_000;
+/**
+ * How often a draft goes up again without an edit of this page's own. Joining takes one or two; more
+ * means that two sides don't agree, which must end in rest and not in asking for ever. The words
+ * stay here, unsaved, and go up with the next edit or the next start.
+ */
+export const DRAFT_ASKS_MAX = 20;
 /** Retry delays after a send that did not reach the account, longest last and then repeated. */
 const RETRY_MS = [5000, 30000, 120000] as const;
 
@@ -117,6 +123,8 @@ interface SyncState {
   edits: Map<string, number>;
   /** Saves put off while a message is on its way out of the draft: since when, and until when. */
   putOff: Map<string, { since: number; until: number }>;
+  /** Answered saves of a draft since this page last edited it itself (`DRAFT_ASKS_MAX`). */
+  asks: Map<string, number>;
   /** Cached drafts written by any window of the browser since the account was last asked. */
   touched: Set<string>;
   /** The drafts the account is being asked for: "all" at the start. What it answers can be older than what it tells meanwhile. */
@@ -262,6 +270,7 @@ function onCachedWrite(key: string, isOver: boolean): void {
   const draftKey = accountKeyOf(key, state.userId);
   if (draftKey === null) return;
   adoptEdits(state);
+  if (!isTelling) state.asks.delete(draftKey);
   state.drafts.add(draftKey);
   state.touched.add(key);
   state.putOff.delete(draftKey);
@@ -357,8 +366,8 @@ async function save(s: SyncState, keys: string[]): Promise<void> {
   const saves = keys.flatMap((key): Save[] => {
     const cacheKey = cacheKeyOf(key, s.userId) ?? "";
     const { json, unsaved } = cachedDraft(cacheKey);
-    // Another window of the browser has saved it.
-    if (unsaved === undefined) s.drafts.delete(key);
+    // Another window of the browser has saved it, or it has been asked for often enough.
+    if (unsaved === undefined || (s.asks.get(key) ?? 0) >= DRAFT_ASKS_MAX) s.drafts.delete(key);
     // Too large for the account: it stays pending, and so stays in this browser.
     else if ((json?.length ?? 0) <= DRAFT_VALUE_MAX_CHARS)
       return [{ key, cacheKey, json, unsaved }];
@@ -392,6 +401,7 @@ async function save(s: SyncState, keys: string[]): Promise<void> {
   if (state !== s) return;
   const { held = {}, ended = {} } = answer ?? {};
   for (const sent of saves) {
+    s.asks.set(sent.key, (s.asks.get(sent.key) ?? 0) + 1);
     if (Object.hasOwn(held, sent.key)) {
       const json = held[sent.key] == null ? null : JSON.stringify(held[sent.key]);
       takeIn(s, sent.key, { json, ended: ended[sent.key] ?? {} });
@@ -485,16 +495,24 @@ function tellOfAccount(
   ended: Versions = {},
   isUnnamed = false,
 ): void {
-  const gone = json !== null ? ended : isUnnamed || (storedVersions(before) ?? true);
+  const isAnyOver = Object.keys(ended).length > 0;
+  const gone = json !== null ? isAnyOver && ended : isUnnamed || (storedVersions(before) ?? true);
   tellWatchers(key, cacheKey, { from: "account", before, gone });
 }
 
 const watchers = new Map<string, Set<(change: DraftChange) => void>>();
+/** While boxes take a change in: what they store then is no edit of the person's. */
+let isTelling = false;
 
 function tellWatchers(key: string, cacheKey: string, change: DraftChange): void {
   // The list of parked drafts has a copy in memory.
   if (kindOf(key) === "parked") noteAccountApplied();
-  for (const listener of [...(watchers.get(cacheKey) ?? [])]) listener(change);
+  isTelling = true;
+  try {
+    for (const listener of [...(watchers.get(cacheKey) ?? [])]) listener(change);
+  } finally {
+    isTelling = false;
+  }
 }
 
 /**
@@ -738,6 +756,7 @@ export async function startAccountSync(userId: string): Promise<boolean> {
     drafts: new Set(),
     edits: new Map([...journal.prefs, ...signedOutEdits].map((field) => [field, 0])),
     putOff: new Map(),
+    asks: new Map(),
     touched: new Set(),
     asked: "all",
     behind: new Map(),

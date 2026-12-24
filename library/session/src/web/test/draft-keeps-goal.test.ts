@@ -115,7 +115,7 @@ it.each([true, false])(
     await run(() => {
       const oldValue = localStorage.getItem(NEW_CHAT)!;
       const known = JSON.parse(oldValue) as { v: Record<string, number> };
-      const newValue = JSON.stringify({ ...known, text: "mine", v: { ...known.v, phone: 4 } });
+      const newValue = JSON.stringify({ ...known, text: "mine", v: { ...known.v, tablet: 1 } });
       localStorage.setItem(NEW_CHAT, newValue);
       window.dispatchEvent(new StorageEvent("storage", { key: NEW_CHAT, oldValue, newValue }));
     });

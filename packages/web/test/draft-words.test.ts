@@ -28,6 +28,7 @@ import { BoxDraft, type ShowText } from "../src/lib/account-sync/box-draft";
 import { readCached, syncedStorage } from "../src/lib/account-sync/cache";
 import { joinText } from "../src/lib/account-sync/join-text";
 import {
+  DRAFT_ASKS_MAX,
   DRAFT_READ_MS,
   draftsImportedKey,
   flushAccountSync,
@@ -471,6 +472,38 @@ describe("a draft that another device writes too", () => {
       await flushAccountSync();
       expect(cached()).toEqual(draft("甲刀\n乙刀，"));
     });
+  });
+
+  it("comes to rest beside a server that refuses for ever, and keeps the words", async () => {
+    await startAccountSync("ann");
+    let box = "";
+    const read = () => syncedStorage.getItem(CACHE);
+    const write = (value: object) => syncedStorage.setItem(CACHE, JSON.stringify(value));
+    const slot = new BoxDraft<{ text?: string }>({ read, write }, {});
+    const save = (gone: DraftChange["gone"] = false) =>
+      void slot.save({ text: box }, (text) => ((box = text), true), gone);
+    const stop = watchDraft(CACHE, ({ gone }) => save(gone));
+    // Each time it holds something else, and never says why.
+    let turn = 0;
+    const refuse = () =>
+      json({ held: { [KEY]: draft(`theirs ${(turn += 1)}`, { v: { other: turn } }) } });
+    before = ({ method }) => (method === "PATCH" ? refuse() : undefined);
+    box = "mine";
+    save();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(saves()).toBe(DRAFT_ASKS_MAX);
+    expect(box).toContain("mine");
+    expect([cached(), unsaved()]).toMatchObject([{ text: box }, { user: "ann" }]);
+
+    // The next word asks anew, and here it is let in.
+    before = () => undefined;
+    account.delete(KEY);
+    box += " more";
+    save();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(held()).toMatchObject({ text: box });
+    expect(unsaved()).toBeUndefined();
+    stop();
   });
 
   it("saves as before to a server that knows no marks", async () => {
