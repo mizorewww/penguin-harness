@@ -136,6 +136,21 @@ export const OWNER_SEES = [
     breaks: "Words typed right after the first message are lost",
   },
   {
+    spec: "draft",
+    minutes: 0.4,
+    breaks: "A new chat forgets the words or the choices made in it, or starts with other ones",
+  },
+  {
+    spec: "draft-park",
+    minutes: 0.1,
+    breaks: "A draft put aside is lost, stays after it was sent, or stands in two places",
+  },
+  {
+    spec: "draft-user-scope",
+    minutes: 0.1,
+    breaks: "One account sees another account's unsent words",
+  },
+  {
     spec: "window-focus",
     minutes: 1.2,
     breaks: "The keyboard is on the wrong thing once a window has closed",
