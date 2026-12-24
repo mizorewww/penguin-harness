@@ -1,7 +1,10 @@
 /**
- * A conversation that comes into the sidebar's list or leaves it draws its folder again, and not the
- * list's own heading: its two buttons, their hints and the options menu do not change with it. They
- * were rendered every time, in the frame that has the most to do.
+ * A conversation that comes into the sidebar's list or leaves it draws its folder again, and not what
+ * stands around the list: the fixed rows above it (New chat, the pages) and the list's own heading,
+ * whose two buttons, hints and options menu do not change with it. They were rendered every time, in
+ * the frame that has the most to do.
+ *
+ * Nor does a context around the list change: React would look through every row for its readers.
  *
  * React calls a hook for its developer tools at the end of each commit, in the shipped build too.
  * What a commit has drawn is marked in the tree it leaves.
@@ -13,10 +16,11 @@ const BASE = process.env.BASE_URL;
 const MOCK = process.env.MOCK_URL;
 const MODEL = { provider: "custom", modelId: "claude-4-8" };
 const ROW = '[data-testid="session-row"]';
-const STILL = "[data-session-list-head]";
+const STILL = '[data-session-list-head], nav:has([data-sidebar="menu-button"])';
 
 const watch = (still) => {
   const DREW = 1;
+  const CONTEXT = 10;
   const elementOf = (fiber) => {
     if (fiber.stateNode instanceof Element) return fiber.stateNode;
     for (let child = fiber.child; child; child = child.sibling) {
@@ -24,6 +28,13 @@ const watch = (still) => {
       if (found) return found;
     }
     return null;
+  };
+  const aroundTheList = (fiber) => {
+    const list = document.querySelector("[data-session-list]");
+    const key = list && Object.keys(list).find((name) => name.startsWith("__reactFiber$"));
+    for (let up = key && list[key]; up; up = up.return)
+      if (up === fiber || up.alternate === fiber) return true;
+    return false;
   };
   const drawn = (first, found) => {
     for (let fiber = first; fiber; fiber = fiber.sibling) {
@@ -33,6 +44,10 @@ const watch = (still) => {
         const place = element?.closest(still);
         if (place && element !== place) found.push(element.outerHTML.slice(0, 90));
       }
+      const changed =
+        fiber.tag === CONTEXT && before && fiber.memoizedProps.value !== before.memoizedProps.value;
+      if (changed && aroundTheList(fiber))
+        found.push(`a context with ${Object.keys(fiber.memoizedProps.value ?? {}).slice(0, 8)}`);
       if (!before || fiber.child !== before.child) drawn(fiber.child, found);
     }
     return found;
@@ -52,7 +67,9 @@ const watch = (still) => {
   };
 };
 
-test("the list's heading rests while a conversation comes and leaves", async ({ page }) => {
+test("what stands around the list rests while a conversation comes and leaves", async ({
+  page,
+}) => {
   await provisionAndLogin(page.request, `quietlist${process.pid}${Date.now()}`, "password123");
   const { projects } = await (await page.request.get(`${BASE}/api/projects`)).json();
   const project = `${BASE}/api/projects/${projects[0].projectId}`;

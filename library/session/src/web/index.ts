@@ -70,7 +70,6 @@ export type {
 // The session list's public face: the sidebar controller the frame binds and the rows and
 // dialogs it renders.
 export {
-  MainSidebarFragments,
   renderMainSessionDialogs,
   conversationMenu,
   loadPinnedSessions,

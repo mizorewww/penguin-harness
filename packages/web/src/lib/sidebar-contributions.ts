@@ -30,9 +30,11 @@ export interface SidebarSection {
   /**
    * The block itself, mounted only while its mode is current. `modes`, given to a `header`
    * section: the work mode's choice, a `DropdownMenuGroup` the switcher's menu ends with; absent
-   * while there is only one mode.
+   * while there is only one mode. `sessionList`, given to a `body` section outside company mode: the
+   * conversations as the column draws them, for the section that shows them. A prop and not a
+   * context, whose every change would have React look through all the rows for its readers.
    */
-  Full: ComponentType<{ onNavigate?: () => void; modes?: ReactNode }>;
+  Full: ComponentType<{ onNavigate?: () => void; modes?: ReactNode; sessionList?: ReactNode }>;
   /**
    * The `body` section's own rows stay on screen folded, as their icons, where they stand open: they
    * are `SIDEBAR_ROW`s, and everything else in the section is an `OpenOnly`, whose place is kept

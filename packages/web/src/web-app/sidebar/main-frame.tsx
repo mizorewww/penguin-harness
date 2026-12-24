@@ -20,42 +20,25 @@
  * region (components/find/). The column paints no fill of its own: the window's chrome (or, on a
  * phone, the kit's sheet) does.
  */
-import { cloneElement, useLayoutEffect, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, type ReactNode, type RefObject } from "react";
 import {
-  ContextMenuTrigger,
   DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   SidebarContent,
-  SidebarGroup,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  cn,
 } from "@prismshadow/penguin-kit";
-import { SearchIcon, SquarePenIcon } from "kubai-icons-react/line";
 import {
-  DRAFT_SESSION_ID,
-  MainSidebarFragments,
   renderMainSessionDialogs,
   renderMainSessionList,
 } from "@prismshadow/penguin-library-session/web";
 import { sectionsIn } from "../../lib/sidebar-modes";
 import { S } from "../../lib/strings";
-import { openPalette } from "../../lib/palette/palette-store";
-import type { MainSidebarView } from "./main-navigation";
-import { ControlIcon } from "./nav-icon";
-import { CommandKbd } from "../../components/ui/chord-kbd";
-import { ROW_MENU_MARK, RowContextMenu, pageMenu } from "../../components/ui/session-row-menu";
-import { opensInOwnWindow } from "../../lib/account-menu";
+import { SidebarNav, type MainSidebarView } from "./main-navigation";
 import { useSwapFade } from "../../lib/swap-fade";
 import { SidebarAccountFooter } from "./account-footer";
-import { OpenOnly, SIDEBAR_ROW, RowFill } from "./fold-row";
-
-/** The New chat page. */
-const DRAFT_PATH = `/chat/${DRAFT_SESSION_ID}`;
+import { OpenOnly } from "./fold-row";
 
 /** Where the list was last left, and in which work mode. */
 let left = { modeKey: "", top: 0 };
@@ -107,116 +90,20 @@ function ModeFrame({
 export function renderMainSidebarFrame(scope: MainSidebarView) {
   const {
     locale,
-    activeSessionId,
     sections,
     modeKey,
     offeredModes,
     inCompany,
-    sessionVia,
     rootRef,
     canDrag,
-    newChat,
     switchMode,
-    navEntries,
-    renderNavEntry,
+    nav,
+    latestRef,
     footer,
     onNavigate,
   } = scope;
   const dialogs = renderMainSessionDialogs(scope);
   const mainSessionList = renderMainSessionList(scope);
-
-  /**
-   * A control row of the nav (New chat, Search): a Kubai line icon and its name, the shortcut in
-   * its hint, which is all the hint says beyond the visible name. `page` is the page it opens, for
-   * its right-click menu; Search opens none, and has no menu.
-   */
-  const controlRow = (
-    key: string,
-    icon: typeof SquarePenIcon,
-    label: string,
-    shortcut: ReactNode,
-    onClick: () => void,
-    {
-      active = false,
-      page,
-      opensWindow = false,
-    }: { active?: boolean; page?: string; opensWindow?: boolean } = {},
-  ) => {
-    const button = (
-      <SidebarMenuButton
-        size="compact"
-        className={cn(SIDEBAR_ROW, ROW_MENU_MARK)}
-        isActive={active}
-        aria-current={active ? "page" : undefined}
-        aria-haspopup={opensWindow ? "dialog" : undefined}
-        tooltip={{
-          hidden: false,
-          children: (
-            <>
-              {label} {shortcut}
-            </>
-          ),
-        }}
-        onClick={onClick}
-      />
-    );
-    const content = (
-      <RowFill icon={<ControlIcon icon={icon} />}>
-        <span>{label}</span>
-      </RowFill>
-    );
-    return page === undefined ? (
-      <SidebarMenuItem key={key}>{cloneElement(button, undefined, content)}</SidebarMenuItem>
-    ) : (
-      <RowContextMenu key={key} getItems={() => pageMenu(page)}>
-        <SidebarMenuItem>
-          <ContextMenuTrigger render={button}>{content}</ContextMenuTrigger>
-        </SidebarMenuItem>
-      </RowContextMenu>
-    );
-  };
-
-  /**
-   * The fixed block, one `nav` that never scrolls: New chat (lit while the draft is the page on
-   * screen), the main nav's pages, then Search, which opens the search palette on All. Company
-   * mode's is the organization's pages.
-   */
-  const fixedNav: ReactNode = (!inCompany || navEntries.length > 0) && (
-    <SidebarGroup className="pt-0.5 pb-0">
-      <nav aria-label={S.nav.mainNav}>
-        <SidebarMenu indicator compact>
-          {!inCompany &&
-            controlRow(
-              "new-chat",
-              SquarePenIcon,
-              S.chat.newSessionMenu,
-              <CommandKbd id="chat.new" />,
-              () => newChat(),
-              {
-                active: activeSessionId === DRAFT_SESSION_ID,
-                ...(opensInOwnWindow(DRAFT_PATH, { sessionVia }) ? { page: DRAFT_PATH } : {}),
-              },
-            )}
-          {navEntries.map(renderNavEntry)}
-          {/* From `md` up the search is a button on the window's top row (window-chrome.tsx). */}
-          {!inCompany &&
-            onNavigate !== undefined &&
-            controlRow(
-              "search",
-              SearchIcon,
-              S.nav.search,
-              <CommandKbd id="search.open" />,
-              () => {
-                // Opens the search palette on All; a second click leaves it open (never a toggle).
-                openPalette();
-                onNavigate();
-              },
-              { opensWindow: true },
-            )}
-        </SidebarMenu>
-      </nav>
-    </SidebarGroup>
-  );
 
   /**
    * The work mode, at the end of the switcher's menu: Development | Company, offered only while
@@ -253,7 +140,13 @@ export function renderMainSidebarFrame(scope: MainSidebarView) {
   const headerSections = sectionsIn(sections, modeKey, "header");
   const bodySections = sectionsIn(sections, modeKey, "body");
   const lists = bodySections.map(({ id, section }) => {
-    const list = <section.Full key={id} {...(onNavigate ? { onNavigate } : {})} />;
+    const list = (
+      <section.Full
+        key={id}
+        {...(onNavigate ? { onNavigate } : {})}
+        {...(inCompany ? {} : { sessionList: mainSessionList })}
+      />
+    );
     return section.foldsInPlace === true ? (
       list
     ) : (
@@ -275,20 +168,14 @@ export function renderMainSidebarFrame(scope: MainSidebarView) {
           ))}
         </SidebarHeader>
       )}
-      {fixedNav}
+      <SidebarNav shown={nav} latest={latestRef} />
       <div className="relative mt-1.5 flex min-h-0 flex-1 flex-col">
         <SidebarContent
           data-fold-rows=""
           data-find-region="sessions"
           className="main-lists relative overflow-x-clip px-2 pb-2"
         >
-          {inCompany ? (
-            lists
-          ) : (
-            <MainSidebarFragments.Provider value={{ sessionList: mainSessionList }}>
-              {lists}
-            </MainSidebarFragments.Provider>
-          )}
+          {lists}
         </SidebarContent>
       </div>
       <SidebarAccountFooter {...footer} />

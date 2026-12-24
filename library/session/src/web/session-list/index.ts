@@ -1,4 +1,4 @@
-export { MainSidebarFragments, MainRowExtensions } from "./main-sidebar-fragments";
+export { MainRowExtensions } from "./main-sidebar-fragments";
 
 export { sessionListDeps } from "./deps";
 
