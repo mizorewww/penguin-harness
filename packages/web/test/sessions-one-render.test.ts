@@ -16,6 +16,9 @@
  * - A list (useSessionList) is not drawn for a request that waits or a task in the background, nor
  *   for a list read again that says the same; the row it holds (useSessionRow) is, with the mark, and
  *   the other rows are not. A run's start and its end draw the list with the row, in one render.
+ * - Whoever reads the conversations hears of a change by itself, also under parts of the page that
+ *   are not drawn: a run, a name, a request that waits, one archived or deleted on another device.
+ *   They all have it in the same render, and what reads nothing is not drawn.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Fragment, createElement as h, memo, useRef } from "react";
@@ -32,6 +35,7 @@ import {
   useSessionRows,
   useSessions,
   useSessionsBase,
+  useSessionsIfAny,
 } from "../src/state/sessions";
 import { useCompletionNotifications } from "../src/state/use-completion-notifications";
 import { sessionRowActivity } from "../src/lib/session-activity";
@@ -179,6 +183,35 @@ function LeavingList() {
     h(LeavingRow, { key: `${s.sessionId} ${here.has(s.sessionId)}`, laidOut: s }),
   );
 }
+/** What each reader was drawn with, under a part of the page that is never drawn again. */
+let heard: string[];
+const said = (rows: readonly SessionInfo[] | undefined) =>
+  (rows ?? [])
+    .map((s) => `${s.sessionId} ${s.title} ${s.status} ${s.pendingApprovalCount} ${s.archived}`)
+    .join(", ");
+function HearsAll() {
+  heard.push(said(useSessions().sessions));
+  return null;
+}
+function HearsIfAny() {
+  heard.push(said(useSessionsIfAny()?.sessions));
+  return null;
+}
+function HearsList() {
+  const { sessions } = useSessionList();
+  const rowNow = useSessionRowNow();
+  heard.push(said(sessions.map(rowNow)));
+  return null;
+}
+let bystanders = 0;
+function Bystander() {
+  bystanders += 1;
+  return null;
+}
+const Resting = memo(function Resting() {
+  bystanders += 1;
+  return h(Fragment, null, h(HearsAll), h(HearsIfAny), h(HearsList), h(Bystander));
+});
 let toProject: (projectId: string) => void;
 function Projects() {
   toProject = useProject().setCurrentProjectId;
@@ -210,6 +243,7 @@ async function open() {
             h(LeavingList),
             h(Projects),
             h(Notices),
+            h(Resting),
           ),
         ),
       ),
@@ -223,6 +257,8 @@ async function open() {
   marks.length = 0;
   expect(drawn).toContain("list");
   drawn.length = 0;
+  heard.length = 0;
+  bystanders = 0;
 }
 
 beforeEach(() => {
@@ -233,6 +269,7 @@ beforeEach(() => {
   shown = [];
   marks = [];
   drawn = [];
+  heard = [];
   left = new Map();
   localStorage.clear();
   localStorage.setItem("penguin.lastProjectId", P);
@@ -378,6 +415,51 @@ describe("a page that shows one conversation", () => {
     await open();
     await click(button("delete a"));
     expect(shown).toEqual([{ row: undefined, loading: false }]);
+  });
+});
+
+describe("whoever reads the conversations", () => {
+  const event = (over: object) => ({ sessionId: "b", projectId: P, ...over }) as ServerEvent;
+  const others = ["a a idle 0 false", "c c idle 0 false"];
+  const cases: [string, ServerEvent, string | null, number][] = [
+    ["a reply that starts", state("b", "running", 1), "b b running 0 false", 3],
+    ["a new name", title("b", "Renamed"), "b Renamed idle 0 false", 3],
+    // The laid-out list rests for a mark: its row alone is drawn (useSessionRow).
+    ["a waiting question", event({ type: "session_approvals", count: 1 }), "b b idle 1 false", 2],
+    [
+      "a chat archived on another device",
+      event({ type: "session_archived", archived: true }),
+      "b b idle 0 true",
+      3,
+    ],
+    ["a chat deleted on another device", event({ type: "session_deleted" }), null, 3],
+  ];
+
+  it.each(cases)("hears of %s, all of them at once", async (_what, told, now, readers) => {
+    await open();
+    await says(told);
+    // A change of what is listed is gathered for a moment first.
+    for (let i = 0; i < 100 && heard.length === 0; i++) {
+      await run(() => new Promise((resolve) => setTimeout(resolve, 10)));
+      await frame();
+    }
+    expect(heard).toHaveLength(readers);
+    for (const what of heard)
+      expect(what.split(", ").sort()).toEqual([...others, ...(now === null ? [] : [now])].sort());
+    expect(bystanders).toBe(0);
+  });
+
+  it("has nothing outside the provider, and none of a Project that is left", async () => {
+    await open();
+    await run(() => toProject("other"));
+    await settle();
+    await frame();
+    expect(heard.length).toBeGreaterThan(0);
+    expect(heard.at(-1)).toBe("");
+    await unmountAll();
+    heard.length = 0;
+    await mount(h(HearsIfAny));
+    expect(heard).toEqual([""]);
   });
 });
 

@@ -59,8 +59,8 @@
  *
  * State lives in a zustand vanilla store (one instance per Provider mount); the Provider is a
  * thin lifecycle component (initial fetch, refetch on Project/Agent-set/filter changes, the
- * user-event subscription) and republishes the store's state through the same context value
- * as before. Mutations read current values via store.getState() (the old refs' job).
+ * user-event subscription). Who reads the conversations follows the store (`useListing`), so a
+ * change of them draws its readers and not the provider. Mutations read current values via store.getState() (the old refs' job).
  */
 import {
   createContext,
@@ -366,7 +366,6 @@ export interface LiveRowFields {
   hasTrace: boolean;
 }
 
-const SessionsContext = createContext<SessionsContextValue | null>(null);
 /**
  * What of the context stands apart from the conversations: what can be done with them, whether
  * the list is there, and the servers behind it. It stays the same object while rows, titles,
@@ -2559,7 +2558,6 @@ export function SessionsProvider({
 
   const [store] = useState(createSessionsStore);
   const [{ shown: shownStore, gather }] = useState(() => onceAFrame(store));
-  const state = useStore(shownStore);
   const [listing] = useState(createListing);
   const stores = useMemo(
     () => ({ store, shown: shownStore, listing }),
@@ -2788,13 +2786,21 @@ export function SessionsProvider({
 
   // What the disk refused of a conversation is on this page and in the server's memory: closing
   // or reloading the page asks first, and in the desktop app so does quitting, which ends both.
-  useAskBeforeLeaving(state.sessions.some((s) => s.unsaved !== undefined));
+  useAskBeforeLeaving(
+    useStore(shownStore, (state) => state.sessions.some((s) => s.unsaved !== undefined)),
+  );
 
   // The store is told about a Project switch in the effect above, one commit after useProject()
   // reports it — and in that commit every descendant's effects run before this Provider's. So
   // the list is published only for the Project it was read for: under any other it is empty and
   // loading, never the previous Project's rows (their Agents paired with the new Project).
-  const listed = sessionsListFor(state, projectId);
+  const listed = useStore(
+    shownStore,
+    useShallow((state) => {
+      const { loading, failure } = sessionsListFor(state, projectId);
+      return { loading, failure };
+    }),
+  );
   // Read and found empty: the Agent list settled with no Agent in it — a Project that has none,
   // or no Project at all (whose Agent list settles empty too, state/project.tsx). A list of
   // Projects or Agents that could not be read is not this: nobody knows what is in it.
@@ -2825,7 +2831,7 @@ export function SessionsProvider({
   useEffect(() => {
     if (!listed.loading || nothingToList) noteLocalShown();
   }, [listed.loading, nothingToList]);
-  const machineIds = useKept(state.machineIds);
+  const machineIds = useKept(useStore(shownStore, (state) => state.machineIds));
 
   // Reads the store directly rather than the subscribed snapshot: this answers "is this id
   // already dead", and a caller asking that inside an effect must get the newest answer even
@@ -2843,10 +2849,10 @@ export function SessionsProvider({
   }, [machineLabelsJson]);
 
   // Out of reach: no connection held, or asked this round and silent.
-  const offlineMachineIds = useKept([
-    ...new Set([...state.offlineMachineIds, ...state.silentMachineIds]),
-  ]);
-  const disconnectedMachineIds = useKept(state.offlineMachineIds);
+  const disconnected = useStore(shownStore, (state) => state.offlineMachineIds);
+  const silent = useStore(shownStore, (state) => state.silentMachineIds);
+  const offlineMachineIds = useKept([...new Set([...disconnected, ...silent])]);
+  const disconnectedMachineIds = useKept(disconnected);
   // Nothing to list is a list that has loaded, empty: with no Project, or a Project with no
   // Agents, no read is ever made, so the store's flag would otherwise stay up for good and every
   // surface waiting on it would show its skeleton forever.
@@ -2889,13 +2895,10 @@ export function SessionsProvider({
   ]);
 
   const here = useMemo(() => ({ base, projectId }), [base, projectId]);
-  const value = listing.all(state, base, projectId);
 
   return (
     <SessionsStoreContext.Provider value={stores}>
-      <SessionsBaseContext.Provider value={here}>
-        <SessionsContext.Provider value={value}>{children}</SessionsContext.Provider>
-      </SessionsBaseContext.Provider>
+      <SessionsBaseContext.Provider value={here}>{children}</SessionsBaseContext.Provider>
     </SessionsStoreContext.Provider>
   );
 }
@@ -3012,7 +3015,7 @@ export function useSessionsStore(): SessionsStore | null {
 }
 
 /**
- * Granular selector for a single Session's title without subscribing to the full SessionsContext.
+ * Granular selector for a single Session's title without following all of them (useSessions).
  * Re-renders the caller only when this specific session's title changes.
  */
 export function useSessionTitle(
@@ -3059,7 +3062,7 @@ export const useListedWaiting = (open: string | undefined): number => useWaiting
 const FALLBACK_EMPTY_SESSIONS_STORE = createSessionsStore();
 
 export function useSessions(): SessionsContextValue {
-  const ctx = useContext(SessionsContext);
+  const ctx = useListing("all");
   if (!ctx) throw new Error("useSessions must be used within a SessionsProvider");
   return ctx;
 }
@@ -3070,7 +3073,7 @@ export function useSessions(): SessionsContextValue {
  * it, as `useProjectIfAny` does for the Project.
  */
 export function useSessionsIfAny(): SessionsContextValue | null {
-  return useContext(SessionsContext);
+  return useListing("all");
 }
 
 /**
