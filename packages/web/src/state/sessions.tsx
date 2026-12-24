@@ -367,7 +367,6 @@ export interface LiveRowFields {
 }
 
 const SessionsContext = createContext<SessionsContextValue | null>(null);
-const SessionListContext = createContext<SessionListValue | null>(null);
 /**
  * What of the context stands apart from the conversations: what can be done with them, whether
  * the list is there, and the servers behind it. It stays the same object while rows, titles,
@@ -397,10 +396,20 @@ type SessionsBase = Pick<
   | "setStatus"
   | "setTitle"
 >;
-const SessionsBaseContext = createContext<SessionsBase | null>(null);
-const SessionsStoreContext = createContext<{ store: SessionsStore; shown: SessionsStore } | null>(
+/** `base` with the Project it is of. */
+const SessionsBaseContext = createContext<{ base: SessionsBase; projectId: string | null } | null>(
   null,
 );
+/**
+ * Where the conversations are read from: the same object for as long as the provider is there. A
+ * context that changed with every conversation would have React look through the whole page for its
+ * readers each time; those who read them follow the store instead.
+ */
+const SessionsStoreContext = createContext<{
+  store: SessionsStore;
+  shown: SessionsStore;
+  listing: Listing;
+} | null>(null);
 
 /**
  * Page-state key of one (Agent, Workspace-group, source) stream of active rows. The scope is
@@ -2521,6 +2530,7 @@ function createListing() {
 
   return { list, all };
 }
+type Listing = ReturnType<typeof createListing>;
 
 export function SessionsProvider({
   userEvents,
@@ -2550,8 +2560,11 @@ export function SessionsProvider({
   const [store] = useState(createSessionsStore);
   const [{ shown: shownStore, gather }] = useState(() => onceAFrame(store));
   const state = useStore(shownStore);
-  const stores = useMemo(() => ({ store, shown: shownStore }), [store, shownStore]);
   const [listing] = useState(createListing);
+  const stores = useMemo(
+    () => ({ store, shown: shownStore, listing }),
+    [store, shownStore, listing],
+  );
 
   /**
    * The Project's machines, whose Sessions belong in this list too — the ones this server
@@ -2875,15 +2888,13 @@ export function SessionsProvider({
     isDeleted,
   ]);
 
-  const list = listing.list(state, base, projectId);
+  const here = useMemo(() => ({ base, projectId }), [base, projectId]);
   const value = listing.all(state, base, projectId);
 
   return (
     <SessionsStoreContext.Provider value={stores}>
-      <SessionsBaseContext.Provider value={base}>
-        <SessionListContext.Provider value={list}>
-          <SessionsContext.Provider value={value}>{children}</SessionsContext.Provider>
-        </SessionListContext.Provider>
+      <SessionsBaseContext.Provider value={here}>
+        <SessionsContext.Provider value={value}>{children}</SessionsContext.Provider>
       </SessionsBaseContext.Provider>
     </SessionsStoreContext.Provider>
   );
@@ -2898,9 +2909,9 @@ function useKept<T>(value: T): T {
 
 /** The context without its conversations (SessionsBase), for a page that does not list them. */
 export function useSessionsBase(): SessionsBase {
-  const base = useContext(SessionsBaseContext);
-  if (base === null) throw new Error("useSessionsBase must be used within SessionsProvider");
-  return base;
+  const here = useContext(SessionsBaseContext);
+  if (here === null) throw new Error("useSessionsBase must be used within SessionsProvider");
+  return here.base;
 }
 
 /**
@@ -2918,9 +2929,28 @@ export function useSessionRows(
   );
 }
 
+/**
+ * One of what `createListing` makes, as it is now; null outside a SessionsProvider. The caller is
+ * drawn again when it has changed, in the render that draws every other reader.
+ */
+function useListing<K extends keyof Listing>(which: K): ReturnType<Listing[K]> | null {
+  const from = useContext(SessionsStoreContext);
+  const here = useContext(SessionsBaseContext);
+  return useStore(
+    from?.shown ?? FALLBACK_EMPTY_SESSIONS_STORE,
+    useCallback(
+      (state: SessionsStoreState) =>
+        from === null || here === null
+          ? null
+          : (from.listing[which](state, here.base, here.projectId) as ReturnType<Listing[K]>),
+      [from, here, which],
+    ),
+  );
+}
+
 /** The conversations as a list lays them out (SessionListValue), for a surface that lists them all. */
 export function useSessionList(): SessionListValue {
-  const list = useContext(SessionListContext);
+  const list = useListing("list");
   if (list === null) throw new Error("useSessionList must be used within SessionsProvider");
   return list;
 }
