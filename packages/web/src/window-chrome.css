@@ -388,12 +388,12 @@ body {
     &[data-side="bottom"] {
       clip-path: inset(-3px 0 0);
     }
-  }
-  /* While the sidebar slides the panel is one layer. Otherwise the browser sorts every piece of it
-     again among the moving parts, in each frame. Not at rest, where the layer would only take
-     memory; and by its opacity, which moves nothing `fixed` in it. */
-  .ui-shell[data-folding] .pk-dock[data-state="open"]:not([data-fullscreen]) {
-    will-change: opacity;
+    /* While the sidebar slides the panel is one layer. Otherwise the browser sorts every piece of it
+       again among the moving parts, in each frame. Not at rest, where the layer would only take
+       memory; and by its opacity, which moves nothing `fixed` in it. */
+    &:where(.ui-shell[data-folding] *) {
+      will-change: opacity;
+    }
   }
   .ui-shell .pk-dock .pk-dock-sub-bar:not(.sticky) {
     position: relative;
