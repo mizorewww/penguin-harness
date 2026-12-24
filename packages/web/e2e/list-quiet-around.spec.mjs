@@ -10,6 +10,8 @@ import { test, expect } from "@playwright/test";
 import { provisionAndLogin } from "./auth.mjs";
 
 const BASE = process.env.BASE_URL;
+const MOCK = process.env.MOCK_URL;
+const MODEL = { provider: "custom", modelId: "claude-4-8" };
 const ROW = '[data-testid="session-row"]';
 const STILL = "[data-session-list-head]";
 
@@ -53,9 +55,18 @@ const watch = (still) => {
 test("the list's heading rests while a conversation comes and leaves", async ({ page }) => {
   await provisionAndLogin(page.request, `quietlist${process.pid}${Date.now()}`, "password123");
   const { projects } = await (await page.request.get(`${BASE}/api/projects`)).json();
-  const sessions = `${BASE}/api/projects/${projects[0].projectId}/agents/default_agent/sessions`;
+  const project = `${BASE}/api/projects/${projects[0].projectId}`;
+  const put = await page.request.put(`${project}/models`, {
+    data: {
+      defaultModel: MODEL,
+      models: [{ ...MODEL, apiKey: "sk-mock", baseUrl: MOCK, contextWindow: 1_000_000 }],
+    },
+  });
+  expect(put.ok(), "put models").toBeTruthy();
   const add = async () => {
-    const made = await page.request.post(sessions, { data: {} });
+    const made = await page.request.post(`${project}/agents/default_agent/sessions`, {
+      data: { ...MODEL, approvalMode: "allow-all" },
+    });
     expect(made.ok(), await made.text()).toBeTruthy();
     return (await made.json()).session.sessionId;
   };
