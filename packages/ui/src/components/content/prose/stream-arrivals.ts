@@ -145,9 +145,9 @@ function disconnectTracker(host: Element): void {
   tracker.sheetListeners.clear();
 }
 
-/** A fade of the stylesheet's. What a script runs on the same element (the sidebar's fold carrying a
- * paragraph) has a clock of its own. */
-const isFade = (animation: Animation): boolean => "animationName" in animation;
+/** A fade of the stylesheet's, which has no id. What a script runs on the same element under an id
+ * (the sidebar's fold carrying a paragraph) has a clock of its own. */
+const isFade = (animation: Animation): boolean => !animation.id;
 
 function pinElement(el: Element, pinState?: WeakMap<Element, PinRecord>): boolean {
   const value = el.getAttribute(ARRIVE);
