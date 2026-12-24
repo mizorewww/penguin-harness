@@ -79,6 +79,12 @@ export const hasEnded = (was: Versions = {}, now: Versions = {}): boolean => {
   return live.length > 0 && live.every(([page, write]) => now[page]! < 0 && now[page]! <= -write);
 };
 
+/** Whether every write of a draft with the versions `state` went into one with `now`. */
+export function holdsWrites(now: Versions, state: Versions): boolean {
+  const live = liveOf(state);
+  return live.length > 0 && live.every(([page, write]) => Math.abs(now[page] ?? 0) >= write);
+}
+
 /** Whether `a` and `b` hold a write in common that `was` did not. */
 export const shareWrites = (was: Versions = {}, a: Versions = {}, b: Versions = {}): boolean =>
   liveOf(a).some(([page, write]) => Math.min(write, b[page] ?? 0) > Math.abs(was[page] ?? 0));

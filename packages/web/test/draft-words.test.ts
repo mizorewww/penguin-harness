@@ -274,6 +274,39 @@ describe("a draft that another device writes too", () => {
     stop();
   });
 
+  it.each([true, false])(
+    "leaves nothing of a message whose draft another window had saved for this one (told: %s)",
+    async (isTold) => {
+      await startAccountSync("ann");
+      const stop = watchDraft(CACHE, () => {});
+      type("alpha once");
+      // A window opened just now finds the edit written down, and saves it first.
+      const saved = JSON.parse(store.getItem(CACHE)!) as object;
+      store.removeItem(syncPendingKey("ann"));
+      if (isTold) elsewhere(saved);
+      else account.set(KEY, saved);
+      syncedStorage.removeItem(CACHE);
+      await flushAccountSync();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect([cached(), account.get(KEY)]).toEqual([null, null]);
+      stop();
+    },
+  );
+
+  it("leaves only the phone's words when it wrote on in a draft that another window saved", async () => {
+    await startAccountSync("ann");
+    const stop = watchDraft(CACHE, () => {});
+    syncedStorage.setItem(CACHE, JSON.stringify(draft("alpha once", { v: { laptop: 1 } })));
+    store.removeItem(syncPendingKey("ann"));
+    elsewhere(draft("alpha once and more", { v: { laptop: 1, phone: 1 } }));
+    syncedStorage.removeItem(CACHE);
+    await flushAccountSync();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const left = (value: unknown) => (value as { text: string }).text.trim();
+    expect([left(cached()), left(account.get(KEY))]).toEqual(["and more", "and more"]);
+    stop();
+  });
+
   it("writes down where an edit begins before another window can see it", async () => {
     account.set(KEY, draft("one"));
     await startAccountSync("ann");

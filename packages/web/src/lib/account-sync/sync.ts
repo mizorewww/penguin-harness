@@ -58,6 +58,7 @@ import {
   accountKeyOf,
   accountValueOf,
   cacheKeyOf,
+  goesBackTo,
   joinWithAccount,
   knownTo,
   planDrafts,
@@ -96,6 +97,9 @@ export const draftsImportedKey = (userId: string): string => `penguin.draftsImpo
 /** `userId`'s edits the account has not acknowledged yet. */
 export const syncPendingKey = (userId: string): string => `penguin.syncPending.${userId}`;
 
+/** States kept in `SyncState.passed`: with the tries, no more than a save may name. */
+const PASSED_MAX = 8;
+
 interface SyncState {
   userId: string;
   /** Names with an unacknowledged edit: preference fields, and the account's draft keys. */
@@ -109,6 +113,8 @@ interface SyncState {
   putOff: Map<string, { since: number; until: number }>;
   /** Where this page's edit of a draft began, should another window have cleared that away. */
   begun: Map<string, string | null>;
+  /** What the cache held of a draft since then: another window can have saved any of it. */
+  passed: Map<string, Array<string | null>>;
   /** Drafts that were changed elsewhere and not read here since: the mark of the last change. */
   behind: Map<string, string | null>;
   readTimer: ReturnType<typeof setTimeout> | null;
@@ -236,6 +242,9 @@ function accountHolds(s: SyncState, key: string, json: string | null, cached: st
   if (s.behind.get(key) === mark) s.behind.delete(key);
   else if (behindOnScreen(s).includes(key)) readSoon(s, DRAFT_READ_MS);
   if (s.drafts.has(key)) s.begun.set(key, json);
+  // The ones from before that lack what came in with it.
+  const passed = s.passed.get(key) ?? [];
+  s.passed.set(key, passed.includes(json) ? passed.slice(passed.lastIndexOf(json) + 1) : []);
   const current = cached === json;
   writeJournal(s, (journal) => {
     if (!current && journal.drafts.includes(key)) journal.starts[key] = { was: json, tried: [] };
@@ -250,6 +259,16 @@ function accountHolds(s: SyncState, key: string, json: string | null, cached: st
 
 function markEdit(s: SyncState, name: string): void {
   s.edits.set(name, (s.edits.get(name) ?? 0) + 1);
+}
+
+/**
+ * Where this page's edit began, seen from `theirs`, what the account holds: at the last state of
+ * the draft here that `theirs` goes back to. Another window of this browser can have saved it for
+ * this page, which hears nothing of that; its own words would pass for someone else's.
+ */
+function startOf(s: SyncState, key: string, theirs: string | null): DraftStart | undefined {
+  const saved = s.passed.get(key)?.findLast((state) => goesBackTo(theirs, state));
+  return saved === undefined ? readJournal(s.userId).starts[key] : { was: saved, tried: [] };
 }
 
 /** A user edit of a cached key: track it and schedule the send. */
@@ -275,7 +294,12 @@ function onCachedWrite(key: string, before: string | null): void {
   state.drafts.add(draftKey);
   markEdit(state, `d:${draftKey}`);
   // Until now the cache held what the account does: that is where this edit begins.
-  if (!begun) {
+  if (begun)
+    state.passed.set(
+      draftKey,
+      [...(state.passed.get(draftKey) ?? []), jsonOf(before)].slice(-PASSED_MAX),
+    );
+  else {
     state.begun.set(draftKey, jsonOf(before));
     writeJournal(state, ({ starts }) => (starts[draftKey] ??= { was: jsonOf(before), tried: [] }));
   }
@@ -313,7 +337,10 @@ function settle(s: SyncState, sent: ReadonlyMap<string, number>): void {
   for (const [name, edits] of sent) {
     if ((s.edits.get(name) ?? 0) !== edits) continue;
     if (name.startsWith("p:")) s.prefs.delete(name.slice(2) as PendingPref);
-    else s.drafts.delete(name.slice(2));
+    else {
+      s.drafts.delete(name.slice(2));
+      s.passed.delete(name.slice(2));
+    }
   }
   writeJournal(s, (journal) => {
     // One that begins anew has words of another window, or typed during the send.
@@ -392,7 +419,8 @@ async function sendDrafts(s: SyncState): Promise<void> {
         const start = starts[key] ?? (begun === undefined ? begun : { was: begun, tried: [] });
         if (start === undefined) continue;
         if (!start.tried.includes(json)) first.add(key);
-        known[key] = knownTo(start);
+        const passed = (s.passed.get(key) ?? []).map(draftMark);
+        known[key] = [...new Set([...knownTo(start), ...passed])];
         starts[key] = withTry(start, json);
       }
     });
@@ -429,7 +457,7 @@ function takeIn(s: SyncState, key: string, theirs: string | null): void {
   const now = Date.now();
   const since = s.putOff.get(key)?.since ?? now;
   const mine = jsonOf(rawGet(cacheKey));
-  const start = readJournal(s.userId).starts[key] ?? { was: null, tried: [] };
+  const start = startOf(s, key, theirs) ?? { was: null, tried: [] };
   const joined = joinWithAccount(key, start, theirs, mine, now - since >= SENDING_WAIT_MS);
   if (joined === undefined) {
     // The device that sends says so when it is done; asking again is for one that is gone.
@@ -558,7 +586,7 @@ async function readBehind(s: SyncState): Promise<void> {
     const { drafts, starts } = readJournal(s.userId);
     if (drafts.includes(key)) {
       // Another window of this browser has an edit of it to save.
-      const start = starts[key];
+      const start = starts[key] && startOf(s, key, json);
       if (start !== undefined && !knownTo(start).includes(draftMark(json))) takeIn(s, key, json);
       continue;
     }
@@ -733,6 +761,7 @@ export async function startAccountSync(userId: string): Promise<boolean> {
     marks: new Map(),
     putOff: new Map(),
     begun: new Map(),
+    passed: new Map(),
     behind: new Map(),
     readTimer: null,
     draftsOpen: true,

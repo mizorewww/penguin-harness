@@ -15,6 +15,7 @@
 import type { DraftKind } from "@prismshadow/penguin-server/api";
 import { DRAFT_VALUE_MAX_CHARS, draftMark } from "@prismshadow/penguin-server/api";
 import { isSending, joinDrafts, kindOf, wordsArrived } from "./join-drafts";
+import { holdsWrites, versionsOf } from "./versions";
 
 interface DraftFamily {
   kind: DraftKind;
@@ -91,6 +92,13 @@ export function withTry({ was, tried }: DraftStart, json: string | null): DraftS
 export const knownTo = ({ was, tried }: DraftStart): string[] => [
   ...new Set([was, ...tried].map(draftMark)),
 ];
+
+/** Whether `theirs` is the draft `state`, or one that was written on from it (versions.ts). */
+export function goesBackTo(theirs: string | null, state: string | null): boolean {
+  if (theirs === state) return true;
+  const [their, own] = [versionsOf(valueOf(theirs)), versionsOf(valueOf(state))];
+  return their !== undefined && own !== undefined && holdsWrites(their, own);
+}
 
 const valueOf = (json: string | null): unknown => (json === null ? null : JSON.parse(json));
 
