@@ -20,6 +20,7 @@ import {
   draftMark,
   type DraftKind,
 } from "./drafts.js";
+import { ENDED_MAX, asVersions, judgeSave } from "./draft-versions.js";
 
 /** The most drafts one account keeps; past it, the least recently written go. */
 export const DRAFTS_MAX_COUNT = 200;
@@ -58,16 +59,40 @@ export function draftOwnerOf(key: string): DraftOwner | null {
 }
 
 /**
- * What a write may replace, from the marks its page named as known. No marks: anything, as pages
- * from before the marks ask for.
+ * When a write may replace what is stored (draft-versions.ts), from the marks its page named as
+ * known and the writers it says have ended. A page from before the ended writers is asked for the
+ * marks alone: handed back its own words as sent ones, it would send them again and again. One from
+ * before the marks replaces anything.
  */
-function mayReplaceOf(key: string, known: unknown): Pick<DraftWrite, "mayReplace"> {
+function judgeOf(
+  key: string,
+  value: unknown,
+  known: unknown,
+  ended: unknown,
+): Pick<DraftWrite, "judge"> {
   if (known === undefined) return {};
   const isMark = (mark: unknown): mark is string => typeof mark === "string";
   if (!Array.isArray(known) || known.length > DRAFT_KNOWN_MAX || !known.every(isMark)) {
     throw badRequest(`known["${key}"] must be at most ${DRAFT_KNOWN_MAX} marks.`);
   }
-  return { mayReplace: (storedJson) => known.includes(draftMark(storedJson)) };
+  const now = asVersions(ended);
+  if (ended !== undefined && (now === undefined || Object.keys(now).length > ENDED_MAX)) {
+    throw badRequest(`ended["${key}"] must name at most ${ENDED_MAX} writers.`);
+  }
+  const valueJson = JSON.stringify(value);
+  const knows = (json: string | null) => known.includes(draftMark(json)) || json === valueJson;
+  return {
+    judge: (stored) => {
+      const { valueJson: json = null, endedJson = null } = stored ?? {};
+      const before = asVersions(JSON.parse(endedJson ?? "{}")) ?? {};
+      const save = { value, ended: now ?? {}, knows: () => knows(json) };
+      const { isTaken, ended: after } = judgeSave(save, json && JSON.parse(json), before);
+      return {
+        isTaken: now === undefined ? stored === undefined || knows(json) : isTaken,
+        endedJson: Object.keys(after).length > 0 ? JSON.stringify(after) : null,
+      };
+    },
+  };
 }
 
 /**
@@ -85,10 +110,16 @@ export function parseDraftsPatch(body: Record<string, unknown>): DraftWrite[] {
   if (entries.length > DRAFTS_PATCH_MAX_ENTRIES) {
     throw badRequest(`drafts may carry at most ${DRAFTS_PATCH_MAX_ENTRIES} entries per request.`);
   }
-  const known = (body.known ?? {}) as Record<string, unknown>;
-  if (typeof known !== "object" || Array.isArray(known)) {
-    throw badRequest("known must be an object of draft key to marks.");
-  }
+  const byKey = (name: "known" | "ended"): Record<string, unknown> => {
+    const all = body[name] ?? {};
+    if (typeof all !== "object" || Array.isArray(all)) {
+      throw badRequest(`${name} must be an object by draft key.`);
+    }
+    return all as Record<string, unknown>;
+  };
+  const [known, ended] = [byKey("known"), byKey("ended")];
+  const of = (all: Record<string, unknown>, key: string) =>
+    Object.hasOwn(all, key) ? all[key] : undefined;
   return entries.map(([key, value]) => {
     const owner = draftOwnerOf(key);
     if (owner === null) {
@@ -96,14 +127,14 @@ export function parseDraftsPatch(body: Record<string, unknown>): DraftWrite[] {
         `Draft key "${key.slice(0, 80)}" is not <kind>:<id> with a kind of ${DRAFT_KINDS.join(", ")}.`,
       );
     }
-    const replaces = mayReplaceOf(key, Object.hasOwn(known, key) ? known[key] : undefined);
-    if (value === null) return { key, valueJson: null, ...owner, ...replaces };
+    const judge = judgeOf(key, value, of(known, key), of(ended, key));
+    if (value === null) return { key, valueJson: null, ...owner, ...judge };
     const valueJson = JSON.stringify(value);
     // undefined, a function or a symbol stringify to undefined: nothing a browser could read back.
     if (typeof valueJson !== "string") throw badRequest(`Draft "${key}" is not a JSON value.`);
     if (valueJson.length > DRAFT_VALUE_MAX_CHARS) {
       throw badRequest(`Draft "${key}" is over ${DRAFT_VALUE_MAX_CHARS} characters of JSON.`);
     }
-    return { key, valueJson, ...owner, ...replaces };
+    return { key, valueJson, ...owner, ...judge };
   });
 }

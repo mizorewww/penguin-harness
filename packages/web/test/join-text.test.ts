@@ -7,12 +7,11 @@
  * - No word comes out that nobody wrote, whatever two people do in one text, English or Chinese.
  * - The caret stays behind the words it stood behind.
  * - A long text both wrote in at several places stands once.
- * - A save counts as arrived when its words stand whole at their place, and not for their letters.
  * - Two devices that type at once, with a slow line between, end with the same text: every word of
  *   each once, and no save after the last one.
  */
 import { describe, expect, it } from "vitest";
-import { hasArrived, joinText, withShared } from "../src/lib/account-sync/join-text";
+import { joinText, withShared } from "../src/lib/account-sync/join-text";
 
 const join = (was: string, theirs: string, mine: string) => joinText(was, theirs, mine).text;
 
@@ -160,21 +159,6 @@ describe("a long text", () => {
     const mine = "新".repeat(1000);
     expect(join(was, was, mine)).toBe(mine);
     expect(join(was, `${was}。后来`, mine)).toContain(mine);
-  });
-});
-
-describe("whether a save got through", () => {
-  it.each([
-    ["the words stand at their place", "one ", "one two ", "one two three", true],
-    ["they stand there beside the other's", "a\nx", "a bee1\nx", "a bee1\nx ant2 ", true],
-    ["they are read in another way", "ant1 a\nb", "ant1 ant2 a\nb", "ant1 ant2 a\nb bee1 ", true],
-    ["Chinese", "你", "你好吗", "先来\n你好吗", true],
-    ["only the same letters, elsewhere", "bee4 bee1", "bee4 bee14 ", "bee4 bee1\nant0 ", false],
-    ["the same words, elsewhere", "one\ntwo", "one more\ntwo", "one\ntwo more", false],
-    ["only a part of a longer word", "", "an", "answer", false],
-    ["nothing of it", "one", "one two", "one", false],
-  ])("%s", (_name, was, sent, now, arrived) => {
-    expect(hasArrived(was, sent, now)).toBe(arrived);
   });
 });
 

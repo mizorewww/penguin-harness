@@ -1319,6 +1319,18 @@ export type {
   DirectorySkillsResponse,
 } from "@prismshadow/penguin-library-workspace/directory-skills-routes";
 
+export type { Versions, Writes } from "@prismshadow/penguin-library-workspace/draft-versions";
+export {
+  allEnded,
+  asVersions,
+  draftsIn,
+  endedOf,
+  hasWords,
+  haveAllEnded,
+  holdsWrites,
+  liveOf,
+  versionsOf,
+} from "@prismshadow/penguin-library-workspace/draft-versions";
 export type { DraftKind, DraftShortcut } from "@prismshadow/penguin-library-workspace/drafts";
 export {
   DRAFTS_PATCH_MAX_ENTRIES,

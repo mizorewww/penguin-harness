@@ -9,6 +9,12 @@ import type { AppliedDrafts, DraftWrite, StoredDraft, UserDraftsStore } from "..
 /** What the row of an emptied draft holds: JSON's own null, which no draft is written as. */
 const EMPTIED = "null";
 
+/** A draft with the writers that ended in it. */
+const READ = `SELECT d.draft_key, d.value_json, e.ended_json
+  FROM user_drafts d LEFT JOIN user_draft_ends e
+  ON e.user_id = d.user_id AND e.draft_key = d.draft_key`;
+type Row = { draft_key: string; value_json: string; ended_json: string | null };
+
 /** How many emptied drafts of a user are remembered, the ones emptied last. */
 const EMPTIED_MAX_COUNT = 200;
 
@@ -20,9 +26,13 @@ export class UserDraftsRepo implements UserDraftsStore {
 
   list(userId: string): StoredDraft[] {
     const rows = this.db
-      .prepare("SELECT draft_key, value_json FROM user_drafts WHERE user_id = ? ORDER BY draft_key")
-      .all(userId) as { draft_key: string; value_json: string }[];
-    return rows.map((r) => ({ key: r.draft_key, valueJson: valueOf(r.value_json) }));
+      .prepare(`${READ} WHERE d.user_id = ? ORDER BY d.draft_key`)
+      .all(userId) as unknown as Row[];
+    return rows.map((r) => ({
+      key: r.draft_key,
+      valueJson: valueOf(r.value_json),
+      endedJson: r.ended_json,
+    }));
   }
 
   apply(
@@ -44,23 +54,25 @@ export class UserDraftsRepo implements UserDraftsStore {
            value_json = excluded.value_json,
            updated_at = excluded.updated_at`,
       );
-      const read = this.db.prepare(
-        "SELECT value_json FROM user_drafts WHERE user_id = ? AND draft_key = ?",
+      const read = this.db.prepare(`${READ} WHERE d.user_id = ? AND d.draft_key = ?`);
+      const end = this.db.prepare(
+        `INSERT INTO user_draft_ends (user_id, draft_key, ended_json) VALUES (?, ?, ?)
+         ON CONFLICT(user_id, draft_key) DO UPDATE SET ended_json = excluded.ended_json`,
       );
       for (const w of writes) {
-        const row = read.get(userId, w.key) as { value_json: string } | undefined;
-        // What was never there needs no word that it is gone.
-        if (row === undefined && w.valueJson === null) continue;
-        const next = w.valueJson ?? EMPTIED;
-        if (row !== undefined && row.value_json !== next) {
-          const stored = valueOf(row.value_json);
-          if (w.mayReplace?.(stored) === false) {
-            held.push({ key: w.key, valueJson: stored });
-            continue;
-          }
-        }
-        upsert.run(userId, w.key, w.sessionId, w.projectId, next, now);
-        if (row?.value_json !== next) changed.push({ key: w.key, valueJson: w.valueJson });
+        const row = read.get(userId, w.key) as unknown as Row | undefined;
+        const stored = row?.value_json ?? EMPTIED;
+        const before = { valueJson: valueOf(stored), endedJson: row?.ended_json ?? null };
+        const { isTaken, endedJson } = w.judge?.(row && before) ?? { ...before, isTaken: true };
+        // What was never there needs no word that it is gone, unless its words can still arrive.
+        if (row === undefined && w.valueJson === null && endedJson === null) continue;
+        const next = isTaken ? (w.valueJson ?? EMPTIED) : stored;
+        if (isTaken || row === undefined)
+          upsert.run(userId, w.key, w.sessionId, w.projectId, next, now);
+        if (endedJson !== null && endedJson !== before.endedJson) end.run(userId, w.key, endedJson);
+        const draft = { key: w.key, valueJson: valueOf(next), endedJson };
+        if (!isTaken) held.push(draft);
+        else if (stored !== next) changed.push(draft);
       }
       this.evict(userId, new Set(writes.map((w) => w.key)), bounds);
       this.db.exec("COMMIT");

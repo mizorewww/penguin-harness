@@ -52,6 +52,10 @@
       "types": "./dist/drafts.d.ts",
       "import": "./dist/drafts.js"
     },
+    "./draft-versions": {
+      "types": "./dist/draft-versions.d.ts",
+      "import": "./dist/draft-versions.js"
+    },
     "./user-drafts": {
       "types": "./dist/user-drafts.d.ts",
       "import": "./dist/user-drafts.js"

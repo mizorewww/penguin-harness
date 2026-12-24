@@ -14,18 +14,21 @@
  * on the network — and carried to the account a moment later, batched. Of two preferences the
  * last write wins.
  *
- * NOBODY'S WORDS ARE OVERWRITTEN. A draft's save names the state it began at (`DraftStart`). When
- * the account holds another one by then, because the person wrote on another device too, it leaves
- * that as it is and answers with it; the words of both are joined here (join-drafts.ts), the open
- * box takes them in (watchDraft), and the result goes up. The account tells the person's pages
- * which drafts have changed (`drafts_changed`): one that shows such a draft reads it once the
- * other side pauses, so that all of them end with the same text and nothing more is sent.
+ * NOBODY'S WORDS ARE OVERWRITTEN, AND NONE THAT WERE SENT COME BACK. A draft names the writes it
+ * contains (versions.ts), and the server alone decides by them (`judgeSave`): it takes a save that
+ * contains what is stored, never one with words that were sent or emptied since. Any other it hands
+ * back with what it holds; the words of both are joined here (drafts.ts `reconcile`), the open box
+ * takes them in (watchDraft), and the result goes up. The account tells the person's pages which
+ * drafts have changed (`drafts_changed`): one that shows such a draft reads it once the other side
+ * pauses, so that all of them end with the same text and nothing more is sent.
  *
- * AN EDIT THE ACCOUNT HAS NOT ACKNOWLEDGED IS PENDING, and pending survives a reload: its name is
- * journaled in the cache (`penguin.syncPending.<user>`), so the next sign-in keeps the cached
- * value instead of overwriting it with the account's older one, and sends it again. That is what
- * makes "the account wins" safe offline, across a crash, and for a draft too large for the
- * account (which stays pending, and so stays in the one browser it was typed in).
+ * AN EDIT THE ACCOUNT HAS NOT ACKNOWLEDGED IS PENDING, and pending survives a reload. A draft says
+ * so itself, with the state its edit began at (cache.ts `Unsaved`), so that all windows of the
+ * browser see it as it is; the names of preferences stand in a journal
+ * (`penguin.syncPending.<user>`). The next sign-in keeps such a value instead of overwriting it
+ * with the account's older one, and sends it again. That is what makes "the account wins" safe
+ * offline, across a crash, and for a draft too large for the account (which stays pending, and so
+ * stays in the one browser it was typed in).
  *
  * THE ONE-TIME IMPORT. Before this, preferences and drafts lived only in the browser. The first
  * sign-in on a browser after the upgrade hands them to the account: its preferences when the
@@ -37,7 +40,12 @@
  * prefs.ts and drafts.ts, and their tests — in 0.3.0 (changelog
  * 2026-10-26-backward-compatibility).
  */
-import type { ServerEvent, UiPrefs } from "@prismshadow/penguin-server/api";
+import type {
+  DraftsPatchResponse,
+  DraftsResponse,
+  ServerEvent,
+  UiPrefs,
+} from "@prismshadow/penguin-server/api";
 import {
   DRAFTS_PATCH_MAX_ENTRIES,
   DRAFT_VALUE_MAX_CHARS,
@@ -48,25 +56,27 @@ import { ApiError } from "../../api/client";
 import { subscribeUserEvents } from "../amsp/user-events";
 import {
   emptiedOf,
-  emptyCached,
   noteAccountApplied,
+  readCached,
+  setDraftUser,
   storedVersions,
   subscribeCachedWrites,
+  writeDraft,
+  type CachedDraft,
+  type Unsaved,
 } from "./cache";
 import { readThemePacks } from "./theme-packs";
 import {
   accountKeyOf,
-  accountValueOf,
   cacheKeyOf,
-  goesBackTo,
-  joinWithAccount,
-  knownTo,
+  endedBeyond,
+  newHere,
   planDrafts,
-  withTry,
-  type DraftStart,
+  reconcile,
+  type AccountDraft,
 } from "./drafts";
 import { isSending, kindOf } from "./join-drafts";
-import type { Versions } from "./versions";
+import { haveAllEnded, holdsWrites, type Versions } from "./versions";
 import {
   BACKGROUND_IMAGE,
   BACKGROUND_IMAGE_ID_KEY,
@@ -97,24 +107,20 @@ export const draftsImportedKey = (userId: string): string => `penguin.draftsImpo
 /** `userId`'s edits the account has not acknowledged yet. */
 export const syncPendingKey = (userId: string): string => `penguin.syncPending.${userId}`;
 
-/** States kept in `SyncState.passed`: with the tries, no more than a save may name. */
-const PASSED_MAX = 8;
-
 interface SyncState {
   userId: string;
-  /** Names with an unacknowledged edit: preference fields, and the account's draft keys. */
+  /** Preference fields with an unacknowledged edit. */
   prefs: Set<PendingPref>;
+  /** The account's draft keys that this page has to save. */
   drafts: Set<string>;
-  /** Edits per name, so a send only clears what it carried (an edit during the send stays pending). */
+  /** Edits per field, so a send only clears what it carried (an edit during the send stays pending). */
   edits: Map<string, number>;
-  /** The mark of what the account holds of a draft, as this page last read or wrote it. */
-  marks: Map<string, string>;
   /** Saves put off while a message is on its way out of the draft: since when, and until when. */
   putOff: Map<string, { since: number; until: number }>;
-  /** Where this page's edit of a draft began, should another window have cleared that away. */
-  begun: Map<string, string | null>;
-  /** What the cache held of a draft since then: another window can have saved any of it. */
-  passed: Map<string, Array<string | null>>;
+  /** Cached drafts written by any window of the browser since the account was last asked. */
+  touched: Set<string>;
+  /** The drafts the account is being asked for: "all" at the start. What it answers can be older than what it tells meanwhile. */
+  asked: string | null;
   /** Drafts that were changed elsewhere and not read here since: the mark of the last change. */
   behind: Map<string, string | null>;
   readTimer: ReturnType<typeof setTimeout> | null;
@@ -172,87 +178,57 @@ function cachedEntries(): Map<string, string> {
 
 // ------------------------------------------------------------------------ the journal
 
-const isText = (value: unknown): boolean => value === null || typeof value === "string";
-
+/** Preferences alone; `drafts` and `starts` are of pages from before a draft said it itself. */
 interface Journal {
   prefs: PendingPref[];
   drafts: string[];
-  /** Where the edits of a draft began; missing for one from before this was written down. */
-  starts: Record<string, DraftStart>;
+  starts: Record<string, Partial<Unsaved> | undefined>;
 }
 
 function readJournal(userId: string): Journal {
   try {
-    const parsed = JSON.parse(rawGet(syncPendingKey(userId)) ?? "null") as unknown;
-    if (typeof parsed !== "object" || parsed === null) return { prefs: [], drafts: [], starts: {} };
-    const { prefs, drafts, starts } = parsed as Record<string, unknown>;
+    const { prefs, drafts, starts } = JSON.parse(rawGet(syncPendingKey(userId)) ?? "{}");
     const strings = (v: unknown): string[] =>
       Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
     const known = new Set<string>([BACKGROUND_IMAGE, ...SYNCED_PREFS.map((p) => p.field)]);
     return {
       prefs: strings(prefs).filter((p): p is PendingPref => known.has(p)),
       drafts: strings(drafts),
-      starts: Object.fromEntries(
-        Object.entries((starts ?? {}) as Record<string, DraftStart | null>).filter(
-          (entry): entry is [string, DraftStart] =>
-            entry[1] !== null && isText(entry[1].was) && [entry[1].tried].flat().every(isText),
-        ),
-      ),
+      starts: starts ?? {},
     };
   } catch {
     return { prefs: [], drafts: [], starts: {} };
   }
 }
 
-/**
- * Writes this page's unacknowledged edits down. The drafts' part is shared by all windows of the
- * browser, as the cached drafts are: what another one has written down stays, and `change` alters
- * the entries of the drafts it names.
- */
-function writeJournal(s: SyncState, change?: (journal: Journal) => void): void {
-  const journal = readJournal(s.userId);
-  journal.prefs = [...s.prefs];
-  journal.drafts = [...new Set([...journal.drafts, ...s.drafts])];
-  change?.(journal);
-  const { prefs, drafts, starts } = journal;
-  const none = prefs.length === 0 && drafts.length === 0;
-  const begun = Object.keys(starts).length > 0 ? { starts } : {};
-  const text = none ? null : JSON.stringify({ prefs, drafts, ...begun });
-  rawSet(syncPendingKey(s.userId), text);
-  // No room for where they began: what is pending at least, whose last save wins then.
-  if (rawGet(syncPendingKey(s.userId)) !== text)
-    rawSet(syncPendingKey(s.userId), JSON.stringify({ prefs, drafts }));
+/** Writes this page's unacknowledged preferences down, and what an earlier page noted of drafts into these. */
+function writeJournal(s: SyncState): void {
+  const { drafts, starts } = readJournal(s.userId);
+  for (const key of drafts) {
+    const cacheKey = cacheKeyOf(key, s.userId);
+    if (cacheKey === null) continue;
+    const { json, unsaved } = cachedDraft(cacheKey);
+    // Where that edit began may be written nowhere: then the words of both sides stay.
+    const { was = null, tried = [] } = starts[key] ?? {};
+    if (!unsaved) store(cacheKey, { json, unsaved: { ...newHere(s.userId), was, tried } });
+  }
+  const none = s.prefs.size === 0;
+  rawSet(
+    syncPendingKey(s.userId),
+    none ? null : JSON.stringify({ prefs: [...s.prefs], drafts: [] }),
+  );
 }
 
-/** A cached draft's text as the account holds it; null for none, and for one that is no JSON. */
-function jsonOf(cached: string | null): string | null {
-  const value = cached === null ? null : accountValueOf(cached);
-  return value == null ? null : JSON.stringify(value);
-}
+const cachedDraft = (cacheKey: string): CachedDraft => readCached(rawGet(cacheKey));
 
-/**
- * The account holds `json` of the draft `key` now, and the cache `cached`. What was typed here
- * since began at that.
- */
-function accountHolds(s: SyncState, key: string, json: string | null, cached: string | null): void {
-  const mark = draftMark(json);
-  s.marks.set(key, mark);
-  s.putOff.delete(key);
-  // Another change can have been told of before the answer to a save was here.
-  if (s.behind.get(key) === mark) s.behind.delete(key);
-  else if (behindOnScreen(s).includes(key)) readSoon(s, DRAFT_READ_MS);
-  if (s.drafts.has(key)) s.begun.set(key, json);
-  // The ones from before that lack what came in with it.
-  const passed = s.passed.get(key) ?? [];
-  s.passed.set(key, passed.includes(json) ? passed.slice(passed.lastIndexOf(json) + 1) : []);
-  const current = cached === json;
-  writeJournal(s, (journal) => {
-    if (!current && journal.drafts.includes(key)) journal.starts[key] = { was: json, tried: [] };
-    else {
-      journal.drafts = journal.drafts.filter((name) => name !== key);
-      delete journal.starts[key];
-    }
-  });
+/** Writes a draft into the cache, not as an edit. */
+function store(cacheKey: string, draft: CachedDraft): void {
+  state?.touched.add(cacheKey);
+  try {
+    writeDraft(cacheKey, draft);
+  } catch {
+    // Quota or blocked site data: what was there stays, and is compared again next time.
+  }
 }
 
 // ---------------------------------------------------------------------------- edits
@@ -261,18 +237,8 @@ function markEdit(s: SyncState, name: string): void {
   s.edits.set(name, (s.edits.get(name) ?? 0) + 1);
 }
 
-/**
- * Where this page's edit began, seen from `theirs`, what the account holds: at the last state of
- * the draft here that `theirs` goes back to. Another window of this browser can have saved it for
- * this page, which hears nothing of that; its own words would pass for someone else's.
- */
-function startOf(s: SyncState, key: string, theirs: string | null): DraftStart | undefined {
-  const saved = s.passed.get(key)?.findLast((state) => goesBackTo(theirs, state));
-  return saved === undefined ? readJournal(s.userId).starts[key] : { was: saved, tried: [] };
-}
-
 /** A user edit of a cached key: track it and schedule the send. */
-function onCachedWrite(key: string, before: string | null): void {
+function onCachedWrite(key: string): void {
   const pref = pendingPrefOfKey(key);
   if (pref !== null) {
     // A new image makes the cached id a lie until the account answers with the new one.
@@ -282,7 +248,7 @@ function onCachedWrite(key: string, before: string | null): void {
       return;
     }
     state.prefs.add(pref);
-    markEdit(state, `p:${pref}`);
+    markEdit(state, pref);
     writeJournal(state);
     schedule(state, PREF_FLUSH_MS);
     return;
@@ -290,19 +256,10 @@ function onCachedWrite(key: string, before: string | null): void {
   if (state === null) return;
   const draftKey = accountKeyOf(key, state.userId);
   if (draftKey === null) return;
-  const begun = state.drafts.has(draftKey);
+  // A page of an earlier version may have written the draft that this edit goes on from.
+  if (readJournal(state.userId).drafts.length > 0) writeJournal(state);
   state.drafts.add(draftKey);
-  markEdit(state, `d:${draftKey}`);
-  // Until now the cache held what the account does: that is where this edit begins.
-  if (begun)
-    state.passed.set(
-      draftKey,
-      [...(state.passed.get(draftKey) ?? []), jsonOf(before)].slice(-PASSED_MAX),
-    );
-  else {
-    state.begun.set(draftKey, jsonOf(before));
-    writeJournal(state, ({ starts }) => (starts[draftKey] ??= { was: jsonOf(before), tried: [] }));
-  }
+  state.touched.add(key);
   state.putOff.delete(draftKey);
   schedule(state, DRAFT_FLUSH_MS);
 }
@@ -332,31 +289,16 @@ function refusedForGood(err: unknown): boolean {
   );
 }
 
-/** Clears the names a successful send carried, unless they were edited again meanwhile. */
-function settle(s: SyncState, sent: ReadonlyMap<string, number>): void {
-  for (const [name, edits] of sent) {
-    if ((s.edits.get(name) ?? 0) !== edits) continue;
-    if (name.startsWith("p:")) s.prefs.delete(name.slice(2) as PendingPref);
-    else {
-      s.drafts.delete(name.slice(2));
-      s.passed.delete(name.slice(2));
-    }
-  }
-  writeJournal(s, (journal) => {
-    // One that begins anew has words of another window, or typed during the send.
-    const isOver = (key: string) => sent.has(`d:${key}`) && !s.drafts.has(key);
-    const open = (key: string) => !isOver(key) || journal.starts[key]?.tried.length === 0;
-    journal.drafts = journal.drafts.filter(open);
-    journal.starts = Object.fromEntries(
-      Object.entries(journal.starts).filter(([key]) => journal.drafts.includes(key)),
-    );
-  });
+/** Clears the preferences a successful send carried, unless they were edited again meanwhile. */
+function settle(s: SyncState, sent: ReadonlyMap<PendingPref, number>): void {
+  for (const [name, edits] of sent) if (s.edits.get(name) === edits) s.prefs.delete(name);
+  writeJournal(s);
 }
 
 async function sendPrefs(s: SyncState): Promise<void> {
   const fields = [...s.prefs].filter((f) => f !== BACKGROUND_IMAGE);
   if (fields.length > 0) {
-    const sent = new Map(fields.map((f) => [`p:${f}`, s.edits.get(`p:${f}`) ?? 0]));
+    const sent = new Map(fields.map((f) => [f, s.edits.get(f)!]));
     const patch: Record<string, unknown> = {};
     for (const pref of SYNCED_PREFS) {
       if (!fields.includes(pref.field)) continue;
@@ -373,7 +315,7 @@ async function sendPrefs(s: SyncState): Promise<void> {
     }
   }
   if (s.prefs.has(BACKGROUND_IMAGE)) {
-    const sent = new Map([[`p:${BACKGROUND_IMAGE}`, s.edits.get(`p:${BACKGROUND_IMAGE}`) ?? 0]]);
+    const sent = new Map([[BACKGROUND_IMAGE, s.edits.get(BACKGROUND_IMAGE)!] as const]);
     const image = rawGet(BACKGROUND_IMAGE_KEY);
     try {
       const { imageId } = await api.putBackgroundImage({ image });
@@ -386,110 +328,133 @@ async function sendPrefs(s: SyncState): Promise<void> {
   }
 }
 
-async function sendDrafts(s: SyncState): Promise<void> {
-  const writes: Array<[key: string, value: unknown]> = [];
-  const sent = new Map<string, number>();
-  const now = Date.now();
-  for (const key of s.drafts) {
-    const wait = s.putOff.get(key);
-    if (wait !== undefined && wait.until > now) {
-      schedule(s, wait.until - now);
-      continue;
-    }
-    const cacheKey = cacheKeyOf(key, s.userId);
-    const cached = cacheKey === null ? null : rawGet(cacheKey);
-    // Too large for the account: it stays pending, and so stays in this browser.
-    if (cached !== null && cached.length > DRAFT_VALUE_MAX_CHARS) continue;
-    const value = cached === null ? null : accountValueOf(cached);
-    sent.set(`d:${key}`, s.edits.get(`d:${key}`) ?? 0);
-    // Not JSON: nothing any browser could restore. Forgotten rather than sent.
-    if (value === undefined) continue;
-    writes.push([key, value]);
-  }
-  for (let at = 0; at < writes.length; at += DRAFTS_PATCH_MAX_ENTRIES) {
-    const chunk = writes.slice(at, at + DRAFTS_PATCH_MAX_ENTRIES);
-    const texts = chunk.map(([key, value]) => [key, value === null ? null : JSON.stringify(value)]);
-    const known: Record<string, string[]> = {};
-    /** Tries whose answer can't have been lost: this is the first. */
-    const first = new Set<string>();
-    // Written down before it goes: the save can get through and its answer not.
-    writeJournal(s, ({ starts }) => {
-      for (const [key, json] of texts as Array<[string, string | null]>) {
-        const begun = s.begun.get(key);
-        const start = starts[key] ?? (begun === undefined ? begun : { was: begun, tried: [] });
-        if (start === undefined) continue;
-        if (!start.tried.includes(json)) first.add(key);
-        const passed = (s.passed.get(key) ?? []).map(draftMark);
-        known[key] = [...new Set([...knownTo(start), ...passed])];
-        starts[key] = withTry(start, json);
-      }
-    });
-    let held: Record<string, unknown> = {};
-    let refused = false;
-    try {
-      held = (await api.patchDrafts({ drafts: Object.fromEntries(chunk), known }))?.held ?? {};
-    } catch (err) {
-      if (!refusedForGood(err)) throw err;
-      refused = true;
-    }
-    // Signed out meanwhile: the journal has it.
-    if (state !== s) return;
-    for (const [key, json] of texts as Array<[string, string | null]>) {
-      if (Object.hasOwn(held, key)) {
-        sent.delete(`d:${key}`);
-        writeJournal(s, ({ starts }) => {
-          const start = starts[key];
-          if (start && first.has(key)) start.tried = start.tried.filter((text) => text !== json);
-        });
-        takeIn(s, key, held[key] == null ? null : JSON.stringify(held[key]));
-      } else if (!refused) {
-        accountHolds(s, key, json, jsonOf(rawGet(cacheKeyOf(key, s.userId) ?? "")));
-      }
-    }
-  }
-  settle(s, sent);
+/** A draft on its way to the account, as it was in the cache then. */
+interface Save {
+  key: string;
+  cacheKey: string;
+  json: string | null;
+  unsaved: Unsaved;
 }
 
-/** The account's draft `key` was changed elsewhere, to `theirs`: its words join the ones here. */
-function takeIn(s: SyncState, key: string, theirs: string | null): void {
+async function sendDrafts(s: SyncState): Promise<void> {
+  const now = Date.now();
+  const due = [...s.drafts].filter((key) => {
+    const wait = s.putOff.get(key);
+    if (wait === undefined || wait.until <= now) return true;
+    schedule(s, wait.until - now);
+    return false;
+  });
+  for (let at = 0; at < due.length && state === s; at += DRAFTS_PATCH_MAX_ENTRIES)
+    await save(s, due.slice(at, at + DRAFTS_PATCH_MAX_ENTRIES));
+}
+
+async function save(s: SyncState, keys: string[]): Promise<void> {
+  const saves = keys.flatMap((key): Save[] => {
+    const cacheKey = cacheKeyOf(key, s.userId) ?? "";
+    const { json, unsaved } = cachedDraft(cacheKey);
+    // Another window of the browser has saved it.
+    if (unsaved === undefined) s.drafts.delete(key);
+    // Too large for the account: it stays pending, and so stays in this browser.
+    else if ((json?.length ?? 0) <= DRAFT_VALUE_MAX_CHARS)
+      return [{ key, cacheKey, json, unsaved }];
+    return [];
+  });
+  if (saves.length === 0) return;
+  const by = <T>(value: (save: Save) => T) =>
+    Object.fromEntries(saves.map((save) => [save.key, value(save)]));
+  // Written down before they go: a save can get through and its answer not.
+  for (const { cacheKey, json, unsaved } of saves) {
+    const tried = [...new Set([...unsaved.tried.slice(0, 1), json])];
+    if (tried.join() !== unsaved.tried.join())
+      store(cacheKey, { json, unsaved: { ...unsaved, tried } });
+  }
+  let answer: DraftsPatchResponse | undefined;
+  try {
+    answer = await api.patchDrafts({
+      drafts: by(({ json }) => (json === null ? null : (JSON.parse(json) as unknown))),
+      known: by(({ unsaved: { was, tried } }) => [...new Set([was, ...tried].map(draftMark))]),
+      ended: by(({ unsaved }) => unsaved.ended),
+    });
+  } catch (err) {
+    if (!refusedForGood(err)) throw err;
+    if (state !== s) return;
+    // One that the account can't take keeps no other back. It stays in this browser.
+    if (saves.length > 1) for (const { key } of saves) await save(s, [key]);
+    else s.drafts.delete(saves[0]!.key);
+    return;
+  }
+  // Signed out meanwhile: the drafts say themselves that they are pending.
+  if (state !== s) return;
+  const { held = {}, ended = {} } = answer ?? {};
+  for (const sent of saves) {
+    if (Object.hasOwn(held, sent.key)) {
+      const json = held[sent.key] == null ? null : JSON.stringify(held[sent.key]);
+      takeIn(s, sent.key, { json, ended: ended[sent.key] ?? {} });
+    } else accountTook(s, sent);
+  }
+}
+
+/** The account has taken `sent`. What was typed here since began at that. */
+function accountTook(s: SyncState, { key, cacheKey, json, unsaved: before }: Save): void {
+  s.putOff.delete(key);
+  hasRead(s, key, json);
+  const { json: now, unsaved } = cachedDraft(cacheKey);
+  if (unsaved === undefined) return void s.drafts.delete(key);
+  const ended = endedBeyond(unsaved.ended, before.ended);
+  if (now === json && Object.keys(ended).length === 0) {
+    s.drafts.delete(key);
+    return store(cacheKey, { json });
+  }
+  // Another window can have heard already that the account took a later one.
+  const { was } = unsaved;
+  const isLater =
+    was === before.was ||
+    holdsWrites(storedVersions(json), storedVersions(was)) ||
+    haveAllEnded(storedVersions(was), before.ended);
+  store(cacheKey, {
+    json: now,
+    unsaved: isLater ? { ...unsaved, was: json, tried: [], ended } : unsaved,
+  });
+}
+
+/** This page knows that the account held `json`: another change can have been told of before. */
+function hasRead(s: SyncState, key: string, json: string | null): void {
+  if (s.behind.get(key) === draftMark(json)) s.behind.delete(key);
+  else if (behindOnScreen(s).includes(key)) readSoon(s, DRAFT_READ_MS);
+}
+
+/** The account holds `theirs` of the draft `key`, changed elsewhere: its words join the ones here. */
+function takeIn(s: SyncState, key: string, theirs: AccountDraft): void {
   const cacheKey = cacheKeyOf(key, s.userId);
   if (cacheKey === null) return;
   const now = Date.now();
   const since = s.putOff.get(key)?.since ?? now;
-  const mine = jsonOf(rawGet(cacheKey));
-  const start = startOf(s, key, theirs) ?? { was: null, tried: [] };
-  const joined = joinWithAccount(key, start, theirs, mine, now - since >= SENDING_WAIT_MS);
+  const { json: before, unsaved } = cachedDraft(cacheKey);
+  if (unsaved === undefined) {
+    // Another window has settled it, with an answer that may be newer than this one.
+    s.drafts.delete(key);
+    s.behind.set(key, null);
+    if (behindOnScreen(s).includes(key)) readSoon(s, 0);
+    return;
+  }
+  const isLate = now - since >= SENDING_WAIT_MS;
+  const joined = reconcile(key, { json: before, unsaved }, theirs, isLate);
   if (joined === undefined) {
     // The device that sends says so when it is done; asking again is for one that is gone.
-    const wait = now - since < SENDING_WAIT_MS ? RETRY_MS[0] : RETRY_MS[1];
+    const wait = isLate ? RETRY_MS[1] : RETRY_MS[0];
     s.putOff.set(key, { since, until: now + wait });
     schedule(s, wait);
     return;
   }
-  const before = rawGet(cacheKey);
-  if (joined === theirs) s.drafts.delete(key);
+  s.putOff.delete(key);
+  hasRead(s, key, theirs.json);
+  if (joined.unsaved === undefined) s.drafts.delete(key);
   else {
     s.drafts.add(key);
     schedule(s, 0);
   }
-  // Written down before the words are there: another window can answer them at once.
-  accountHolds(s, key, theirs, joined);
-  setDraft(cacheKey, joined);
-  tellWatchers(key, cacheKey, {
-    from: "account",
-    before,
-    gone: joined === null && (storedVersions(before) ?? true),
-  });
-}
-
-/** Writes what the account holds of a draft into the cache; null empties it. */
-function setDraft(cacheKey: string, json: string | null): void {
-  if (json !== null) return rawSet(cacheKey, json);
-  try {
-    if (localStorage.getItem(cacheKey) !== null) emptyCached(cacheKey);
-  } catch {
-    // Blocked site data: nothing is cached.
-  }
+  store(cacheKey, joined);
+  if (joined.json !== before) tellOfAccount(key, cacheKey, before, joined.json);
 }
 
 // ------------------------------------------------------------------ changed elsewhere
@@ -501,6 +466,12 @@ export interface DraftChange {
   before: string | null;
   /** Its words were sent or deleted, and nothing of it is left: the versions that went, if known. */
   gone: Versions | boolean;
+}
+
+/** The account's draft `key` took the place of `before` in the cache. */
+function tellOfAccount(key: string, cacheKey: string, before: string | null, json: string | null) {
+  const gone = json === null && (storedVersions(before) ?? true);
+  tellWatchers(key, cacheKey, { from: "account", before, gone });
 }
 
 const watchers = new Map<string, Set<(change: DraftChange) => void>>();
@@ -546,21 +517,14 @@ async function readBehind(s: SyncState): Promise<void> {
     if (cacheKey === null) continue;
     const mark = s.behind.get(key) ?? null;
     s.behind.delete(key);
-    /** Changes with each edit and save of this page and of the browser's other windows. */
-    const stand = () =>
-      JSON.stringify([
-        rawGet(cacheKey),
-        s.marks.get(key),
-        readJournal(s.userId).starts[key],
-        // A draft that was written and emptied since reads as it did before.
-        s.edits.get(`d:${key}`),
-      ]);
-    const asked = stand();
+    s.touched.delete(cacheKey);
+    s.asked = key;
     const answer = await api.getDrafts(key).catch(() => null);
+    s.asked = null;
     if (state !== s) return;
     // A draft of one's own to save meanwhile: the account answers that with what it holds.
     if (s.drafts.has(key)) continue;
-    if (answer === null || stand() !== asked) {
+    if (answer === null || s.touched.has(cacheKey)) {
       if (!s.behind.has(key)) s.behind.set(key, mark);
       // The answer can be older than what is here by now.
       if (answer !== null) readSoon(s, DRAFT_READ_MS);
@@ -583,22 +547,16 @@ async function readBehind(s: SyncState): Promise<void> {
     }
     s.putOff.delete(key);
     const json = value === undefined ? null : JSON.stringify(value);
-    const { drafts, starts } = readJournal(s.userId);
-    if (drafts.includes(key)) {
+    const { json: before, unsaved } = cachedDraft(cacheKey);
+    if (unsaved !== undefined) {
       // Another window of this browser has an edit of it to save.
-      const start = starts[key] && startOf(s, key, json);
-      if (start !== undefined && !knownTo(start).includes(draftMark(json))) takeIn(s, key, json);
+      if (![unsaved.was, ...unsaved.tried, before].includes(json))
+        takeIn(s, key, { json, ended: answer.ended?.[key] ?? {} });
       continue;
     }
-    const before = rawGet(cacheKey);
-    s.marks.set(key, draftMark(json));
     if (before === json) continue;
-    setDraft(cacheKey, json);
-    tellWatchers(key, cacheKey, {
-      from: "account",
-      before,
-      gone: json === null && (storedVersions(before) ?? true),
-    });
+    store(cacheKey, { json });
+    tellOfAccount(key, cacheKey, before, json);
   }
   if (isWaiting && s.readTimer === null) readSoon(s, RETRY_MS[0]);
 }
@@ -612,18 +570,16 @@ function onUserEvent(event: ServerEvent): void {
       if (key !== null) s.behind.set(key, null);
     }
   } else if (event.type === "drafts_changed") {
-    const { starts } = readJournal(s.userId);
     for (const [key, mark] of Object.entries(event.drafts)) {
-      const start = starts[key];
-      // This page's own save, or another window's of this browser.
-      if (s.marks.get(key) === mark || (start && knownTo(start).includes(mark))) continue;
       const cacheKey = cacheKeyOf(key, s.userId);
       if (cacheKey === null) continue;
-      if (s.drafts.has(key)) {
-        if (s.putOff.delete(key)) schedule(s, 0);
-        s.behind.set(key, mark);
-      } else if (draftMark(jsonOf(rawGet(cacheKey))) === mark) s.marks.set(key, mark);
-      else s.behind.set(key, mark);
+      const { json, unsaved } = cachedDraft(cacheKey);
+      const isAsked = s.asked === key || s.asked === "all";
+      // This page's own save, or another window's of this browser.
+      const known = [json, ...(unsaved ? [unsaved.was, ...unsaved.tried] : [])];
+      if (!isAsked && known.some((state) => draftMark(state) === mark)) continue;
+      if (s.drafts.has(key) && s.putOff.delete(key)) schedule(s, 0);
+      s.behind.set(key, mark);
     }
   } else return;
   if (behindOnScreen(s).length > 0) readSoon(s, DRAFT_READ_MS);
@@ -631,13 +587,17 @@ function onUserEvent(event: ServerEvent): void {
 
 subscribeUserEvents(onUserEvent);
 
-/** Another window of this browser wrote the cached draft a box here shows. */
+/** Another window of this browser wrote a cached draft, which a box here may show. */
 function onOtherWindow({ key: cacheKey, oldValue, newValue }: StorageEvent): void {
-  if (state === null || cacheKey === null || !watchers.has(cacheKey)) return;
+  if (state === null || cacheKey === null) return;
+  state.touched.add(cacheKey);
   const key = accountKeyOf(cacheKey, state.userId);
-  if (key === null || newValue === null) return;
+  if (key === null || newValue === null || !watchers.has(cacheKey)) return;
   const gone = emptiedOf(newValue);
-  tellWatchers(key, cacheKey, { from: "window", before: oldValue, gone });
+  const [{ json: before }, { json }] = [readCached(oldValue), readCached(newValue)];
+  // What the account has heard of it is nothing to a box.
+  if (gone === false && json === before) return;
+  tellWatchers(key, cacheKey, { from: "window", before, gone });
 }
 
 /** Sends every pending edit; a failure that may pass is retried later, with backoff. */
@@ -691,7 +651,7 @@ function applyPrefs(s: SyncState, account: UiPrefs): Promise<void> {
   }
   for (const field of plan.upload) {
     s.prefs.add(field);
-    markEdit(s, `p:${field}`);
+    markEdit(s, field);
   }
   rawSet(PREFS_IMPORTED_KEY, "1");
   writeJournal(s);
@@ -713,32 +673,27 @@ async function fetchImage(s: SyncState): Promise<void> {
   }
 }
 
+/** `before`: what was cached when the account was asked. */
 function applyDrafts(
   s: SyncState,
-  { drafts: account, emptied = [] }: { drafts: Record<string, unknown>; emptied?: string[] },
+  { drafts: account, emptied, ended }: DraftsResponse,
+  before: Map<string, string>,
 ): void {
-  const plan = planDrafts(account, cachedEntries(), {
+  const now = cachedEntries();
+  const plan = planDrafts(account, now, {
     userId: s.userId,
     importing: rawGet(draftsImportedKey(s.userId)) === null,
-    pending: s.drafts,
-    starts: readJournal(s.userId).starts,
     emptied,
+    ended,
+    isNewer: (key) => s.touched.has(key) || (now.get(key) ?? null) !== (before.get(key) ?? null),
   });
-  const gone = new Set(emptied.map((key) => cacheKeyOf(key, s.userId)));
-  for (const [key, held] of plan.joined) {
-    s.marks.set(key, draftMark(held));
-    writeJournal(s, ({ starts }) => (starts[key] = { was: held, tried: [] }));
+  for (const [cacheKey, draft, isGone] of plan.cache) {
+    if (draft.json === null && !draft.unsaved && !isGone) rawSet(cacheKey, null);
+    else store(cacheKey, draft);
   }
-  for (const [key, value] of plan.cache) {
-    if (value === null && gone.has(key)) setDraft(key, null);
-    else rawSet(key, value);
-  }
-  for (const key of plan.upload) {
-    s.drafts.add(key);
-    markEdit(s, `d:${key}`);
-  }
+  for (const key of plan.upload) s.drafts.add(key);
+  for (const key of plan.behind) s.behind.set(key, null);
   rawSet(draftsImportedKey(s.userId), "1");
-  writeJournal(s);
   noteAccountApplied();
 }
 
@@ -756,12 +711,11 @@ export async function startAccountSync(userId: string): Promise<boolean> {
   const s: SyncState = {
     userId,
     prefs: new Set([...journal.prefs, ...signedOutEdits]),
-    drafts: new Set(journal.drafts),
-    edits: new Map(),
-    marks: new Map(),
+    drafts: new Set(),
+    edits: new Map([...journal.prefs, ...signedOutEdits].map((field) => [field, 0])),
     putOff: new Map(),
-    begun: new Map(),
-    passed: new Map(),
+    touched: new Set(),
+    asked: "all",
     behind: new Map(),
     readTimer: null,
     draftsOpen: true,
@@ -773,7 +727,13 @@ export async function startAccountSync(userId: string): Promise<boolean> {
   };
   signedOutEdits.clear();
   state = s;
+  setDraftUser(userId);
   writeJournal(s);
+  const before = cachedEntries();
+  for (const [cacheKey, stored] of before) {
+    const key = accountKeyOf(cacheKey, userId);
+    if (key !== null && readCached(stored).unsaved?.user === userId) s.drafts.add(key);
+  }
 
   // A read that fails, or answers with something malformed, leaves the cache as it is: the app
   // renders from it, and the next sign-in tries again.
@@ -788,7 +748,7 @@ export async function startAccountSync(userId: string): Promise<boolean> {
   const draftsRead = api
     .getDrafts()
     .then((res) => {
-      if (state === s && s.draftsOpen) applyDrafts(s, res);
+      if (state === s && s.draftsOpen) applyDrafts(s, res, before);
     })
     .catch(failed);
   // The server's list, not the account's: it never fails the sign-in, and a failed read leaves
@@ -803,6 +763,7 @@ export async function startAccountSync(userId: string): Promise<boolean> {
   ]);
   clearTimeout(timer);
   s.draftsOpen = false;
+  s.asked = null;
   if (signedOut) {
     if (state === s) stopAccountSync();
     return false;
@@ -827,6 +788,7 @@ export function stopAccountSync(): void {
   if (state !== null && state.timer !== null) clearTimeout(state.timer);
   if (state !== null && state.readTimer !== null) clearTimeout(state.readTimer);
   state = null;
+  setDraftUser(null);
 }
 
 if (typeof document !== "undefined") {

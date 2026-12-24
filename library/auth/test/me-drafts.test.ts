@@ -15,6 +15,11 @@
  *   draft stays as it is and comes back, and the rest is written; an emptied draft counts as a
  *   state, and one that is not there, never written or dropped to make room, as none. Every
  *   applied change is announced to the user's pages, once.
+ * - Given a save that names the writers it ended, then what the drafts contain decides: one that
+ *   contains the stored draft replaces it, unknown or not; words of an ended writer never get in,
+ *   from whatever page and however late; and that is known of a draft that was never stored too.
+ * - Given a page from before the ended writers, then the marks alone decide, and what it writes is
+ *   there for the others.
  * - Given an account at its draft bound, when a patch writes one more, then the least recently
  *   written draft outside that patch goes and the new one stays.
  */
@@ -121,7 +126,7 @@ describe("/api/me/drafts", () => {
       "session:s": null,
     });
     const read = (await (await ann.get("/api/me/drafts?key=session:s")).json()) as DraftsResponse;
-    expect(read).toEqual({ drafts: {}, emptied: ["session:s"] });
+    expect(read).toEqual({ drafts: {}, emptied: ["session:s"], ended: {} });
     expect(await save({ "session:s": one }, { "session:s": [""] })).toEqual({});
     // Never there, or dropped: nothing says that its words were sent.
     expect(await save({ "session:u": one }, { "session:u": [mark(two)] })).toEqual({});
@@ -137,6 +142,74 @@ describe("/api/me/drafts", () => {
       ["session:s", mark(one)],
       ["session:u", mark(one)],
     ]);
+  });
+
+  it("takes a draft that contains the stored one, and never words that were sent", async () => {
+    const key = "session:s";
+    const save = async (value: object | null, ended: object = {}, known: string[] = ["other"]) => {
+      const patch = { drafts: { [key]: value }, known: { [key]: known }, ended: { [key]: ended } };
+      const res = await ann.patch("/api/me/drafts", patch);
+      expect(res.status).toBe(200);
+      const { held, ended: over } = (await res.json()) as DraftsPatchResponse;
+      return key in held ? { held: held[key], ended: over![key] ?? {} } : "taken";
+    };
+    const draft = (text: string, v: object) => ({ text, v });
+    expect(await save(draft("one", { a: 1 }))).toBe("taken");
+    // Two pages went on from it; the second one has not seen what the first one wrote.
+    const both = draft("one two", { a: 1, b: 1 });
+    expect(await save(both)).toBe("taken");
+    expect(await save(draft("one x", { a: 2 }))).toEqual({ held: both, ended: {} });
+    expect(await save(draft("one two x", { b: 1, a: 2 }))).toBe("taken");
+
+    // Sent by a page that saw all of it, and by one that didn't: what it lacks stays.
+    expect(await save(null, { a: -2 })).toMatchObject({ ended: { a: -2 } });
+    expect(await save(null, { a: -2, b: -1 })).toBe("taken");
+    const over = { held: null, ended: { a: -2, b: -1 } };
+    expect(await save(draft("one two x", { b: 1, a: 2 }))).toEqual(over);
+    expect(await save(draft("one two x y", { b: 1, a: 3 }), {}, [""])).toEqual(over);
+    expect(await save(draft("y", { a: -2, b: -1, c: 1 }))).toBe("taken");
+
+    // Emptied before the account ever had it: a save that comes late finds that written down.
+    const late = { drafts: { "session:t": null }, known: { "session:t": [""] } };
+    await ann.patch("/api/me/drafts", { ...late, ended: { "session:t": { d: -1 } } });
+    const read = (await (await ann.get("/api/me/drafts?key=session:t")).json()) as DraftsResponse;
+    expect(read).toEqual({ drafts: {}, emptied: ["session:t"], ended: { "session:t": { d: -1 } } });
+  });
+
+  it("judges a list of parked drafts by each entry", async () => {
+    const key = "parked:ann-default_project";
+    const entry = (id: string, v: object) => ({ id, savedAt: "", draft: { text: id, v } });
+    const save = async (value: unknown, ended: object, known: string[]) => {
+      const patch = { drafts: { [key]: value }, known: { [key]: known }, ended: { [key]: ended } };
+      return ((await (await ann.patch("/api/me/drafts", patch)).json()) as DraftsPatchResponse)
+        .held;
+    };
+    const [one, two] = [entry("draft-1", { a: 1 }), entry("draft-2", { b: 1 })];
+    expect(await save([one, two], {}, [""])).toEqual({});
+    const mark = draftMark(JSON.stringify([one, two]));
+    expect(await save([two], { a: -1 }, [mark])).toEqual({});
+    expect(await save([one, two], {}, [draftMark(JSON.stringify([two]))])).toEqual({
+      [key]: [two],
+    });
+  });
+
+  it("goes by the marks alone for a page that names no ended writers", async () => {
+    const key = "session:s";
+    const save = async (value: object | null, more: object) =>
+      (await ann.patch("/api/me/drafts", { drafts: { [key]: value }, ...more })).status;
+    const known = (value: object | null) => ({
+      known: { [key]: [draftMark(value && JSON.stringify(value))] },
+    });
+    const sent = { text: "one", v: { a: 1 } };
+    await save(sent, { ...known(null), ended: { [key]: {} } });
+    await save(null, { ...known(sent), ended: { [key]: { a: -1 } } });
+    expect(await save(sent, known(null))).toBe(200);
+    expect(await draftsOf(ann)).toEqual({ [key]: sent });
+    expect(await save({ text: "two" }, {})).toBe(204);
+    expect(await draftsOf(ann)).toEqual({ [key]: { text: "two" } });
+    for (const ended of [[], { [key]: [] }, { [key]: "x" }]) {
+      expect(await save(sent, { ...known(null), ended })).toBe(400);
+    }
   });
 
   it("keeps an account within its bound by dropping its least recently written drafts", async () => {

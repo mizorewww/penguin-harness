@@ -9,6 +9,8 @@ import type { FontFormat } from "./font-facts.js";
 export interface StoredDraft {
   key: string;
   valueJson: string | null;
+  /** The draft's writers whose words were sent or emptied (JSON), as the last write left them. */
+  endedJson: string | null;
 }
 
 /** One draft write: the value to keep, or null to remove the key. */
@@ -21,17 +23,22 @@ export interface DraftWrite {
   /** The Project the key names, so the draft goes with it; null when it names none. */
   projectId: string | null;
   /**
-   * Whether this write may take the place of what is stored: false when that holds words its page
-   * has never seen. Asked in the write's own transaction, and not at all when nothing is stored.
+   * Whether this write may take the place of what is stored: not when that holds words its page
+   * has never seen, nor when it brings back words that were sent. Asked in the write's own
+   * transaction, with undefined when nothing was ever stored; `endedJson` is remembered either
+   * way. Without it a write replaces anything.
    */
-  mayReplace?: (storedJson: string | null) => boolean;
+  judge?: (stored: Pick<StoredDraft, "valueJson" | "endedJson"> | undefined) => {
+    isTaken: boolean;
+    endedJson: string | null;
+  };
 }
 
 /** What became of a patch, by draft key; a null value is an emptied draft. */
 export interface AppliedDrafts {
   /** What is stored now where it is not what was there before. */
   changed: StoredDraft[];
-  /** The drafts left as they were, because their write did not know of them (`mayReplace`). */
+  /** The drafts left as they were, because of what `judge` said. */
   held: StoredDraft[];
 }
 

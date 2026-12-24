@@ -18,11 +18,18 @@
  * module that listens can both import it without a cycle.
  */
 
-import { versionsOf, type Versions } from "./versions";
+import { draftsIn, hasWords, liveOf } from "@prismshadow/penguin-server/api";
+import {
+  Writer,
+  allEnded,
+  bothVersions,
+  endedVersions,
+  versionsOf,
+  type Versions,
+} from "./versions";
 
 type Listener<T> = (value: T) => void;
-/** `before` is what a draft's key held until this write; a preference's isn't told. */
-type WriteListener = (key: string, before: string | null) => void;
+type WriteListener = (key: string) => void;
 
 const writeListeners = new Set<WriteListener>();
 const appliedListeners = new Set<Listener<void>>();
@@ -36,8 +43,8 @@ export function subscribeCachedWrites(listener: WriteListener): () => void {
   return () => void writeListeners.delete(listener);
 }
 
-function noteWrite(key: string, before: string | null = null): void {
-  for (const listener of [...writeListeners]) listener(key, before);
+function noteWrite(key: string): void {
+  for (const listener of [...writeListeners]) listener(key);
 }
 
 /**
@@ -51,12 +58,67 @@ export function writeCached(key: string, value: string | null): void {
   noteWrite(key);
 }
 
-/** What an emptied draft holds for a moment before it goes, beside the versions that went. */
+/**
+ * What the account has yet to be told of a cached draft, kept in the draft itself: every window of
+ * the browser, and the page after a reload, goes by the same. A draft without it is as the account
+ * has it.
+ */
+export interface Unsaved {
+  /** The draft as the account held it when the edit began, as JSON text; null for none. */
+  was: string | null;
+  /** Saves without an answer: any of them can have got through. The first and the last one. */
+  tried: Array<string | null>;
+  /** The writers whose words were sent or emptied since. */
+  ended: Versions;
+  /** Whose edit it is: the key of a reply's form answers doesn't say. */
+  user: string;
+}
+
+/** A cached draft: its own JSON text, null when it was emptied or never there. */
+export interface CachedDraft {
+  json: string | null;
+  unsaved?: Unsaved;
+}
+
+/** An emptied draft, by the versions that went; one that was deleted along with its conversation. */
 const EMPTIED = "emptied";
+const FORGOTTEN = "forgotten";
+const isRecord = (json: string): boolean =>
+  json === "null" || json.startsWith(`{"${EMPTIED}":`) || json.startsWith(`{"${FORGOTTEN}":`);
+
+// Always the last field, or the last entry of a list, where pages of earlier versions pass it by.
+// Inside a draft's own strings the quotes are escaped, so that no text can read like it.
+const UNSAVED = '"unsaved":{"was":';
+
+/** The draft's text as it is stored, without what is said about it. */
+function split(stored: string): [json: string, unsaved?: Unsaved] {
+  const at = stored.indexOf(UNSAVED);
+  if (at < 0) return [stored];
+  const isList = stored.startsWith("[");
+  const json = stored.slice(0, isList ? at - 1 : at).replace(/,$/, "") + (isList ? "]" : "}");
+  const unsaved = stored.slice(at + UNSAVED.indexOf("{"), isList ? -2 : -1);
+  return [json, JSON.parse(unsaved) as Unsaved];
+}
+
+export function readCached(stored: string | null): CachedDraft {
+  if (stored === null) return { json: null };
+  const [json, unsaved] = split(stored);
+  return { json: isRecord(json) ? null : json, ...(unsaved && { unsaved }) };
+}
+
+/** `json` with `unsaved` in it. */
+function withUnsaved(json: string, unsaved: Unsaved | undefined): string {
+  if (unsaved === undefined) return json;
+  const { was, tried, ended, user } = unsaved;
+  const field = `"unsaved":${JSON.stringify({ was, tried, ended, user })}`;
+  const isList = json.startsWith("[");
+  const comma = json.length > 2 ? "," : "";
+  return json.slice(0, -1) + comma + (isList ? `{${field}}]` : `${field}}`);
+}
 
 /**
- * Whether `stored` is a draft that is being emptied: the versions that went with it, or true when
- * it doesn't say, as with a page that knows of none.
+ * Whether `stored` is a draft that was sent or emptied: the versions that went with it, or true
+ * when it doesn't say, as with a page that knows of none.
  */
 export function emptiedOf(stored: string | null): Versions | boolean {
   if (stored === "null") return true;
@@ -64,34 +126,118 @@ export function emptiedOf(stored: string | null): Versions | boolean {
   return versionsOf({ v: (JSON.parse(stored) as Record<string, unknown>)[EMPTIED] }) ?? true;
 }
 
-/** The versions in a stored draft's text. */
-export function storedVersions(stored: string | null): Versions | undefined {
+type Fields = Record<string, unknown>;
+
+const parsed = (json: string | null): unknown => {
   try {
-    return versionsOf(JSON.parse(stored ?? "null"));
+    return JSON.parse(json ?? "null");
   } catch {
-    return undefined;
+    return null;
   }
+};
+
+/** The versions in a stored draft's text. */
+export const storedVersions = (json: string | null): Versions | undefined =>
+  versionsOf(parsed(json));
+
+/** Writes `draft` as the cached one. A full quota throws. */
+export function writeDraft(key: string, { json, unsaved }: CachedDraft): void {
+  if (json !== null) return localStorage.setItem(key, withUnsaved(json, unsaved));
+  emptyDraft(key, EMPTIED, unsaved);
 }
 
 /**
- * Removes a draft that was sent or emptied. The other windows of this browser hear that from the
- * value it has last: one that only goes away has lost its conversation, and a page that still
- * shows its words keeps them. A page of an earlier version knows the plain "null" alone.
+ * The other windows of this browser hear that a draft was emptied from the value it has then: one
+ * that only goes away has lost its conversation, and a page that still shows its words keeps them.
+ * A page of an earlier version knows the plain "null" alone. The value stays until the account has
+ * heard of it as well.
  */
-export function emptyCached(key: string): void {
-  const went = storedVersions(localStorage.getItem(key));
-  if (went) localStorage.setItem(key, JSON.stringify({ [EMPTIED]: went }));
-  localStorage.setItem(key, "null");
-  localStorage.removeItem(key);
+function emptyDraft(key: string, as: string, unsaved: Unsaved | undefined): void {
+  const stored = localStorage.getItem(key);
+  const { json } = readCached(stored);
+  const gone = emptiedOf(stored);
+  const went = storedVersions(json) ?? (typeof gone === "object" ? gone : {});
+  if (json !== null && as === EMPTIED) {
+    if (liveOf(went).length > 0) localStorage.setItem(key, JSON.stringify({ [as]: went }));
+    localStorage.setItem(key, "null");
+  }
+  if (unsaved === undefined) localStorage.removeItem(key);
+  else localStorage.setItem(key, withUnsaved(JSON.stringify({ [as]: went }), unsaved));
 }
 
-/** Forgets the draft of something that was deleted; see {@link emptyCached}. */
+const writer = new Writer();
+
+/**
+ * `next` as it goes into the cache in the place of `before`, and the draft's writers that have
+ * `ended` by then: a draft without its words has ended, and words that no living writer stands for,
+ * or that changed under the same writes, have a new one. So what a draft holds can be told from its
+ * versions alone, whoever wrote it.
+ */
+export function settleVersions(
+  next: string | null,
+  before: string | null,
+  ended: Versions,
+): { json: string | null; ended: Versions } {
+  const [now, was] = [parsed(next), parsed(before)];
+  const olds = new Map(entriesOf(was));
+  let all = ended;
+  for (const [id, draft] of entriesOf(now)) {
+    const old = olds.get(id);
+    const oldV = versionsOf(old);
+    // One that names none was made from the draft it takes the place of.
+    const v = versionsOf(draft) ?? oldV;
+    olds.delete(id);
+    const isOver = old !== undefined && hasWords(old) && !hasWords(draft);
+    const over = isOver ? allEnded(...[oldV, v].map((had) => endedVersions(had ?? {}))) : {};
+    all = allEnded(all, over);
+    const own = bothVersions(v, all);
+    const live = liveOf(own);
+    const isSame = JSON.stringify(live) === JSON.stringify(liveOf(oldV));
+    if (hasWords(draft) && (live.length === 0 || (isSame && old!.text !== draft.text)))
+      draft.v = writer.next(own);
+    else if (Object.keys(own).length > 0) draft.v = own;
+  }
+  // What has gone from a list, or altogether.
+  for (const old of olds.values()) all = allEnded(all, endedVersions(versionsOf(old) ?? {}));
+  const isPlain = next === null || draftsIn(now).every((draft) => !("v" in draft));
+  return { json: isPlain ? next : JSON.stringify(now), ended: all };
+}
+
+/** The drafts of a stored value by the entry they stand in; a box has one. */
+const entriesOf = (value: unknown): Array<[id: unknown, draft: Fields]> =>
+  Array.isArray(value)
+    ? value.flatMap((entry) =>
+        draftsIn([entry]).map((draft): [unknown, Fields] => [entry.id, draft]),
+      )
+    : draftsIn(value).map((draft) => ["", draft]);
+/** Whose drafts are edited here, by sync.ts; null while nobody is signed in. */
+let user: string | null = null;
+export const setDraftUser = (userId: string | null): void => void (user = userId);
+
+/** A draft as someone here has it now: `next`, or null once it was sent, emptied or `forgotten`. */
+function edit(key: string, next: string | null, as = EMPTIED): void {
+  if (readCached(localStorage.getItem(key)).json === next) return;
+  noteWrite(key);
+  const stored = localStorage.getItem(key);
+  const { json: before, unsaved } = readCached(stored);
+  const gone = emptiedOf(stored);
+  const known = unsaved?.ended ?? (typeof gone === "object" ? gone : {});
+  const { json, ended } = settleVersions(next, before, known);
+  if (user === null) return writeDraft(key, { json, unsaved });
+  const own = unsaved?.user === user ? unsaved : { was: before, tried: [], user };
+  if (json === null) return emptyDraft(key, as, { ...own, ended });
+  try {
+    writeDraft(key, { json, unsaved: { ...own, ended } });
+  } catch {
+    // No room for where the edit began: without that, words can come twice, but none are lost.
+    writeDraft(key, { json, unsaved: { was: null, tried: [], ended, user } });
+  }
+}
+
+/** Forgets the draft of something that was deleted; see {@link emptyDraft}. */
 export function forgetCachedDraft(key: string): void {
   try {
-    const before = localStorage.getItem(key);
-    if (before === null) return;
-    noteWrite(key, before);
-    localStorage.removeItem(key);
+    edit(key, null, FORGOTTEN);
   } catch {
     // Blocked site data: there is no draft either.
   }
@@ -100,23 +246,18 @@ export function forgetCachedDraft(key: string): void {
 /**
  * The storage the draft modules read and write through: `localStorage`, with every write and
  * removal that changes something reported: a page writes its draft on many occasions, and one that
- * says what is there already is no edit. Resolved on each call rather than captured, because merely touching
- * `localStorage` throws where site data is blocked — the callers already catch that.
+ * says what is there already is no edit. Resolved on each call rather than captured, because merely
+ * touching `localStorage` throws where site data is blocked — the callers already catch that.
+ *
+ * An emptied draft reads as what {@link emptiedOf} knows, until the account has heard of it.
  */
 export const syncedStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> = {
-  getItem: (key) => localStorage.getItem(key),
-  setItem: (key, value) => {
-    const before = localStorage.getItem(key);
-    if (before === value) return;
-    noteWrite(key, before);
-    localStorage.setItem(key, value);
+  getItem: (key) => {
+    const stored = localStorage.getItem(key);
+    return stored === null ? null : split(stored)[0];
   },
-  removeItem: (key) => {
-    const before = localStorage.getItem(key);
-    if (before === null || emptiedOf(before) !== false) return;
-    noteWrite(key, before);
-    emptyCached(key);
-  },
+  setItem: (key, value) => edit(key, value),
+  removeItem: (key) => edit(key, null),
 };
 
 /**

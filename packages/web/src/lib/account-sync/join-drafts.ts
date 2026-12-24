@@ -10,8 +10,8 @@
  * reply's form answers. Their fields are values, and two halves of a value make none.
  */
 import type { DraftKind } from "@prismshadow/penguin-server/api";
-import { hasArrived, joinText, withShared, type JoinedText } from "./join-text";
-import { bothVersions, hasEnded, shareWrites, versionsOf } from "./versions";
+import { joinText, withShared, type JoinedText } from "./join-text";
+import { bothVersions, haveAllEnded, shareWrites, versionsOf } from "./versions";
 
 export type Fields = Record<string, unknown>;
 
@@ -24,6 +24,14 @@ const textOf = (box: unknown): string => {
   return typeof text === "string" ? text : "";
 };
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A draft as one text, however its fields are ordered, without its versions. */
+export const contentOf = (draft: object): string =>
+  JSON.stringify(
+    Object.entries(draft)
+      .filter(([name, value]) => name !== "v" && value !== undefined && value !== "")
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
 
 export const kindOf = (accountKey: string): DraftKind =>
   accountKey.slice(0, accountKey.indexOf(":")) as DraftKind;
@@ -51,7 +59,7 @@ function joinWords(was: Fields, theirs: Fields, mine: Fields): JoinedText {
   const join = (from: string, a: string, b: string) =>
     joinText(shareWrites(v, their, my) ? withShared(from, a, b) : from, a, b);
   const [from, a, b] = [textOf(was), textOf(theirs), textOf(mine)];
-  const [theyEnded, iEnded] = [hasEnded(v, their), hasEnded(v, my)];
+  const [theyEnded, iEnded] = [haveAllEnded(v, their), haveAllEnded(v, my)];
   if (iEnded) return join("", theyEnded ? a : joinText(from, a, "").text, b);
   if (!theyEnded) return join(from, a, b);
   const left = joinText(from, "", b);
@@ -133,23 +141,4 @@ export function joinDrafts(kind: DraftKind, was: unknown, theirs: unknown, mine:
   }
   const { draft } = joinBox(fieldsOf(was), fieldsOf(theirs), fieldsOf(mine));
   return isEmpty(draft) && kind !== "chat" ? null : draft;
-}
-
-/** The words of a draft by the entry they stand in; a box has one. */
-const wordsOf = (value: unknown): Map<string, string> =>
-  Array.isArray(value)
-    ? new Map(value.map((entry) => [String(fieldsOf(entry).id), textOf(fieldsOf(entry).draft)]))
-    : new Map([["", textOf(value)]]);
-
-/**
- * Whether the words that `sent` had more than `was` stand in `now`. A save whose answer was lost
- * may have got through all the same; its words are then in both, and must not come twice.
- */
-export function wordsArrived(was: unknown, sent: unknown, now: unknown): boolean {
-  const [before, there] = [wordsOf(was), wordsOf(now)];
-  const changed = [...wordsOf(sent)].filter(([id, text]) => text !== (before.get(id) ?? ""));
-  return (
-    changed.length > 0 &&
-    changed.every(([id, text]) => hasArrived(before.get(id) ?? "", text, there.get(id) ?? ""))
-  );
 }

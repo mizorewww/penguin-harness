@@ -11,6 +11,7 @@ export default defineConfig({
     "src/workspace-guard.ts",
     "src/workspace-archive.ts",
     "src/drafts.ts",
+    "src/draft-versions.ts",
     "src/user-drafts.ts",
     "src/draft-shortcuts.ts",
     "src/directory-skills.ts",

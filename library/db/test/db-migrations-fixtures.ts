@@ -106,6 +106,7 @@ export function dropBrowserExtensions(db: DatabaseSync): void {
   );
   // 2026-12-24-user-fonts later still.
   db.exec("DROP TABLE IF EXISTS user_fonts;");
+  db.exec("DROP TABLE IF EXISTS user_draft_ends;");
 }
 
 /** Takes 2026-09-14-user-profile's two columns off a database built from the current declaration. */

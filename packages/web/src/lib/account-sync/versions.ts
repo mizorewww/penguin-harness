@@ -9,38 +9,44 @@
  * heard of the end still counts them above zero. Ended writes have a room of their own. However
  * many there are, they take none from the draft's own, and say nothing of a write they don't name.
  */
+import {
+  allEnded,
+  endedOf,
+  liveOf,
+  type Versions,
+  type Writes,
+} from "@prismshadow/penguin-server/api";
 import { randomHex } from "../random-id";
 
-export type Versions = Readonly<Record<string, number>>;
+export {
+  allEnded,
+  haveAllEnded,
+  holdsWrites,
+  versionsOf,
+  type Versions,
+} from "@prismshadow/penguin-server/api";
 
 /** Pages a draft remembers: the ones that wrote it last. */
 const PAGES_MAX = 8;
 
-/** The versions named in a stored draft; undefined for one of a page that knows of none. */
-export function versionsOf(draft: unknown): Versions | undefined {
-  if (typeof draft !== "object" || draft === null) return undefined;
-  const { v } = draft as { v?: unknown };
-  if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
-  return Object.fromEntries(
-    Object.entries(v).filter((entry): entry is [string, number] => typeof entry[1] === "number"),
-  );
-}
-
-type Writes = [page: string, write: number][];
-
-/** The writes of the draft itself, and of the ones that ended before it. */
-const liveOf = (versions: Versions): Writes => Object.entries(versions).filter(([, w]) => w >= 0);
-const endedOf = (versions: Versions): Writes => Object.entries(versions).filter(([, w]) => w < 0);
-
 const versionsWith = (ended: Writes, live: Writes): Versions =>
   Object.fromEntries([...ended.slice(-PAGES_MAX), ...live.slice(-PAGES_MAX)]);
 
-/** What a text joined from both contains: ended for one of them is ended. */
+/**
+ * What a text joined from both contains: ended for one of them is ended, with every write of it
+ * that either has seen. So a page that still writes on in the old draft knows its last words here.
+ */
 export function bothVersions(a: Versions = {}, b: Versions = {}): Versions {
-  const ended = new Map([...endedOf(a), ...endedOf(b)]);
+  const lives = [...liveOf(a), ...liveOf(b)];
+  const ended = new Map(Object.entries(allEnded(a, b)));
   const live = new Map<string, number>();
-  for (const [page, write] of [...liveOf(a), ...liveOf(b)]) {
-    if (ended.has(page)) continue;
+  for (const [page, write] of lives) {
+    const end = ended.get(page);
+    if (end !== undefined) {
+      ended.delete(page);
+      ended.set(page, Math.min(end, -write));
+      continue;
+    }
     const last = Math.max(write, live.get(page) ?? 0);
     // The ones that wrote last stand last.
     live.delete(page);
@@ -71,18 +77,6 @@ export function contains(a: Versions, b: Versions): boolean {
   return live.every(([page, write], at) =>
     Object.hasOwn(a, page) ? Math.abs(a[page]!) >= write : isFull && at < live.length - 1,
   );
-}
-
-/** Whether all that is in a draft with the versions `was` has been emptied by the time of `now`. */
-export const hasEnded = (was: Versions = {}, now: Versions = {}): boolean => {
-  const live = liveOf(was);
-  return live.length > 0 && live.every(([page, write]) => now[page]! < 0 && now[page]! <= -write);
-};
-
-/** Whether every write of a draft with the versions `state` went into one with `now`. */
-export function holdsWrites(now: Versions, state: Versions): boolean {
-  const live = liveOf(state);
-  return live.length > 0 && live.every(([page, write]) => Math.abs(now[page] ?? 0) >= write);
 }
 
 /** Whether `a` and `b` hold a write in common that `was` did not. */

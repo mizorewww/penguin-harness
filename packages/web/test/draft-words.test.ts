@@ -10,8 +10,8 @@
  *   only what was typed since is left. While it is on its way out, a save here waits.
  * - A save that got through and whose answer was lost puts no word in twice, and one that did not
  *   costs none: every word of two people who type with pauses is there once, whatever is late.
- * - Where an edit began is written down before its words, so that another window that answers them
- *   at once begins at the same. An answer older than a save made meanwhile is read again.
+ * - Where an edit began stands in the cached draft with its words, until the account has them. An
+ *   answer older than a save made meanwhile is read again.
  * - A draft that was changed elsewhere is read once the other side pauses, when a box shows it,
  *   and not when this browser wrote it itself; what another window has still to save is joined to
  *   it. A server from before `known` works as it did.
@@ -20,11 +20,12 @@
  * - Given two windows that take in the same words at the same moment, each before it has seen what
  *   the other stored, no word is lost, whichever write is last, and they stop writing.
  */
+import { judgeSave, type Versions } from "@prismshadow/penguin-library-workspace/draft-versions";
 import type { ServerEvent } from "@prismshadow/penguin-server/api";
 import { draftMark } from "@prismshadow/penguin-server/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoxDraft, type ShowText } from "../src/lib/account-sync/box-draft";
-import { syncedStorage } from "../src/lib/account-sync/cache";
+import { readCached, syncedStorage } from "../src/lib/account-sync/cache";
 import { joinDrafts } from "../src/lib/account-sync/join-drafts";
 import { joinText } from "../src/lib/account-sync/join-text";
 import {
@@ -59,10 +60,17 @@ function numbers(seed: number): () => number {
 }
 const CACHE = "penguin.chatDraft.session.ann.s1";
 const draft = (text: string, more: object = {}) => ({ text, ...more });
+/** A draft as its author sees it: without the writes that are in it. */
+const plain = (value: unknown) => {
+  const { v: _writes, ...rest } = (value ?? {}) as { v?: unknown };
+  return value == null ? null : rest;
+};
 
 describe("a draft that another device writes too", () => {
   /** What the account holds; null for a draft that was sent or emptied. */
   let account: Map<string, unknown>;
+  /** The writers that ended in it. */
+  let ended: Versions;
   let store: MemoryStorage;
   let fetch: FakeFetch;
   let before: (req: FetchRequest) => Response | undefined;
@@ -79,34 +87,41 @@ describe("a draft that another device writes too", () => {
       return json({
         drafts: Object.fromEntries(only.filter(([, value]) => value !== null)),
         emptied: only.filter(([, value]) => value === null).map(([key]) => key),
+        ended: older ? undefined : { [KEY]: ended },
       });
     }
-    const { drafts, known } = req.body as {
+    const { drafts, known, ...body } = req.body as {
       drafts: Record<string, unknown>;
-      known?: Record<string, string[]>;
+      known: Record<string, string[]>;
+      ended: Record<string, Versions>;
     };
     const held: Record<string, unknown> = {};
     const text = (value: unknown) => (value === null ? null : JSON.stringify(value));
     for (const [key, value] of Object.entries(drafts)) {
       const stored = account.get(key) ?? null;
-      const isKnown = older || known?.[key]?.includes(draftMark(text(stored))) !== false;
-      if (account.has(key) && !isKnown && text(stored) !== text(value)) held[key] = stored;
-      else account.set(key, value);
+      const knows = () => older || known[key]!.includes(draftMark(text(stored)));
+      const judged = judgeSave({ value, ended: body.ended[key]!, knows }, stored, ended);
+      if (!older) ended = judged.ended;
+      if (older || judged.isTaken) account.set(key, value);
+      else held[key] = stored;
     }
-    return older ? new Response(null, { status: 204 }) : json({ held });
+    return older ? new Response(null, { status: 204 }) : json({ held, ended: { [KEY]: ended } });
   };
   const elsewhere = (value: unknown) => {
     account.set(KEY, value);
     const mark = draftMark(value === null ? null : JSON.stringify(value));
     heard.fn({ type: "drafts_changed", drafts: { [KEY]: mark } } satisfies ServerEvent);
   };
-  const cached = () => JSON.parse(store.getItem(CACHE) ?? "null") as { text: string } | null;
+  const cached = () => plain(JSON.parse(readCached(store.getItem(CACHE)).json ?? "null"));
+  const held = () => plain(account.get(KEY));
+  const unsaved = () => readCached(store.getItem(CACHE)).unsaved;
   const type = (text: string) => syncedStorage.setItem(CACHE, JSON.stringify(draft(text)));
   const saves = () => fetch.requests.filter(({ method }) => method === "PATCH").length;
 
   beforeEach(() => {
     vi.useFakeTimers();
     account = new Map();
+    ended = {};
     older = false;
     before = after = () => undefined;
     late = () => 0;
@@ -139,12 +154,12 @@ describe("a draft that another device writes too", () => {
       { from: "account", gone: false },
     ]);
     await vi.advanceTimersByTimeAsync(0);
-    expect(account.get(KEY)).toEqual(draft("words from A\nx"));
-    expect(store.getItem(syncPendingKey("ann"))).toBeNull();
+    expect(held()).toEqual(draft("words from A\nx"));
+    expect(unsaved()).toBeUndefined();
 
     type("words from A\nxy");
     await flushAccountSync();
-    expect(account.get(KEY)).toEqual(draft("words from A\nxy"));
+    expect(held()).toEqual(draft("words from A\nxy"));
     expect(saves()).toBe(3);
     await vi.advanceTimersByTimeAsync(300_000);
     expect(saves()).toBe(3);
@@ -163,7 +178,7 @@ describe("a draft that another device writes too", () => {
     await startAccountSync("ann");
     expect(cached()).toEqual(draft("x"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(account.get(KEY)).toEqual(draft("x"));
+    expect(held()).toEqual(draft("x"));
   });
 
   it("keeps the words that were stored when the draft was dropped to make room", async () => {
@@ -172,7 +187,7 @@ describe("a draft that another device writes too", () => {
     account.delete(KEY);
     type("hello you");
     await flushAccountSync();
-    expect(account.get(KEY)).toEqual(draft("hello you"));
+    expect(held()).toEqual(draft("hello you"));
   });
 
   it("waits while a message is on its way out of the draft elsewhere", async () => {
@@ -185,7 +200,7 @@ describe("a draft that another device writes too", () => {
     elsewhere(null);
     await vi.advanceTimersByTimeAsync(10);
     expect(cached()).toEqual(draft("x"));
-    expect(account.get(KEY)).toEqual(draft("x"));
+    expect(held()).toEqual(draft("x"));
   });
 
   it("joins while a message of this page waits for a connection, and takes it out alone", async () => {
@@ -197,7 +212,7 @@ describe("a draft that another device writes too", () => {
     await flushAccountSync();
     await vi.advanceTimersByTimeAsync(10);
     expect(cached()).toEqual(draft("hello there", { sending: mark }));
-    expect(account.get(KEY)).toEqual(cached());
+    expect(held()).toEqual(cached());
   });
 
   it("takes in a draft whose sender is gone after a while", async () => {
@@ -208,7 +223,7 @@ describe("a draft that another device writes too", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(cached()).toEqual(draft("hello"));
     await vi.advanceTimersByTimeAsync(70_000);
-    expect(cached()?.text).toBe("hello you");
+    expect(cached()).toMatchObject({ text: "hello you" });
     stop();
   });
 
@@ -257,11 +272,10 @@ describe("a draft that another device writes too", () => {
     account.set(KEY, draft("one"));
     await startAccountSync("ann");
     const stop = watchDraft(CACHE, () => {});
-    /** What the other window does: it writes the draft, and where that edit began. */
+    /** What the other window does: it writes the draft, with where that edit began. */
     const otherWindow = (text: string, was: object) => {
-      store.setItem(CACHE, JSON.stringify(draft(text)));
-      const starts = { [KEY]: { was: JSON.stringify(was), tried: [] } };
-      store.setItem(syncPendingKey("ann"), JSON.stringify({ prefs: [], drafts: [KEY], starts }));
+      const begun = { was: JSON.stringify(was), tried: [], ended: {}, user: "ann" };
+      store.setItem(CACHE, JSON.stringify(draft(text, { unsaved: begun })));
     };
     elsewhere(draft("one two"));
     otherWindow("one two three", draft("one two"));
@@ -270,7 +284,7 @@ describe("a draft that another device writes too", () => {
     elsewhere(draft("zero one two"));
     await vi.advanceTimersByTimeAsync(DRAFT_READ_MS + 10);
     expect(cached()).toEqual(draft("zero one two three"));
-    expect(account.get(KEY)).toEqual(draft("zero one two three"));
+    expect(held()).toEqual(draft("zero one two three"));
     stop();
   });
 
@@ -280,15 +294,15 @@ describe("a draft that another device writes too", () => {
       await startAccountSync("ann");
       const stop = watchDraft(CACHE, () => {});
       type("alpha once");
-      // A window opened just now finds the edit written down, and saves it first.
-      const saved = JSON.parse(store.getItem(CACHE)!) as object;
-      store.removeItem(syncPendingKey("ann"));
-      if (isTold) elsewhere(saved);
-      else account.set(KEY, saved);
+      // A window opened just now finds the edit unsaved, and saves it first.
+      const saved = readCached(store.getItem(CACHE)).json!;
+      store.setItem(CACHE, saved);
+      if (isTold) elsewhere(JSON.parse(saved));
+      else account.set(KEY, JSON.parse(saved));
       syncedStorage.removeItem(CACHE);
       await flushAccountSync();
       await vi.advanceTimersByTimeAsync(5_000);
-      expect([cached(), account.get(KEY)]).toEqual([null, null]);
+      expect([cached(), held()]).toEqual([null, null]);
       stop();
     },
   );
@@ -297,47 +311,40 @@ describe("a draft that another device writes too", () => {
     await startAccountSync("ann");
     const stop = watchDraft(CACHE, () => {});
     syncedStorage.setItem(CACHE, JSON.stringify(draft("alpha once", { v: { laptop: 1 } })));
-    store.removeItem(syncPendingKey("ann"));
+    store.setItem(CACHE, readCached(store.getItem(CACHE)).json!);
     elsewhere(draft("alpha once and more", { v: { laptop: 1, phone: 1 } }));
     syncedStorage.removeItem(CACHE);
     await flushAccountSync();
     await vi.advanceTimersByTimeAsync(5_000);
     const left = (value: unknown) => (value as { text: string }).text.trim();
-    expect([left(cached()), left(account.get(KEY))]).toEqual(["and more", "and more"]);
+    expect([left(cached()), left(held())]).toEqual(["and more", "and more"]);
     stop();
   });
 
-  it("writes down where an edit begins before another window can see it", async () => {
+  it("says in the draft where its edit began, until the account has it", async () => {
     account.set(KEY, draft("one"));
     await startAccountSync("ann");
-    /** What is written down as the other windows are told of a change of the draft. */
-    const seen: unknown[] = [];
-    const journal = () => JSON.parse(store.getItem(syncPendingKey("ann")) ?? "{}") as Journal;
-    interface Journal {
-      starts?: Record<string, unknown>;
-    }
-    const { setItem, removeItem } = store;
-    const look = (key: string) => void (key === CACHE && seen.push(journal().starts?.[KEY]));
-    store.setItem = (key, value) => (look(key), setItem(key, value));
-    store.removeItem = (key) => (look(key), removeItem(key));
-    const began = { was: JSON.stringify(draft("one")), tried: [] };
     type("one two");
-    expect(seen.splice(0)).toEqual([began]);
+    expect(unsaved()).toMatchObject({ was: JSON.stringify(draft("one")), ended: {} });
     await flushAccountSync();
-    // Taken in from another device: the next edit begins at what the account holds.
+    expect(unsaved()).toBeUndefined();
+    // Taken in from another device: the edit goes on from what the account holds.
     account.set(KEY, draft("zero one two"));
     type("one two three");
     before = ({ method }) =>
       method === "PATCH" && saves() > 2 ? apiError(503, "unavailable") : undefined;
-    seen.splice(0);
     await flushAccountSync();
-    expect(seen).toEqual([{ was: JSON.stringify(draft("zero one two")), tried: [] }]);
+    expect(cached()).toEqual(draft("zero one two three"));
+    expect(unsaved()).toMatchObject({ was: JSON.stringify(draft("zero one two")) });
+    // Emptied without a connection: that stays to be told as well, with the writers it ends.
+    before = ({ method }) => (method === "PATCH" ? apiError(503, "unavailable") : undefined);
+    syncedStorage.removeItem(CACHE);
+    expect(cached()).toBeNull();
+    expect(Object.keys(unsaved()!.ended)).not.toEqual([]);
     before = () => undefined;
     await flushAccountSync();
-    const now = JSON.stringify(cached());
-    seen.splice(0);
-    syncedStorage.removeItem(CACHE);
-    expect(seen[0]).toEqual({ was: now, tried: [] });
+    expect(store.getItem(CACHE)).toBeNull();
+    expect(held()).toBeNull();
   });
 
   it("takes no answer for new that is older than a save made meanwhile", async () => {
@@ -354,7 +361,7 @@ describe("a draft that another device writes too", () => {
     expect(cached()).toEqual(draft("one two three"));
     await vi.advanceTimersByTimeAsync(10_000);
     expect(cached()).toEqual(draft("one two three"));
-    expect(account.get(KEY)).toEqual(draft("one two three"));
+    expect(held()).toEqual(draft("one two three"));
     stop();
   });
 
@@ -375,7 +382,7 @@ describe("a draft that another device writes too", () => {
     after = () => (loses && next() < 0.2 ? apiError(502, "bad_gateway") : undefined);
 
     let [box, caret] = ["", 0];
-    const read = () => store.getItem(CACHE);
+    const read = () => syncedStorage.getItem(CACHE);
     const write = (value: object) => syncedStorage.setItem(CACHE, JSON.stringify(value));
     const slot = new BoxDraft<{ text?: string }>({ read, write }, {});
     const show: ShowText = (text, place) => {
@@ -428,7 +435,7 @@ describe("a draft that another device writes too", () => {
     const words = [...Array(24).keys()].flatMap((i) => [word("a", i).trim(), word("b", i).trim()]);
     const found = chinese ? (box.match(/[甲乙].，/gu) ?? []) : box.split(/\s+/).filter(Boolean);
     expect(found.toSorted()).toEqual(words.toSorted());
-    expect([there.box, cached()?.text]).toEqual([box, box]);
+    expect([there.box, cached()]).toMatchObject([box, { text: box }]);
     expect(fetch.requests.length - calm).toBe(0);
   };
   it.each(Array.from({ length: 120 }, (_, seed) => seed))(
@@ -442,8 +449,8 @@ describe("a draft that another device writes too", () => {
     account.set(KEY, draft("words from A"));
     type("x");
     await flushAccountSync();
-    expect(account.get(KEY)).toEqual(draft("x"));
-    expect(store.getItem(syncPendingKey("ann"))).toBeNull();
+    expect(held()).toEqual(draft("x"));
+    expect(unsaved()).toBeUndefined();
   });
 });
 

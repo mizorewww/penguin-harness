@@ -12,10 +12,11 @@
  * what the other window had seen: words that one never saw were not taken away.
  *
  * An emptied draft has ended, and the empty box is remembered as such a state: words written after
- * it are compared with nothing, though the old draft may have had the same ones.
+ * it are compared with nothing, though the old draft may have had the same ones. The store says of
+ * a draft that it was emptied elsewhere (cache.ts `emptiedOf`), or the page that shows it does.
  */
 import { emptiedOf } from "./cache";
-import { fieldsOf, joinBox, type Fields } from "./join-drafts";
+import { contentOf, fieldsOf, joinBox, type Fields } from "./join-drafts";
 import { commonWords, type Place } from "./join-text";
 import {
   Writer,
@@ -42,16 +43,8 @@ export type ShowText = (text: string, place: Place) => boolean;
 /** Earlier states of a box that another window may still answer. */
 const REMEMBERED = 50;
 
-/** A draft as one text, however its fields are ordered, without its versions. */
-const contentOf = (draft: object): string =>
-  JSON.stringify(
-    Object.entries(draft)
-      .filter(([name, value]) => name !== "v" && value !== undefined && value !== "")
-      .sort(([a], [b]) => (a < b ? -1 : 1)),
-  );
-
 export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
-  /** The stored draft when it was last compared. */
+  /** What was stored when it was last compared: a draft, or that it was emptied. */
   private stored: string | null;
   /** Words from elsewhere are stored that the box has not been given. */
   private owes = false;
@@ -80,14 +73,8 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     /** The box's own draft as it opens. */
     seen: T,
   ) {
-    this.stored = this.read();
+    this.stored = slot.read();
     this.states = [{ seen, v: versionsOf(seen) ?? {} }];
-  }
-
-  /** The stored draft; one that another window is emptying at this moment is gone already. */
-  private read(): string | null {
-    const stored = this.slot.read();
-    return emptiedOf(stored) === false ? stored : null;
   }
 
   /** The box's own draft as the one who wrote `theirs` had seen it. */
@@ -118,11 +105,14 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     replaced?: string | null,
   ): T | null {
     const now = this.states.at(-1)!;
-    const stored = this.read();
-    const isGone = stored === null && gone !== false;
+    const found = this.slot.read();
+    const emptied = emptiedOf(found);
+    const stored = emptied === false ? found : null;
+    const went = emptied !== false && found !== this.stored ? emptied : gone;
+    const isGone = stored === null && went !== false;
     const theirs = (stored !== null ? fieldsOf(JSON.parse(stored)) : isGone ? {} : now.seen) as T;
     const isNew = isGone || (stored !== null && stored !== this.stored);
-    const named = versionsOf(isGone ? { v: gone } : theirs);
+    const named = versionsOf(isGone ? { v: went } : theirs);
     const { draft, place } = joinBox(
       // The account's draft followed on the very one this box was compared with: it knew that.
       (isNew && replaced !== this.stored ? this.seenBy(theirs, named) : now.seen) as Fields,
@@ -140,22 +130,23 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
       v = this.writer.next(v);
       this.slot.write({ ...joined, v }, isGone);
     }
-    const after = this.read();
+    const written = this.slot.read();
+    const after = emptiedOf(written) === false ? written : null;
     // Not stored, for want of room or because the browser keeps nothing: compared again next time.
     this.landed = (after === null ? "" : ((JSON.parse(after) as T).text ?? "")) === text;
     if (!this.landed) return null;
-    if (isGone || stored !== this.stored) this.owes = true;
-    this.stored = after;
+    if (isNew) this.owes = true;
+    this.stored = written;
     const isShown = text === (mine.text ?? "") || (this.owes && show(text, place));
     if (isShown) this.owes = false;
     const taken = Object.fromEntries(TAKEN.map((name) => [name, draft[name]]));
     const seen = isShown ? { ...mine, ...taken } : mine;
-    const hasEnded = isGone || (after === null && (now.seen.text ?? "") !== "");
+    const hasEnded = isGone || (after === null && Object.values(now.v).some((write) => write > 0));
     // One who has seen only that, and none of what this box adds to it, is compared with that.
     if (isNew && !isGone && isShown && named !== undefined)
       this.states.push({ seen: theirs, v: named });
     if (hasEnded) this.states.push({ seen: isShown ? ({} as T) : now.seen, v: ended });
-    if (after !== null) this.states.push({ seen, v });
+    if (after !== null) this.states.push({ seen, v: versionsOf(JSON.parse(after)) ?? v });
     // The first one stays: whatever this box wrote came after it.
     if (this.states.length > REMEMBERED) this.states.splice(1, 1);
     return isShown ? seen : null;

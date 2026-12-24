@@ -212,6 +212,8 @@ export interface DraftsResponse {
   drafts: Record<string, unknown>;
   /** The ones emptied last: sent or deleted, and not dropped to make room. */
   emptied?: string[];
+  /** The writers whose words were sent or emptied, by draft (draft-versions.ts). */
+  ended?: Record<string, Record<string, number>>;
 }
 
 /**
@@ -222,16 +224,23 @@ export interface DraftsResponse {
  * `known` names, by key, the states of the draft this page has seen, as their `draftMark`. A draft
  * the account holds in another state is left as it is and comes back in `held`, for the page to
  * join its own words to. A key without `known` is written whatever is stored.
+ *
+ * `ended` names the draft's writers that ended with this edit. With it the server compares what the
+ * two drafts contain (draft-versions.ts `judgeSave`): one that contains the stored one replaces it,
+ * and one with words that were sent comes back in `held`, whatever it knew.
  */
 export interface DraftsPatchRequest {
   drafts: Record<string, unknown>;
   known?: Record<string, string[]>;
+  ended?: Record<string, Record<string, number>>;
 }
 
 /** What a patch with `known` answers; one without answers 204. */
 export interface DraftsPatchResponse {
   /** The drafts that were not written, with what the account holds; null for an emptied one. */
   held: Record<string, unknown>;
+  /** The writers that have ended in those. */
+  ended?: Record<string, Record<string, number>>;
 }
 
 /** GET /api/me/background-image. */
@@ -755,9 +764,11 @@ export function meRoutes(deps: MeRouteDeps): Hono<AppEnv> {
   app.get("/drafts", (c) => {
     const drafts: Record<string, unknown> = {};
     const emptied: string[] = [];
+    const ended: Record<string, Record<string, number>> = {};
     const only = c.req.query("key");
     for (const row of deps.draftsRepo.list(c.var.user.userId)) {
       if (only !== undefined && row.key !== only) continue;
+      if (row.endedJson !== null) ended[row.key] = JSON.parse(row.endedJson);
       if (row.valueJson === null) {
         emptied.push(row.key);
         continue;
@@ -768,7 +779,7 @@ export function meRoutes(deps: MeRouteDeps): Hono<AppEnv> {
         // Never written by this route (it stores JSON.stringify's output): a hand-edited row.
       }
     }
-    return c.json({ drafts, emptied } satisfies DraftsResponse);
+    return c.json({ drafts, emptied, ended } satisfies DraftsResponse);
   });
 
   /** Writes and removes drafts together; past the account's bound, its oldest other drafts go. */
@@ -784,6 +795,11 @@ export function meRoutes(deps: MeRouteDeps): Hono<AppEnv> {
     const parsed = (json: string | null): unknown => (json === null ? null : JSON.parse(json));
     return c.json({
       held: Object.fromEntries(held.map(({ key, valueJson }) => [key, parsed(valueJson)])),
+      ended: Object.fromEntries(
+        held.flatMap(({ key, endedJson }) =>
+          endedJson === null ? [] : [[key, JSON.parse(endedJson)]],
+        ),
+      ),
     } satisfies DraftsPatchResponse);
   });
 

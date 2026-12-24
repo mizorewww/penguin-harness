@@ -105,8 +105,8 @@ curl -H "Authorization: Bearer $(cat ~/.penguin/data/api-token)" \
 | PUT | `/api/me/profile` | 设置头像和昵称：`{displayName?, avatar?}` → `{user}` |
 | GET | `/api/me/prefs` | 读取 UI 偏好 |
 | PUT | `/api/me/prefs` | 写入 UI 偏好（浅合并）；拒绝 `browserBackend`（`400`），它经由 [`PUT /api/builtin-browser/backend`](#agent-浏览器) 选择；同样拒绝 `backgroundImageId`，它只由背景图片接口写入 |
-| GET | `/api/me/drafts` | 你尚未发送的草稿：`{drafts: {<kind>:<id>: value}, emptied}`；`emptied` 列出最近已发送或已清空的草稿。加 `?key=` 只读取其中一条 |
-| PATCH | `/api/me/drafts` | 按键写入草稿，值为 `null` 即删除：`{drafts, known?}`，每次至多 50 条；返回 `204`。`known` 按键列出客户端见过的各个状态的标记；带上它时，内容已是其他状态的草稿保持不变，并返回 `200` 与 `{held}`，即这些草稿现有的内容（已清空的为 `null`），由客户端把自己的文字并入后再写。标记是对草稿的 JSON 文本求 `draftMark` 的结果，空字符串表示没有草稿 |
+| GET | `/api/me/drafts` | 你尚未发送的草稿：`{drafts: {<kind>:<id>: value}, emptied, ended}`；`emptied` 列出最近已发送或已清空的草稿，`ended` 按草稿列出文字随之离开的写入者。加 `?key=` 只读取其中一条 |
+| PATCH | `/api/me/drafts` | 按键写入草稿，值为 `null` 即删除：`{drafts, known?, ended?}`，每次至多 50 条；返回 `204`。`known` 按键列出客户端见过的各个状态的标记；带上它时，内容已是其他状态的草稿保持不变，并返回 `200` 与 `{held}`，即这些草稿现有的内容（已清空的为 `null`），由客户端把自己的文字并入后再写。标记是对草稿的 JSON 文本求 `draftMark` 的结果，空字符串表示没有草稿。草稿可以在 `v` 中列出写入者，以及各自最后一次写入的序号。`ended` 按键列出文字随这次编辑发送或清空的写入者（`{<写入者>: -<最后一次写入>}`，至多 50 个）；带上它时，服务器也接受 `v` 已包含现存草稿的写入，拒绝含有已结束写入者的草稿，并在返回中加上 `ended` |
 | GET | `/api/me/background-image` | 你的背景图片：`{image, imageId}`，没有时两者都为 `null` |
 | PUT | `/api/me/background-image` | 设置背景图片（不超过 1 MiB 的 PNG、JPEG 或 WebP data URL），传 `null` 即移除：`{image}` → `{imageId}` |
 | GET | `/api/me/archived-sessions/groups` | [设置 › 已归档对话](/settings#已归档对话)的分组：`?q=&source=&projectId=&servers=` → `{groups, total, asOf}` |

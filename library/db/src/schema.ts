@@ -206,6 +206,13 @@ CREATE TABLE IF NOT EXISTS user_drafts ( -- a user's unsent drafts (composer tex
 );
 CREATE INDEX IF NOT EXISTS idx_user_drafts_session ON user_drafts(session_id);
 CREATE INDEX IF NOT EXISTS idx_user_drafts_project ON user_drafts(project_id);
+CREATE TABLE IF NOT EXISTS user_draft_ends ( -- who wrote the words of a draft that were sent or emptied since, so that no late save brings them back; apart from user_drafts, whose rows an earlier build reads as they are; goes with its draft
+  user_id    TEXT NOT NULL,
+  draft_key  TEXT NOT NULL,
+  ended_json TEXT NOT NULL,                   -- {writer: -last write}, the ones that ended last (ENDED_MAX)
+  PRIMARY KEY (user_id, draft_key),
+  FOREIGN KEY (user_id, draft_key) REFERENCES user_drafts(user_id, draft_key) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS user_background_images ( -- the custom background image of a user's appearance settings, apart from ui_prefs so the megabyte it may hold is read only by the one route that serves it
   user_id    TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
   image      TEXT NOT NULL,                   -- data URL (image/png|jpeg|webp, <= BACKGROUND_IMAGE_MAX_CHARS characters)
