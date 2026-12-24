@@ -117,8 +117,8 @@ function reached(json: string | null, theirs: AccountDraft): boolean {
  *
  * Words are compared by the last state that both sides had. A save can have got through and its
  * answer not; of those only the first and the last are remembered (`Unsaved.tried`), and only
- * {@link ENDED_MAX} writers that ended. Beyond that, words that were sent can come back once. None
- * are lost for it.
+ * {@link ENDED_MAX} writers that ended. Beyond that, words that were sent can come back once, and so
+ * they can when two devices send the same draft within the second. None are lost for it.
  */
 export function reconcile(
   key: string,

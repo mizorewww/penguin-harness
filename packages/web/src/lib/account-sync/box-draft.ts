@@ -98,8 +98,9 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
    * Stores `mine`, the box's draft as it is now, together with what was written elsewhere, and
    * gives the box those words. Returns the draft the page holds then, and null while its words
    * differ from the stored ones. `gone`: the stored draft was sent or emptied elsewhere, with these
-   * versions if known; one that is only missing had no room or lost its conversation, and costs the
-   * box nothing. `replaced`: what stood in the store before the account's draft was put there.
+   * versions if known; of one that is there, writers that ended. One that is only missing had no
+   * room or lost its conversation, and costs the box nothing. `replaced`: what stood in the store
+   * before the account's draft was put there.
    */
   save(
     mine: T,
@@ -121,7 +122,13 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     // All that the box showed then had gone: whoever wrote since, those words are not added again.
     const wasEmptied = this.owes && !(last as T).text;
     const isNew = isGone || (stored !== null && stored !== this.stored);
-    const named = versionsOf(isGone ? { v: went } : theirs);
+    // Writers of this box can be over without the stored draft saying so: claimed again, they would
+    // be refused again.
+    const isOver = ([name]: [string, number]) => name in now.v && stored !== null;
+    const over = Object.fromEntries(Object.entries(gone).filter(isOver));
+    const own = bothVersions(now.v, over);
+    const names = versionsOf(isGone ? { v: went } : theirs);
+    const named = names && bothVersions(names, over);
     // The account's draft followed on the very one this box was compared with. A page that names its
     // writers knew that one then.
     const isNext = named !== undefined && replaced === this.stored;
@@ -132,13 +139,13 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     );
     const joined = draft as unknown as T;
     const text = joined.text ?? "";
-    let v = bothVersions(wasEmptied ? endedVersions(now.v) : now.v, named);
+    let v = bothVersions(wasEmptied ? endedVersions(own) : own, named);
     // Emptied by a page that names nobody: the words that stay here are still the same writers'.
     const isUnsure = isGone && named === undefined && liveOf(now.v).length > 0;
     if (isGone && !isUnsure) v = endedVersions(v);
     const ended = endedVersions(v);
     // Another window's text without this box's last words is written again with them.
-    const isWhole = named !== undefined && contains(named, now.v);
+    const isWhole = named !== undefined && contains(named, own);
     if (stored === null || (isNew && !isWhole) || contentOf(joined) !== contentOf(theirs)) {
       v = this.writer.next(v);
       this.slot.write({ ...joined, v }, isGone);

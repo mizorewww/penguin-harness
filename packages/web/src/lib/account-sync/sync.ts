@@ -459,7 +459,7 @@ function takeIn(s: SyncState, key: string, theirs: AccountDraft): void {
     schedule(s, 0);
   }
   store(cacheKey, joined);
-  if (joined.json !== before) tellOfAccount(key, cacheKey, before, joined.json);
+  if (joined.json !== before) tellOfAccount(key, cacheKey, before, joined.json, theirs.ended);
 }
 
 // ------------------------------------------------------------------ changed elsewhere
@@ -469,7 +469,10 @@ export interface DraftChange {
   from: "account" | "window";
   /** What the cache held until then. */
   before: string | null;
-  /** Its words were sent or deleted, and nothing of it is left: the versions that went, if known. */
+  /**
+   * Its words were sent or deleted, and nothing of it is left: the versions that went, if known. Of
+   * a draft that is there: the writers whose words are over, which it need not name itself.
+   */
   gone: Versions | boolean;
 }
 
@@ -479,9 +482,10 @@ function tellOfAccount(
   cacheKey: string,
   before: string | null,
   json: string | null,
+  ended: Versions = {},
   isUnnamed = false,
 ): void {
-  const gone = json === null && (isUnnamed || (storedVersions(before) ?? true));
+  const gone = json !== null ? ended : isUnnamed || (storedVersions(before) ?? true);
   tellWatchers(key, cacheKey, { from: "account", before, gone });
 }
 
@@ -573,7 +577,7 @@ async function readBehind(s: SyncState): Promise<void> {
     store(cacheKey, { json });
     // Emptied by a page that names nobody: whose words those were, the box knows better.
     const isOver = haveAllEnded(storedVersions(before), answer.ended?.[key]);
-    tellOfAccount(key, cacheKey, before, json, json === null && !isOver);
+    tellOfAccount(key, cacheKey, before, json, answer.ended?.[key], !isOver);
   }
   if (isWaiting && s.readTimer === null) readSoon(s, RETRY_MS[0]);
 }
