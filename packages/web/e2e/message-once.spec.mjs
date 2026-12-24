@@ -357,29 +357,43 @@ for (const lost of ["answer", "call"]) {
   });
 }
 
-test("a first message sent from two windows begins one conversation", async ({ page, context }) => {
-  const project = await mockProject(page, "oncehome");
-  await page.goto("/chat/new");
-  await expect(composer(page)).toBeFocused();
-  await write(page, "alpha once");
-  // Written to storage a moment after the last key.
-  await expect
-    .poll(() => page.evaluate(() => JSON.stringify({ ...localStorage }).includes("alpha once")))
-    .toBe(true);
-  const other = await context.newPage();
-  await other.goto("/chat/new");
-  await expect(composer(other)).toHaveValue("alpha once");
+// The second window hears of the first one's message at once and empties its box. One that has not
+// heard yet still holds the words, and its Enter goes to the conversation that has begun.
+for (const hears of [true, false]) {
+  const name = hears ? "leaves the other window's box" : "from two windows begins one conversation";
+  test(`a first message sent ${name}`, async ({ page, context }) => {
+    const project = await mockProject(page, `oncehome${hears}`);
+    await page.goto("/chat/new");
+    await expect(composer(page)).toBeFocused();
+    await write(page, "alpha once");
+    // Written to storage a moment after the last key.
+    await expect
+      .poll(() => page.evaluate(() => JSON.stringify({ ...localStorage }).includes("alpha once")))
+      .toBe(true);
+    const other = await context.newPage();
+    if (!hears) {
+      await other.addInitScript(() => {
+        window.addEventListener("storage", (event) => event.stopImmediatePropagation(), true);
+      });
+    }
+    await other.goto("/chat/new");
+    await expect(composer(other)).toHaveValue("alpha once");
 
-  await page.bringToFront();
-  await page.keyboard.press("Enter");
-  await page.waitForURL(/\/chat\/session-/);
-  await expect(sentMessages(page)).toHaveText("alpha once");
+    await page.bringToFront();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/chat\/session-/);
+    await expect(sentMessages(page)).toHaveText("alpha once");
 
-  await composer(other).press("Enter");
-  await other.waitForURL(page.url());
-  await expect(sentMessages(other)).toHaveText("alpha once");
-  await expect.poll(async () => (await sessionsOf(page, project)).length).toBe(1);
-});
+    if (hears) await expect(composer(other)).toHaveValue("");
+    await composer(other).press("Enter");
+    if (hears) await expect(other).toHaveURL(/\/chat\/new$/);
+    else {
+      await other.waitForURL(page.url());
+      await expect(sentMessages(other)).toHaveText("alpha once");
+    }
+    await expect.poll(async () => (await sessionsOf(page, project)).length).toBe(1);
+  });
+}
 
 test("a first message that was refused goes into a Session of its own", async ({ page }) => {
   const project = await mockProject(page, "oncerefused");
