@@ -24,6 +24,7 @@ export {
   holdsWrites,
   versionsOf,
   type Versions,
+  liveOf,
 } from "@prismshadow/penguin-server/api";
 
 /** Pages a draft remembers: the ones that wrote it last. */

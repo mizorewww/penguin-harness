@@ -215,8 +215,20 @@ function bothAt(theirs: string, mine: string, mineFirst: boolean): [text: string
   return [first + line + next, mineFirst ? 0 : first.length + line.length - skipped];
 }
 
+/**
+ * Whether `text` stands in `now` in one piece, at the start or after a space. The same words one by
+ * one say nothing: they can be another person's, and every character of a Chinese text is one.
+ */
+export function standsIn(text: string, now: string): boolean {
+  const [part, whole] = [text, now].map((side) => ` ${side.replace(/\s/g, " ")}`) as [
+    string,
+    string,
+  ];
+  return text !== "" && whole.includes(part);
+}
+
 /** The words that `a` and `b` have in common, in order. */
-export function commonWords(a: string, b: string): string {
+function commonWords(a: string, b: string): string {
   let text = "";
   let read = 0;
   for (const { from, to } of editsOf(a, b)) {

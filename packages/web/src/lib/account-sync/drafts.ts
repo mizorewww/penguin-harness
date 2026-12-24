@@ -22,7 +22,7 @@ import {
   type Unsaved,
 } from "./cache";
 import { contentOf, fieldsOf, isSending, joinDrafts, kindOf, textOf } from "./join-drafts";
-import { commonWords } from "./join-text";
+import { standsIn } from "./join-text";
 import { allEnded, haveAllEnded, holdsWrites, versionsOf, type Versions } from "./versions";
 
 interface DraftFamily {
@@ -97,11 +97,9 @@ const sendingOf = (value: unknown): unknown => fieldsOf(value).sending;
 function reached(json: string | null, theirs: AccountDraft): boolean {
   if (json === theirs.json) return true;
   const [live, held] = [liveOf(storedVersions(json)), storedVersions(theirs.json)];
-  // A page that names no writers wrote the account's: what it has all words of, it went on from.
-  if (json !== null && theirs.json !== null && held === undefined) {
-    const words = textOf(valueOf(json));
-    return words !== "" && commonWords(words, textOf(valueOf(theirs.json))) === words;
-  }
+  // A page that names no writers wrote the account's: a text that stands in it is one it went on from.
+  if (json !== null && theirs.json !== null && held === undefined)
+    return standsIn(textOf(valueOf(json)), textOf(valueOf(theirs.json)));
   const last = (name: string) =>
     Math.max(...[held, theirs.ended].map((side) => Math.abs(side?.[name] ?? 0)));
   return live.length > 0 && live.every(([name, write]) => last(name) >= write);
@@ -153,19 +151,17 @@ export function reconcile(
   if (isSending(their) && !waited && !isOver) return undefined;
   // An answer from before that state, or a draft that was dropped since: nothing of it was taken away.
   const isUnnamed = liveOf(storedVersions(was)).length === 0;
-  const base =
-    [...(isUnnamed ? [] : [was]), ...tried].findLast((json) => reached(json, theirs)) ??
-    (isUnnamed ? was : null);
-  const joined = joinDrafts(
-    kind,
-    valueOf(base),
-    asSide(their, theirs.ended, all),
-    asSide(my, ended, all),
-  );
+  const got = [...(isUnnamed ? [] : [was]), ...tried].findLast((json) => reached(json, theirs));
+  let base = valueOf(got ?? (isUnnamed ? was : null));
+  // Of a page that names nobody only the words say what it had: not that it saw the other fields.
+  if (got && got !== theirs.json && storedVersions(theirs.json) === undefined)
+    base = { ...fieldsOf(base), sending: sendingOf(valueOf(was)) };
+  const joined = joinDrafts(kind, base, asSide(their, theirs.ended, all), asSide(my, ended, all));
   const next = settleVersions(joined === null ? null : JSON.stringify(joined), theirs.json, all);
   const isTheirs =
     joined !== null &&
     contentOf(fieldsOf(joined)) === contentOf(fieldsOf(their)) &&
+    JSON.stringify(sendingOf(joined)) === JSON.stringify(sendingOf(their)) &&
     liveOf(storedVersions(next.json)).every(([name]) => name in (versionsOf(their) ?? {}));
   return settled(isTheirs ? theirs.json : next.json, next.ended);
 }
@@ -185,6 +181,8 @@ export interface DraftsPlan {
  * - A draft with an edit the account has not acknowledged keeps the cached text and goes up again.
  *   If the account's was changed elsewhere since that edit began, both are joined first
  *   ({@link reconcile}), so the box opens with the words of both.
+ * - A draft that the account took, and holds no more without saying that its writers ended, was
+ *   written over by a page of an earlier version: its words stay beside that page's.
  * - Otherwise the account wins: its drafts are cached, and a cached draft it does not hold was
  *   sent or deleted elsewhere, so it goes — unless `importing` (this browser has never handed
  *   this account its drafts), in which case it goes up instead, once. Form answers are left out
@@ -211,18 +209,21 @@ export function planDrafts(
   for (const [key, cacheKey] of new Map([...held, ...drafts] as Array<[string, string]>)) {
     if (!key || !cacheKey) continue;
     const text = cached.get(cacheKey) ?? null;
-    const { json: mine, unsaved } = readCached(text);
+    const { json: mine, unsaved: edited } = readCached(text);
     const isEmptied = emptied.includes(key);
     const json = Object.hasOwn(account, key) ? JSON.stringify(account[key]) : null;
+    // One that the account knows nothing of was dropped, or has never been there.
+    const isThere = json !== null || isEmptied;
+    const theirs = { json, ended: ended[key] ?? {} };
+    const isNamed = liveOf(storedVersions(mine)).length > 0;
+    const isOverwritten = !edited && isThere && isNamed && !reached(mine, theirs);
+    const unsaved = isOverwritten ? newHere(userId) : edited;
     if (isNewer(cacheKey)) {
       plan.behind.push(key);
       if (unsaved?.user === userId) plan.upload.push(key);
     } else if (unsaved?.user === userId) {
-      // One that the account knows nothing of was dropped, or has never been there.
-      const isThere = json !== null || isEmptied;
-      const theirs = { json, ended: ended[key] ?? {} };
       const next = isThere ? reconcile(key, { json: mine, unsaved }, theirs) : undefined;
-      if (next !== undefined && (next.json !== mine || next.unsaved?.was !== unsaved.was))
+      if (next !== undefined && (next.json !== mine || next.unsaved?.was !== edited?.was))
         plan.cache.push([cacheKey, next, isEmptied]);
       if (next === undefined || next.unsaved) plan.upload.push(key);
     } else if (json === null && importing && mine !== null && !key.startsWith("a2ui:")) {

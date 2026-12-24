@@ -17,12 +17,13 @@
  */
 import { emptiedOf } from "./cache";
 import { contentOf, fieldsOf, joinBox, type Fields } from "./join-drafts";
-import { commonWords, type Place } from "./join-text";
+import { standsIn, type Place } from "./join-text";
 import {
   Writer,
   bothVersions,
   contains,
   endedVersions,
+  liveOf,
   versionsOf,
   type Versions,
 } from "./versions";
@@ -50,7 +51,7 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
   private owes = false;
   private landed = true;
   /** The box's own draft whenever it was compared, and what was in it: the last one is now. */
-  private readonly states: Array<{ seen: T; v: Versions }>;
+  private readonly states: Array<{ seen: T; v?: Versions }>;
   private readonly writer = new Writer();
 
   /** Whether the last save is stored: a browser can be full, or keep nothing. */
@@ -81,14 +82,15 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
   private seenBy(theirs: T, versions: Versions | undefined): T {
     const now = this.states.at(-1)!.seen;
     if (versions !== undefined) {
-      const then = this.states.findLast(({ v }) => contains(versions, v)) ?? this.states[0]!;
+      const then = this.states.findLast(({ v }) => v && contains(versions, v)) ?? this.states[0]!;
       return { ...then.seen, v: then.v };
     }
-    // A page that knows of no versions may have written over words it never saw: what it lacks was
-    // not taken away. An empty draft was sent or cleared, and so was one that has another name now.
-    const { text = "", id } = theirs;
-    if (text === "" || (id !== undefined && now.id !== undefined && id !== now.id)) return now;
-    return { ...now, text: commonWords(now.text ?? "", text) };
+    // A page that knows of no versions may have written over words it never saw, or emptied them: what
+    // it lacks was not taken away, unless nobody stands for it. Such words can be its own.
+    const { text = "" } = theirs;
+    if (text === "")
+      return this.states.findLast(({ v }) => liveOf(v).length === 0)?.seen ?? ({} as T);
+    return this.states.findLast(({ seen }) => standsIn(seen.text ?? "", text))?.seen ?? ({} as T);
   }
 
   /**
@@ -119,11 +121,11 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     const wasEmptied = this.owes && !(last as T).text;
     const isNew = isGone || (stored !== null && stored !== this.stored);
     const named = versionsOf(isGone ? { v: went } : theirs);
+    // The account's draft followed on the very one this box was compared with. A page that names its
+    // writers knew that one then.
+    const isNext = named !== undefined && replaced === this.stored;
     const { draft, place } = joinBox(
-      // The account's draft followed on the very one this box was compared with: it knew that.
-      (isNew && !wasEmptied && replaced !== this.stored
-        ? this.seenBy(theirs, named)
-        : now.seen) as Fields,
+      (isNew && !wasEmptied && !isNext ? this.seenBy(theirs, named) : now.seen) as Fields,
       theirs as Fields,
       { ...mine, v: now.v } as Fields,
     );
@@ -149,10 +151,10 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     if (isShown) this.owes = false;
     const taken = Object.fromEntries(TAKEN.map((name) => [name, draft[name]]));
     const seen = isShown ? { ...mine, ...taken } : mine;
-    const hasEnded = isGone || (after === null && Object.values(now.v).some((write) => write > 0));
+    const hadWords = Boolean(now.seen.text) || liveOf(now.v).length > 0;
+    const hasEnded = isGone || (after === null && hadWords);
     // One who has seen only that, and none of what this box adds to it, is compared with that.
-    if (isNew && !isGone && isShown && named !== undefined)
-      this.states.push({ seen: theirs, v: named });
+    if (isNew && !isGone && isShown) this.states.push({ seen: theirs, v: named });
     // A box that still shows the words has not ended: it is compared with them again.
     if (hasEnded && isShown) this.states.push({ seen: {} as T, v: ended });
     if (after !== null) this.states.push({ seen, v: versionsOf(JSON.parse(after)) ?? v });

@@ -219,6 +219,11 @@ function writeJournal(s: SyncState): void {
   );
 }
 
+/** A page of an earlier version may have written the draft that is about to change here. */
+function adoptEdits(s: SyncState): void {
+  if (readJournal(s.userId).drafts.length > 0) writeJournal(s);
+}
+
 const cachedDraft = (cacheKey: string): CachedDraft => readCached(rawGet(cacheKey));
 
 /** Writes a draft into the cache, not as an edit. */
@@ -256,8 +261,7 @@ function onCachedWrite(key: string, isOver: boolean): void {
   if (state === null) return;
   const draftKey = accountKeyOf(key, state.userId);
   if (draftKey === null) return;
-  // A page of an earlier version may have written the draft that this edit goes on from.
-  if (readJournal(state.userId).drafts.length > 0) writeJournal(state);
+  adoptEdits(state);
   state.drafts.add(draftKey);
   state.touched.add(key);
   state.putOff.delete(draftKey);
@@ -470,8 +474,14 @@ export interface DraftChange {
 }
 
 /** The account's draft `key` took the place of `before` in the cache. */
-function tellOfAccount(key: string, cacheKey: string, before: string | null, json: string | null) {
-  const gone = json === null && (storedVersions(before) ?? true);
+function tellOfAccount(
+  key: string,
+  cacheKey: string,
+  before: string | null,
+  json: string | null,
+  isUnnamed = false,
+): void {
+  const gone = json === null && (isUnnamed || (storedVersions(before) ?? true));
   tellWatchers(key, cacheKey, { from: "account", before, gone });
 }
 
@@ -549,6 +559,7 @@ async function readBehind(s: SyncState): Promise<void> {
       }
     }
     s.putOff.delete(key);
+    adoptEdits(s);
     const json = value === undefined ? null : JSON.stringify(value);
     const { json: before, unsaved } = cachedDraft(cacheKey);
     if (unsaved !== undefined) {
@@ -559,7 +570,9 @@ async function readBehind(s: SyncState): Promise<void> {
     }
     if (before === json) continue;
     store(cacheKey, { json });
-    tellOfAccount(key, cacheKey, before, json);
+    // Emptied by a page that names nobody: whose words those were, the box knows better.
+    const isOver = haveAllEnded(storedVersions(before), answer.ended?.[key]);
+    tellOfAccount(key, cacheKey, before, json, json === null && !isOver);
   }
   if (isWaiting && s.readTimer === null) readSoon(s, RETRY_MS[0]);
 }
@@ -578,8 +591,10 @@ function onUserEvent(event: ServerEvent): void {
       if (cacheKey === null) continue;
       const { json, unsaved } = cachedDraft(cacheKey);
       const isAsked = s.asked === key || s.asked === "all";
-      // This page's own save, or another window's of this browser.
-      const known = [json, ...(unsaved ? [unsaved.was, ...unsaved.tried] : [])];
+      // This page's own save, or another window's of this browser. Once one is on its way, the
+      // state from before it is a change as well.
+      const { was = json, tried = [] } = unsaved ?? {};
+      const known = [json, ...(tried.length > 0 ? tried : [was])];
       if (!isAsked && known.some((state) => draftMark(state) === mark)) continue;
       if (s.drafts.has(key) && s.putOff.delete(key)) schedule(s, 0);
       s.behind.set(key, mark);
@@ -595,8 +610,9 @@ function onOtherWindow({ key: cacheKey, oldValue, newValue }: StorageEvent): voi
   if (state === null || cacheKey === null) return;
   state.touched.add(cacheKey);
   const key = accountKeyOf(cacheKey, state.userId);
-  if (key === null || newValue === null || !watchers.has(cacheKey)) return;
+  if (key === null || !watchers.has(cacheKey)) return;
   const gone = emptiedOf(newValue);
+  // Only taken out of the cache, as a page of an earlier version does: the box stores it again.
   const [{ json: before }, { json }] = [readCached(oldValue), readCached(newValue)];
   // What the account has heard of it is nothing to a box.
   if (gone === false && json === before) return;

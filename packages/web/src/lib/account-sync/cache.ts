@@ -91,14 +91,19 @@ const isRecord = (json: string): boolean =>
 // Inside a draft's own strings the quotes are escaped, so that no text can read like it.
 const UNSAVED = '"unsaved":{"was":';
 
-/** The draft's text as it is stored, without what is said about it. */
+/**
+ * The draft's text as it is stored, without what is said about it. A page of an earlier version can
+ * have added fields behind that, or have sent it to the account along with the draft.
+ */
 function split(stored: string): [json: string, unsaved?: Unsaved] {
-  const at = stored.indexOf(UNSAVED);
-  if (at < 0) return [stored];
-  const isList = stored.startsWith("[");
-  const json = stored.slice(0, isList ? at - 1 : at).replace(/,$/, "") + (isList ? "]" : "}");
-  const unsaved = stored.slice(at + UNSAVED.indexOf("{"), isList ? -2 : -1);
-  return [json, JSON.parse(unsaved) as Unsaved];
+  if (!stored.includes(UNSAVED)) return [stored];
+  const value = JSON.parse(stored) as Fields | Fields[];
+  if (Array.isArray(value)) {
+    const left = value.filter((entry) => entry.unsaved === undefined);
+    return [JSON.stringify(left), value.find((entry) => entry.unsaved)?.unsaved as Unsaved];
+  }
+  const { unsaved, ...draft } = value;
+  return [JSON.stringify(draft), unsaved as Unsaved];
 }
 
 export function readCached(stored: string | null): CachedDraft {
@@ -143,7 +148,7 @@ export const storedVersions = (json: string | null): Versions | undefined =>
 
 /** Writes `draft` as the cached one. A full quota throws. */
 export function writeDraft(key: string, { json, unsaved }: CachedDraft): void {
-  if (json !== null) return localStorage.setItem(key, withUnsaved(json, unsaved));
+  if (json !== null) return localStorage.setItem(key, withUnsaved(split(json)[0], unsaved));
   emptyDraft(key, EMPTIED, unsaved);
 }
 

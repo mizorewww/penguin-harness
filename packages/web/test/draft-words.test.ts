@@ -403,11 +403,12 @@ describe("a draft that another device writes too", () => {
     };
 
     let there = { seen: "", box: "", caret: 0 };
+    let writes = 0;
     const readThere = () => {
-      const now = (account.get(KEY) as { text?: string } | undefined)?.text ?? "";
+      const { text: now = "", v } = (account.get(KEY) ?? {}) as { text?: string; v?: Versions };
       const { text, place } = joinText(there.seen, now, there.box);
       there = { seen: text, box: text, caret: place(there.caret) };
-      if (text !== now) elsewhere({ text });
+      if (text !== now) elsewhere({ text, v: { ...v, phone: (writes += 1) } });
     };
     const pressThere = (letter: string) => {
       const { seen, box: text, caret: at } = there;
@@ -529,7 +530,9 @@ describe("a box and its stored draft", () => {
       const draft = open(old, v);
       stored = null;
       draft.save({ text: box }, show, gone);
-      expect(box).toBe("");
+      // Emptied by a page that names nobody, perhaps without having seen them: words with a writer
+      // stay until it is said that this one has ended.
+      expect(box).toBe(v !== undefined && gone === true ? old : "");
       fromPhone("mine");
       draft.save({ text: box }, show);
       expect([box, words()]).toEqual(["mine", "mine"]);
