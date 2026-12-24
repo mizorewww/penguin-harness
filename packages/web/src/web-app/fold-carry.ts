@@ -737,7 +737,9 @@ export function carry(before: Snapshot, edge: Edge, letGoOfLast = () => {}): Car
 
   return {
     turn(back) {
-      stop();
+      // A pane that has not placed itself yet still will, for the page as it was turned: it is
+      // waited for, and carried with the new motion.
+      settled.disconnect();
       clock = back;
       const turned = parts.map((part) => ({ ...part, running: run(part.el, part.path, back) }));
       for (const { running } of parts) running.cancel();
