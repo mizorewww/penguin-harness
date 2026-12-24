@@ -11,4 +11,3 @@ Each request of an app, for its list of tickets or decks for example, made the s
 ## Details
 
 - An app that an Agent is changing never answers with old code: for three seconds after a change, every request reads the files in full, as before.
-- On a disk that keeps no change time, as some USB drives do, every request reads the files as before.
