@@ -197,6 +197,10 @@ for (const [name, folded] of [
     }, folded);
     const strip = await page.screenshot({ clip: { x, y, width: 56, height: 400 } });
     await stop();
+    // The slow fold is over: its card has arrived.
+    await page.evaluate(() => {
+      for (const run of document.querySelector(".shell-card").getAnimations()) run.finish();
+    });
     const ink = await page.evaluate(
       async (png) => {
         const image = await createImageBitmap(await (await fetch(png)).blob());
