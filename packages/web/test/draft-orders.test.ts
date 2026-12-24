@@ -425,6 +425,15 @@ describe("a sent message stays sent, and what is typed stays", () => {
     ["sent, closed and opened again", [...begun, open("B"), send("A"), close("A"), open("C")], ""],
     ["a phone that was open", [open("phone"), ...begun, send("A"), type("A", "beta")], "beta"],
     ["typed on two devices", [open("phone"), ...begun, type("phone", "beta")], "alpha beta"],
+    [
+      "message after message, from two devices and two windows",
+      [
+        ...[open("phone"), ...begun, open("B"), send("A"), type("phone", "beta"), send("phone")],
+        ...[type("B", "gamma"), type("A", "delta"), send("A"), send("B"), type("phone", "epsilon")],
+        ...[send("phone"), type("B", "zeta")],
+      ],
+      "zeta",
+    ],
   ])("in many orders: %s", { timeout: 120_000 }, async (_name, acts, shouldBe) => {
     expect(shortest(await someOrders(acts, shouldBe, 1_000))).toBe("");
   });

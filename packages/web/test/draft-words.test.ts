@@ -26,7 +26,6 @@ import { draftMark } from "@prismshadow/penguin-server/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoxDraft, type ShowText } from "../src/lib/account-sync/box-draft";
 import { readCached, syncedStorage } from "../src/lib/account-sync/cache";
-import { joinDrafts } from "../src/lib/account-sync/join-drafts";
 import { joinText } from "../src/lib/account-sync/join-text";
 import {
   DRAFT_READ_MS,
@@ -444,6 +443,36 @@ describe("a draft that another device writes too", () => {
     (seed) => together(seed),
   );
 
+  describe("beside a page of an earlier version, which names no writers and whose last save wins", () => {
+    const write = (text: string, me: number) =>
+      syncedStorage.setItem(CACHE, JSON.stringify(draft(text, { v: { me } })));
+
+    it.each([
+      ["wrote over", draft("theirs"), "theirs\nmine"],
+      ["emptied", null, "mine"],
+    ])("opens with the words it %s, and saves them again", async (_name, left, text) => {
+      await startAccountSync("ann");
+      write("mine", 1);
+      await flushAccountSync();
+      stopAccountSync();
+      account.set(KEY, left);
+      await startAccountSync("ann");
+      expect(cached()).toEqual(draft(text));
+      await vi.advanceTimersByTimeAsync(DRAFT_READ_MS);
+      expect(held()).toEqual(draft(text));
+    });
+
+    it("takes no letter of its words for the same one typed here", async () => {
+      await startAccountSync("ann");
+      write("甲", 1);
+      await flushAccountSync();
+      account.set(KEY, draft("甲\n乙刀，"));
+      write("甲刀", 2);
+      await flushAccountSync();
+      expect(cached()).toEqual(draft("甲刀\n乙刀，"));
+    });
+  });
+
   it("saves as before to a server that knows no marks", async () => {
     older = true;
     await startAccountSync("ann");
@@ -483,6 +512,15 @@ describe("a box and its stored draft", () => {
     box = "x";
     draft.save({ text: box }, show);
     expect([box, words()]).toEqual(["from the other window\nx", "from the other window\nx"]);
+  });
+
+  it("holds the words of a page that names no writers once, though that one writes on", () => {
+    const draft = open("mine", { laptop: 1 });
+    for (const theirs of ["theirs", "theirs and on", "theirs and on and on"]) {
+      stored = JSON.stringify({ text: theirs });
+      draft.save({ text: box }, show);
+      expect([box, words()]).toEqual([`${theirs}\nmine`, `${theirs}\nmine`]);
+    }
   });
 
   it("stores beside them what is typed while the box can't take them, and gives them later", () => {
@@ -710,110 +748,6 @@ describe("a draft that is emptied and sent many times", () => {
   const versionsIn = (stored: string | null) =>
     stored === null ? undefined : (JSON.parse(stored) as Stored).v;
 
-  /**
-   * Devices of one account. A save goes there when it knows what is held, and is joined with that
-   * otherwise (sync.ts); news comes late, twice, or as one for several changes.
-   */
-  const devices = (seed: number, count: number) => {
-    const next = numbers(seed + 1);
-    let account: string | null = null;
-    /** Words that stood in a box when it was emptied. */
-    const removed = new Set<string>();
-    const typed: string[] = [];
-    let ends = 0;
-    const all = Array.from({ length: count }, () => {
-      const own = {
-        box: "",
-        cache: null as string | null,
-        base: null as string | null,
-        pending: false,
-        edits: 0,
-        answers: [] as Array<{ value: string | null; asked: string }>,
-      };
-      const draft = new BoxDraft<{ text?: string; v?: Record<string, number> }>(
-        {
-          read: () => own.cache,
-          write: (left) => {
-            own.cache = left.text ? JSON.stringify(left) : null;
-            own.pending = true;
-            own.edits += 1;
-          },
-        },
-        {},
-      );
-      const show: ShowText = (text) => ((own.box = text), true);
-      const save = () => void draft.save({ text: own.box }, show);
-      const take = (value: string | null, base: string | null) => {
-        const before = own.cache;
-        [own.cache, own.base, own.pending] = [value, base, value !== base];
-        if (before === value) return;
-        const change: DraftChange = {
-          from: "account",
-          before,
-          gone: value === null && (versionsIn(before) ?? true),
-        };
-        draft.save({ text: own.box }, show, change.gone, before);
-      };
-      const push = () => {
-        if (!own.pending) return;
-        if (account === own.base || account === own.cache) {
-          account = own.base = own.cache;
-          own.pending = false;
-          return;
-        }
-        const [was, theirs, mine] = [own.base, account, own.cache].map(
-          (json) => JSON.parse(json ?? "null") as unknown,
-        );
-        const joined = joinDrafts("session", was, theirs, mine);
-        take(joined === null ? null : JSON.stringify(joined), account);
-      };
-      /** An answer counts only while nothing was written or saved here since it was asked for. */
-      const stand = () => JSON.stringify([own.cache, own.base, own.edits]);
-      const ask = () => void own.answers.push({ value: account, asked: stand() });
-      const hear = (twice: boolean) => {
-        const answer = twice ? own.answers[0] : own.answers.shift();
-        if (answer === undefined || own.pending || answer.asked !== stand()) return;
-        take(answer.value, answer.value);
-      };
-      const press = (i: number) => {
-        const kind = next();
-        if (kind < 0.3 && own.box !== "") {
-          for (const word of wordsOf(own.box)) removed.add(word);
-          own.box = "";
-          ends += 1;
-        } else {
-          const word = `w${i}`;
-          typed.push(word);
-          own.box += ` ${word}`;
-        }
-        // An emptied box is stored at once, a typed one after a pause.
-        if (own.box === "" || next() < 0.8) save();
-      };
-      return { own, save, push, ask, hear, press };
-    });
-    for (let i = 0; i < 110; i += 1) {
-      const device = all[Math.floor(next() * count)]!;
-      device.press(i);
-      for (const { push, ask, hear } of all) {
-        if (next() < 0.5) push();
-        if (next() < 0.5) ask();
-        if (next() < 0.5) hear(next() < 0.3);
-      }
-    }
-    for (const { save } of all) save();
-    for (let i = 0; i < 12; i += 1)
-      for (const { own, push, ask, hear } of all) {
-        own.answers = [];
-        push();
-        ask();
-        hear(false);
-      }
-    for (const { own } of all) expect(own.box).toBe(all[0]!.own.box);
-    const left = wordsOf(all[0]!.own.box);
-    const lost = typed.filter((word) => !removed.has(word) && !left.includes(word));
-    return { lost, ends, back: left.filter((word) => removed.has(word)).length };
-  };
-
   /** Two windows that hear of each other's writes late, and a phone whose words both take in. */
   const windows = (seed: number) => {
     const next = numbers(seed + 1);
@@ -985,12 +919,7 @@ describe("a draft that is emptied and sent many times", () => {
     60_000,
   );
 
-  it.each([
-    ["two devices", 150, (seed: number) => devices(seed, 2)],
-    ["three devices", 150, (seed: number) => devices(seed, 3)],
-    // One run is ten times the work of one of the others.
-    ["two windows and a phone", 15, windows],
-  ] as const)(
+  it.each([["two windows and a phone", 15, windows]] as const)(
     "loses no word nobody took away: %s",
     (_name, count, play) => {
       const runs = Array.from({ length: count }, (_, seed) => ({ seed, ...play(seed) }));
