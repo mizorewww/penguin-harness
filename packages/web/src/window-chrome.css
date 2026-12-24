@@ -390,8 +390,9 @@ body {
     }
     /* While the sidebar slides the panel is one layer. Otherwise the browser sorts every piece of it
        again among the moving parts, in each frame. Not at rest, where the layer would only take
-       memory; and by its opacity, which moves nothing `fixed` in it. */
-    &:where(.ui-shell[data-folding] *) {
+       memory; and by its opacity, which moves nothing `fixed` in it. The condition names the panel: with
+       a `*` there every element of the app is styled anew as the fold begins and ends. */
+    &:where(.ui-shell[data-folding] .pk-dock) {
       will-change: opacity;
     }
   }
@@ -414,7 +415,7 @@ body {
     clip-path: inset(-100vh var(--cut) -100vh -100vw);
     transition: clip-path var(--duration-spring-spatial-default) var(--ease-spring-spatial-default);
 
-    &:where([data-fullscreen] *) {
+    &:where([data-fullscreen] .pk-dock-header) {
       transition:
         --fold var(--duration-spring-spatial-default) var(--ease-spring-spatial-default),
         clip-path var(--duration-spring-spatial-default) var(--ease-spring-spatial-default);
@@ -433,7 +434,7 @@ body {
   .ui-shell .pk-dock[data-side="right"].transition-none .pk-dock-header {
     transition-property: none;
 
-    &:where([data-fullscreen] *) {
+    &:where([data-fullscreen] .pk-dock-header) {
       transition-property: --fold;
     }
   }
