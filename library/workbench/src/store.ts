@@ -125,12 +125,13 @@ export function isSourcePath(rel: string): boolean {
   );
 }
 
-/** The folder's source files; a name git refuses goes into `refused` instead. */
+/** The folder's source files; a name git refuses goes into `refused` instead, a folder into `folders`. */
 async function walk(
   dir: string,
   refused: string[],
   unread: string[],
   prefix = "",
+  folders: string[] = [],
 ): Promise<string[]> {
   let entries: import("node:fs").Dirent[];
   try {
@@ -144,9 +145,10 @@ async function walk(
     if (!isSourceName(e.name) || (prefix === "" && isStateName(e.name))) continue;
     const rel = prefix === "" ? e.name : `${prefix}/${e.name}`;
     if (isGitName(e.name)) refused.push(rel);
-    else if (e.isDirectory())
-      out.push(...(await walk(path.join(dir, e.name), refused, unread, rel)));
-    else if (e.isFile()) out.push(rel);
+    else if (e.isDirectory()) {
+      folders.push(rel);
+      out.push(...(await walk(path.join(dir, e.name), refused, unread, rel, folders)));
+    } else if (e.isFile()) out.push(rel);
   }
   return out.sort();
 }
@@ -240,35 +242,41 @@ function iconOf(dir: string, declared: string | undefined): WorkbenchFolder["ico
  */
 const SETTLED_MS = 3000;
 
+const namesOf = (files: readonly string[], refused: readonly string[]) =>
+  JSON.stringify([files, [...refused].sort()]);
+
 /**
- * What differs once any file of the source does: which there are, and of each its inode, size and
- * times. The change time is the disk's own: no program sets it back, as `cp -p` does the other.
- * Null when that can't be said: a file is gone or can't be read, or has only just changed.
+ * What differs once any file of the source does: their names, and of each file and each folder below
+ * the root its inode, size and times. A folder's times tell of a file that came and went. The root
+ * is left out, for the app's own data changes it. On most disks no program can set the change time
+ * back, as `cp -p` does the other. Null when nothing can be said: something is gone, can't be read
+ * or has only just changed, or the disk keeps no change time.
  */
-async function stampOf(dir: string): Promise<string | null> {
-  const before = Date.now();
+async function stampOf(dir: string): Promise<{ names: string; marks: string } | null> {
+  const before = Date.now() - SETTLED_MS;
   const refused: string[] = [];
   const unread: string[] = [];
-  const files = await walk(dir, refused, unread);
+  const folders: string[] = [];
+  const files = await walk(dir, refused, unread, "", folders);
   if (unread.length > 0) return null;
   try {
     const stats = await Promise.all([
       // Read through a link, which the walk passes over.
       fs.stat(path.join(dir, "package.json"), { bigint: true }),
-      ...files.map((rel) => fs.lstat(path.join(dir, rel), { bigint: true })),
+      ...[...files, ...folders].map((rel) => fs.lstat(path.join(dir, rel), { bigint: true })),
     ]);
-    if (stats.some((s) => Number(s.ctimeMs) > before - SETTLED_MS)) return null;
+    if (stats.some((s) => s.ctimeMs <= 0n || s.ctimeMs > before || s.mtimeMs > before)) return null;
     const marks = stats.map((s) => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(" "));
-    return JSON.stringify([files, refused, marks]);
+    return { names: namesOf(files, refused), marks: marks.join("\n") };
   } catch {
     return null;
   }
 }
 
-/** The folders read last, by their path, each with the stamp it had before it was read. */
+/** The folders read last, by their path, each with the marks it had before it was read. */
 const lastRead = new Map<
   string,
-  { stamp: string; folder: WorkbenchFolder; icon: string | undefined }
+  { marks: string; folder: WorkbenchFolder; icon: string | undefined }
 >();
 
 /**
@@ -279,15 +287,19 @@ const lastRead = new Map<
 export async function currentFolder(dir: string, id: string): Promise<WorkbenchFolder | null> {
   const stamp = await stampOf(dir);
   const last = lastRead.get(dir);
-  if (stamp !== null && last?.stamp === stamp)
+  if (
+    last &&
+    last.marks === stamp?.marks &&
+    namesOf(last.folder.files, last.folder.refused) === stamp.names
+  )
     return { ...last.folder, id, iconSvg: iconOf(dir, last.icon) };
   lastRead.delete(dir);
   const read = await readFolderSource(dir, id);
   if (read === null) return null;
-  // The stamp is from before the reading: a file changed meanwhile has a new time, and this one
-  // never fits again.
-  if (stamp !== null && read.folder.unread.length === 0)
-    lastRead.set(dir, { stamp, folder: read.folder, icon: read.icon });
+  // What changed while it was read has new times, and these marks never fit again. Only a file of
+  // the root that came or went leaves none: then the names above differ.
+  if (stamp && read.folder.unread.length === 0)
+    lastRead.set(dir, { marks: stamp.marks, folder: read.folder, icon: read.icon });
   return read.folder;
 }
 

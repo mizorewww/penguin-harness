@@ -7,7 +7,9 @@
  *   time put back, one moved over another, one added, one deleted, one that becomes a link, a
  *   package.json behind a link, an icon that is no part of the source.
  * - Given a disk whose clock ticks every two seconds, then two edits within one tick are both seen.
- * - Given an edit while the folder is being read, then what was read is not kept.
+ * - Given an edit while the folder is being read, or a file or folder that is there or away only
+ *   then, then what was read is not kept.
+ * - Given a disk that keeps no change time, then nothing is kept.
  */
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -98,15 +100,24 @@ describe("an app's folder, asked for again and again", () => {
     expect((await ask())?.pkg.name).toBe("other");
   });
 
-  it("sees two edits within one tick of a coarse clock", async () => {
-    const lstat = fs.lstat.bind(fs) as (file: string, how: object) => Promise<object>;
+  it.each([
+    ["sees two edits within one tick of a coarse clock", true],
+    ["sees them on a disk that keeps no change time", false],
+  ])("%s", async (_what, keepsChangeTime) => {
+    // Without one Windows says 1601, where its clock begins.
+    const none = { ctimeNs: -11_644_473_600_000_000_000n, ctimeMs: -11_644_473_600_000n };
     const tick = 2_000_000_000n;
-    vi.spyOn(fs, "lstat").mockImplementation((async (file: string, how: object) => {
-      const stat = (await lstat(file, how)) as { mtimeNs: bigint; ctimeNs: bigint };
-      const time = (stat.ctimeNs / tick) * tick;
-      const ms = time / 1_000_000n;
-      return Object.assign(stat, { mtimeNs: time, ctimeNs: time, mtimeMs: ms, ctimeMs: ms });
-    }) as never);
+    for (const name of ["stat", "lstat"] as const) {
+      const real = fs[name].bind(fs) as (file: string, how: object) => Promise<object>;
+      vi.spyOn(fs, name).mockImplementation((async (file: string, how: object) => {
+        const stat = (await real(file, how)) as { mtimeNs: bigint };
+        const ns = (stat.mtimeNs / tick) * tick;
+        const ms = ns / 1_000_000n;
+        const change = keepsChangeTime ? { ctimeNs: ns, ctimeMs: ms } : none;
+        return Object.assign(stat, { mtimeNs: ns, mtimeMs: ms, ...change });
+      }) as never);
+    }
+    if (!keepsChangeTime) settled();
     const seen = new Set<string>();
     for (let n = 0; n < 10; n++) {
       await fs.writeFile(at("index.ts"), `export const n = ${n};`);
@@ -117,24 +128,50 @@ describe("an app's folder, asked for again and again", () => {
     expect(seen.size).toBe(10);
   });
 
-  it("does not keep what was read while a file changed", async () => {
-    settled();
-    const readFile = fs.readFile.bind(fs) as (...args: unknown[]) => Promise<Buffer>;
-    let edited = false;
-    vi.spyOn(fs, "readFile").mockImplementation((async (file: string, ...how: unknown[]) => {
-      const body = await readFile(file, ...how);
-      if (!edited && file.endsWith("index.ts")) {
-        edited = true;
-        await fs.writeFile(file, "export const n = 2;");
-      }
-      return body;
-    }) as never);
-    const old = await ask();
-    expect(edited).toBe(true);
-    const now = await ask();
-    expect(now?.revision).not.toBe(old?.revision);
-    expect(now).toEqual(await readFolder(dir, "board"));
-  });
+  /** What happens between the stamp and the reading, which begins with the package.json, and after it. */
+  const meanwhile: Record<string, [() => Promise<unknown>, () => Promise<unknown>]> = {
+    "a file is edited": [
+      () => fs.writeFile(at("index.ts"), "export const n = 3;"),
+      () => fs.writeFile(at("index.ts"), "export const n = 2;"),
+    ],
+    "a scratch file is in ui/": [
+      () => fs.writeFile(at("ui/scratch.js"), ""),
+      () => fs.rm(at("ui/scratch.js")),
+    ],
+    "a scratch file is beside index.ts": [
+      () => fs.writeFile(at("scratch.ts"), ""),
+      () => fs.rm(at("scratch.ts")),
+    ],
+    "ui/ is away": [() => fs.rename(at("ui"), at(".ui")), () => fs.rename(at(".ui"), at("ui"))],
+    "ui/ is another one with the same names": [
+      async () => {
+        await fs.cp(at("ui"), at(".other"), { recursive: true });
+        await fs.writeFile(at(".other/app.js"), "let b = 9;");
+        await fs.rename(at("ui"), at(".ui"));
+        await fs.rename(at(".other"), at("ui"));
+      },
+      async () => {
+        await fs.rename(at("ui"), at(".other"));
+        await fs.rename(at(".ui"), at("ui"));
+      },
+    ],
+  };
+  for (const [what, [begins, ends]] of Object.entries(meanwhile)) {
+    it(`does not keep what was read while ${what}`, async () => {
+      settled();
+      const readFile = fs.readFile.bind(fs) as (...args: unknown[]) => Promise<Buffer>;
+      const spy = vi.spyOn(fs, "readFile").mockImplementation((async (...args: unknown[]) => {
+        spy.mockRestore();
+        await begins();
+        return readFile(...args);
+      }) as never);
+      const wrong = await ask();
+      await ends();
+      const right = await ask();
+      expect(right).toEqual(await readFolder(dir, "board"));
+      expect(right).not.toEqual(wrong);
+    });
+  }
 
   it("is no app once its package.json is gone, and one again when it is back", async () => {
     settled();
