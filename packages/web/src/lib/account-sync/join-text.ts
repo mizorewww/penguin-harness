@@ -227,6 +227,15 @@ export function standsIn(text: string, now: string): boolean {
   return text !== "" && whole.includes(part);
 }
 
+/**
+ * What a page that names nobody, and wrote `now`, had seen of a draft that read like `texts`, one
+ * after the other: the last one that stands in there, or the lines of the last that do.
+ */
+export function seenIn(texts: readonly string[], now: string): string {
+  const lines = (texts.at(-1) ?? "").split("\n").filter((line) => standsIn(line, now));
+  return texts.findLast((text) => standsIn(text, now)) ?? lines.join("\n");
+}
+
 /** The words that `a` and `b` have in common, in order. */
 function commonWords(a: string, b: string): string {
   let text = "";

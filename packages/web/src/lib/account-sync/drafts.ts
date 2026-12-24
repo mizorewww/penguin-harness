@@ -22,7 +22,7 @@ import {
   type Unsaved,
 } from "./cache";
 import { contentOf, fieldsOf, isSending, joinDrafts, kindOf, textOf } from "./join-drafts";
-import { standsIn } from "./join-text";
+import { seenIn, standsIn } from "./join-text";
 import { allEnded, haveAllEnded, holdsWrites, versionsOf, type Versions } from "./versions";
 
 interface DraftFamily {
@@ -151,11 +151,13 @@ export function reconcile(
   if (isSending(their) && !waited && !isOver) return undefined;
   // An answer from before that state, or a draft that was dropped since: nothing of it was taken away.
   const isUnnamed = liveOf(storedVersions(was)).length === 0;
-  const got = [...(isUnnamed ? [] : [was]), ...tried].findLast((json) => reached(json, theirs));
-  let base = valueOf(got ?? (isUnnamed ? was : null));
-  // Of a page that names nobody only the words say what it had: not that it saw the other fields.
-  if (got && got !== theirs.json && storedVersions(theirs.json) === undefined)
-    base = { ...fieldsOf(base), sending: sendingOf(valueOf(was)) };
+  const states = [...(isUnnamed ? [] : [was]), ...tried];
+  let base = valueOf(states.findLast((json) => reached(json, theirs)) ?? (isUnnamed ? was : null));
+  // Of a page that names nobody only the words say what it had seen, and of nothing but them.
+  if (theirs.json !== null && kind !== "parked" && storedVersions(theirs.json) === undefined) {
+    const texts = [was, ...tried].map((json) => textOf(valueOf(json)));
+    base = { ...fieldsOf(valueOf(was)), text: seenIn(texts, textOf(their)) };
+  }
   const joined = joinDrafts(kind, base, asSide(their, theirs.ended, all), asSide(my, ended, all));
   const next = settleVersions(joined === null ? null : JSON.stringify(joined), theirs.json, all);
   const isTheirs =

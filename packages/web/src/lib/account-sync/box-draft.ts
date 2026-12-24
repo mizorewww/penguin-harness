@@ -17,7 +17,7 @@
  */
 import { emptiedOf } from "./cache";
 import { contentOf, fieldsOf, joinBox, type Fields } from "./join-drafts";
-import { standsIn, type Place } from "./join-text";
+import { seenIn, type Place } from "./join-text";
 import {
   Writer,
   bothVersions,
@@ -51,7 +51,7 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
   private owes = false;
   private landed = true;
   /** The box's own draft whenever it was compared, and what was in it: the last one is now. */
-  private readonly states: Array<{ seen: T; v?: Versions }>;
+  private readonly states: Array<{ seen: T; v: Versions }>;
   private readonly writer = new Writer();
 
   /** Whether the last save is stored: a browser can be full, or keep nothing. */
@@ -82,7 +82,7 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
   private seenBy(theirs: T, versions: Versions | undefined): T {
     const now = this.states.at(-1)!.seen;
     if (versions !== undefined) {
-      const then = this.states.findLast(({ v }) => v && contains(versions, v)) ?? this.states[0]!;
+      const then = this.states.findLast(({ v }) => contains(versions, v)) ?? this.states[0]!;
       return { ...then.seen, v: then.v };
     }
     // A page that knows of no versions may have written over words it never saw, or emptied them: what
@@ -90,7 +90,8 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     const { text = "" } = theirs;
     if (text === "")
       return this.states.findLast(({ v }) => liveOf(v).length === 0)?.seen ?? ({} as T);
-    return this.states.findLast(({ seen }) => standsIn(seen.text ?? "", text))?.seen ?? ({} as T);
+    const texts = this.states.map(({ seen }) => seen.text ?? "");
+    return { text: seenIn(texts, text) } as T;
   }
 
   /**
@@ -132,7 +133,9 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     const joined = draft as unknown as T;
     const text = joined.text ?? "";
     let v = bothVersions(wasEmptied ? endedVersions(now.v) : now.v, named);
-    if (isGone) v = endedVersions(v);
+    // Emptied by a page that names nobody: the words that stay here are still the same writers'.
+    const isUnsure = isGone && named === undefined && liveOf(now.v).length > 0;
+    if (isGone && !isUnsure) v = endedVersions(v);
     const ended = endedVersions(v);
     // Another window's text without this box's last words is written again with them.
     const isWhole = named !== undefined && contains(named, now.v);
@@ -152,9 +155,10 @@ export class BoxDraft<T extends { id?: string; text?: string; v?: Versions }> {
     const taken = Object.fromEntries(TAKEN.map((name) => [name, draft[name]]));
     const seen = isShown ? { ...mine, ...taken } : mine;
     const hadWords = Boolean(now.seen.text) || liveOf(now.v).length > 0;
-    const hasEnded = isGone || (after === null && hadWords);
+    const hasEnded = (isGone && !isUnsure) || (after === null && hadWords);
     // One who has seen only that, and none of what this box adds to it, is compared with that.
-    if (isNew && !isGone && isShown) this.states.push({ seen: theirs, v: named });
+    if (isNew && !isGone && isShown && named !== undefined)
+      this.states.push({ seen: theirs, v: named });
     // A box that still shows the words has not ended: it is compared with them again.
     if (hasEnded && isShown) this.states.push({ seen: {} as T, v: ended });
     if (after !== null) this.states.push({ seen, v: versionsOf(JSON.parse(after)) ?? v });

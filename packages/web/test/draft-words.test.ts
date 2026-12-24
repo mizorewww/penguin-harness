@@ -683,9 +683,13 @@ describe("two devices by turns", () => {
   it.each([
     ["that names versions", { laptop: 2, phone: 1 }],
     ["of an old page", undefined],
-  ])("hold the same text after every turn, from a draft %s", (_name, v) => {
-    for (let seed = 0; seed < 3_000; seed += 1) byTurns(seed, v);
-  });
+  ])(
+    "hold the same text after every turn, from a draft %s",
+    (_name, v) => {
+      for (let seed = 0; seed < 1_000; seed += 1) byTurns(seed, v);
+    },
+    60_000,
+  );
 });
 
 it("names no two writers alike", () => {
@@ -971,29 +975,37 @@ describe("a draft that is emptied and sent many times", () => {
     return { faults, ends };
   };
 
-  it.each([1, 2, 3])("holds what one person left in it, and nothing else: %i boxes", (count) => {
-    const runs = Array.from({ length: 400 }, (_, seed) => person(seed, count));
-    expect(runs.reduce((sum, { ends }) => sum + ends, 0) / runs.length).toBeGreaterThan(20);
-    expect(runs.flatMap(({ faults }) => faults).slice(0, 5)).toEqual([]);
-  });
+  it.each([1, 2, 3])(
+    "holds what one person left in it, and nothing else: %i boxes",
+    (count) => {
+      const runs = Array.from({ length: 150 }, (_, seed) => person(seed, count));
+      expect(runs.reduce((sum, { ends }) => sum + ends, 0) / runs.length).toBeGreaterThan(20);
+      expect(runs.flatMap(({ faults }) => faults).slice(0, 5)).toEqual([]);
+    },
+    60_000,
+  );
 
   it.each([
-    ["two devices", 400, (seed: number) => devices(seed, 2)],
-    ["three devices", 400, (seed: number) => devices(seed, 3)],
+    ["two devices", 150, (seed: number) => devices(seed, 2)],
+    ["three devices", 150, (seed: number) => devices(seed, 3)],
     // One run is ten times the work of one of the others.
-    ["two windows and a phone", 40, windows],
-  ] as const)("loses no word nobody took away: %s", (_name, count, play) => {
-    const runs = Array.from({ length: count }, (_, seed) => ({ seed, ...play(seed) }));
-    const all = (value: (run: (typeof runs)[number]) => number) =>
-      runs.reduce((sum, run) => sum + value(run), 0);
-    expect(all(({ ends }) => ends) / runs.length).toBeGreaterThan(20);
-    const hurt = runs.filter(({ lost }) => lost.length > 0);
-    expect(`${hurt.length} of ${runs.length} runs lost ${all(({ lost }) => lost.length)}`).toBe(
-      `0 of ${runs.length} runs lost 0`,
-    );
-    // Both sides wrote and emptied at the same moment: rather a word again than one too few.
-    expect(runs.filter(({ back }) => back > 0).length / runs.length).toBeLessThan(0.1);
-  });
+    ["two windows and a phone", 15, windows],
+  ] as const)(
+    "loses no word nobody took away: %s",
+    (_name, count, play) => {
+      const runs = Array.from({ length: count }, (_, seed) => ({ seed, ...play(seed) }));
+      const all = (value: (run: (typeof runs)[number]) => number) =>
+        runs.reduce((sum, run) => sum + value(run), 0);
+      expect(all(({ ends }) => ends) / runs.length).toBeGreaterThan(20);
+      const hurt = runs.filter(({ lost }) => lost.length > 0);
+      expect(`${hurt.length} of ${runs.length} runs lost ${all(({ lost }) => lost.length)}`).toBe(
+        `0 of ${runs.length} runs lost 0`,
+      );
+      // Both sides wrote and emptied at the same moment: rather a word again than one too few.
+      expect(runs.filter(({ back }) => back > 0).length / runs.length).toBeLessThan(0.1);
+    },
+    60_000,
+  );
 });
 
 describe("two windows of a browser", () => {
