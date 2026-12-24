@@ -1,0 +1,35 @@
+name: Throwaway build
+on:
+  push:
+    branches: ["build/**"]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'mizorewww/penguin-harness'
+    runs-on: macos-15
+    timeout-minutes: 80
+    env:
+      PENGUIN_BUILD_JS_ONLY: "1"
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ci-build.mjs '@prismshadow/penguin-server...,@prismshadow/penguin-web...'
+      - name: loaded
+        timeout-minutes: 45
+        run: |
+          export PROBE_DIR=$RUNNER_TEMP/p HOST_DIR=$PWD/.probe/host ELECTRON=$PWD/packages/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
+          mkdir -p $PROBE_DIR; ls "$ELECTRON"
+          for i in $(seq 1 12); do node -e 'const e=Date.now()+44*60e3; while(Date.now()<e) Math.sqrt(Math.random())' & done
+          sleep 20; sysctl -n vm.loadavg
+          for i in 1 2 3 4; do bash .probe/pairs.sh 1 $RUNNER_TEMP/loaded.jsonl $PWD; date; done
+          echo "== LOADED"; python3 .probe/sum.py $RUNNER_TEMP/loaded.jsonl
+      - name: figures
+        if: always()
+        run: cat $RUNNER_TEMP/loaded.jsonl
