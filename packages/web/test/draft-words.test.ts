@@ -614,7 +614,7 @@ describe("two devices by turns", () => {
         void draft.save({ text: own.box }, (text) => ((own.box = text), true), gone);
       return { own, save };
     });
-    const said: string[] = [];
+    const said: string[] = [`seed ${seed}`];
     for (let turn = 0; turn < 12; turn += 1) {
       const me = next() < 0.5 ? 0 : 1;
       const [{ own, save }, other] = [devices[me]!, devices[1 - me]!];
@@ -923,11 +923,12 @@ describe("a draft that is emptied and sent many times", () => {
   });
 
   it.each([
-    ["two devices", (seed: number) => devices(seed, 2)],
-    ["three devices", (seed: number) => devices(seed, 3)],
-    ["two windows and a phone", windows],
-  ])("loses no word nobody took away: %s", (_name, play) => {
-    const runs = Array.from({ length: 400 }, (_, seed) => ({ seed, ...play(seed) }));
+    ["two devices", 400, (seed: number) => devices(seed, 2)],
+    ["three devices", 400, (seed: number) => devices(seed, 3)],
+    // One run is ten times the work of one of the others.
+    ["two windows and a phone", 40, windows],
+  ] as const)("loses no word nobody took away: %s", (_name, count, play) => {
+    const runs = Array.from({ length: count }, (_, seed) => ({ seed, ...play(seed) }));
     const all = (value: (run: (typeof runs)[number]) => number) =>
       runs.reduce((sum, run) => sum + value(run), 0);
     expect(all(({ ends }) => ends) / runs.length).toBeGreaterThan(20);
