@@ -135,8 +135,8 @@ import {
   isSwitchedOff,
   isTempName,
   isWorkbenchId,
+  currentFolder,
   listFolders,
-  readFolder,
   readLoadedSource,
   readSettledSource,
   readState,
@@ -532,7 +532,7 @@ export class WorkbenchService implements Workbenches {
     const base = workbenchesDir(this.paths.root, projectId, agentId);
     const id = await this.canonicalId(base, workbenchId);
     if (id === null) return null;
-    const folder = await readFolder(path.join(base, id), id);
+    const folder = await currentFolder(path.join(base, id), id);
     if (folder === null) return null;
     const settled = await this.settleIfThere(
       projectId,
@@ -562,7 +562,7 @@ export class WorkbenchService implements Workbenches {
    */
   async describe(projectId: string, agentId: string, workbenchId: string): Promise<WorkbenchInfo> {
     if (!isWorkbenchId(workbenchId)) throw new WorkbenchNotFound("no such workbench");
-    const folder = await readFolder(
+    const folder = await currentFolder(
       path.join(workbenchesDir(this.paths.root, projectId, agentId), workbenchId),
       workbenchId,
     );
@@ -775,7 +775,7 @@ export class WorkbenchService implements Workbenches {
     workbenchId: string,
   ): Promise<{ kind: "svg" | "png"; data: string } | null> {
     if (!isWorkbenchId(workbenchId)) return null;
-    const folder = await readFolder(
+    const folder = await currentFolder(
       path.join(workbenchesDir(this.paths.root, projectId, agentId), workbenchId),
       workbenchId,
     );
@@ -1232,7 +1232,7 @@ export class WorkbenchService implements Workbenches {
     const base = workbenchesDir(this.paths.root, projectId, agentId);
     const id = await this.canonicalId(base, workbenchId);
     if (id === null) throw new WorkbenchNotFound("no such workbench");
-    const folder = await readFolder(path.join(base, id), id);
+    const folder = await currentFolder(path.join(base, id), id);
     if (!folder) throw new WorkbenchNotFound("no such workbench");
     return folder;
   }

@@ -183,7 +183,7 @@ export async function readFolder(dir: string, id: string): Promise<WorkbenchFold
 export async function readFolderSource(
   dir: string,
   id: string,
-): Promise<{ folder: WorkbenchFolder; source: SourceFile[] } | null> {
+): Promise<{ folder: WorkbenchFolder; source: SourceFile[]; icon: string | undefined } | null> {
   let raw: string;
   try {
     raw = await fs.readFile(path.join(dir, "package.json"), "utf8");
@@ -204,6 +204,7 @@ export async function readFolderSource(
   const ui = source
     .filter((f) => f.rel.startsWith(`${UI_DIR}/`))
     .map((f) => ({ ...f, rel: f.rel.slice(UI_DIR.length + 1) }));
+  const icon = typeof pkg.penguin?.icon === "string" ? pkg.penguin.icon : undefined;
   const folder: WorkbenchFolder = {
     id,
     dir,
@@ -216,20 +217,78 @@ export async function readFolderSource(
       name: typeof pkg.name === "string" && pkg.name !== "" ? pkg.name : id,
       version: typeof pkg.version === "string" ? pkg.version : null,
     },
-    iconSvg: ((icon) => {
-      if (icon === undefined) return null;
-      // The manifest face keeps two of the reader's formats: an SVG as its markup (already
-      // sanitized by the reader), a PNG as its bytes base64-encoded.
-      if (icon.format === "svg") return { kind: "svg", data: new TextDecoder().decode(icon.bytes) };
-      if (icon.format === "png")
-        return { kind: "png", data: Buffer.from(icon.bytes).toString("base64") };
-      return null;
-    })(
-      readPluginIcon(dir, typeof pkg.penguin?.icon === "string" ? pkg.penguin.icon : undefined)
-        .icon,
-    ),
+    iconSvg: iconOf(dir, icon),
   };
-  return { folder, source };
+  return { folder, source, icon };
+}
+
+/**
+ * The manifest face keeps two of the reader's formats: an SVG as its markup (already sanitized by
+ * the reader), a PNG as its bytes base64-encoded.
+ */
+function iconOf(dir: string, declared: string | undefined): WorkbenchFolder["iconSvg"] {
+  const { icon } = readPluginIcon(dir, declared);
+  if (icon?.format === "svg") return { kind: "svg", data: new TextDecoder().decode(icon.bytes) };
+  if (icon?.format === "png")
+    return { kind: "png", data: Buffer.from(icon.bytes).toString("base64") };
+  return null;
+}
+
+/**
+ * How long a file must have lain unchanged before its times are trusted. Two writes within one
+ * tick of the disk's clock leave the same times, and the coarsest clock ticks every two seconds.
+ */
+const SETTLED_MS = 3000;
+
+/**
+ * What differs once any file of the source does: which there are, and of each its inode, size and
+ * times. The change time is the disk's own: no program sets it back, as `cp -p` does the other.
+ * Null when that can't be said: a file is gone or can't be read, or has only just changed.
+ */
+async function stampOf(dir: string): Promise<string | null> {
+  const before = Date.now();
+  const refused: string[] = [];
+  const unread: string[] = [];
+  const files = await walk(dir, refused, unread);
+  if (unread.length > 0) return null;
+  try {
+    const stats = await Promise.all([
+      // Read through a link, which the walk passes over.
+      fs.stat(path.join(dir, "package.json"), { bigint: true }),
+      ...files.map((rel) => fs.lstat(path.join(dir, rel), { bigint: true })),
+    ]);
+    if (stats.some((s) => Number(s.ctimeMs) > before - SETTLED_MS)) return null;
+    const marks = stats.map((s) => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(" "));
+    return JSON.stringify([files, refused, marks]);
+  } catch {
+    return null;
+  }
+}
+
+/** The folders read last, by their path, each with the stamp it had before it was read. */
+const lastRead = new Map<
+  string,
+  { stamp: string; folder: WorkbenchFolder; icon: string | undefined }
+>();
+
+/**
+ * {@link readFolder} for what is asked again and again, each request of an app among it: read and
+ * hashed only when a file has changed since. The icon is read each time, for a card may name one
+ * that is no part of the source.
+ */
+export async function currentFolder(dir: string, id: string): Promise<WorkbenchFolder | null> {
+  const stamp = await stampOf(dir);
+  const last = lastRead.get(dir);
+  if (stamp !== null && last?.stamp === stamp)
+    return { ...last.folder, id, iconSvg: iconOf(dir, last.icon) };
+  lastRead.delete(dir);
+  const read = await readFolderSource(dir, id);
+  if (read === null) return null;
+  // The stamp is from before the reading: a file changed meanwhile has a new time, and this one
+  // never fits again.
+  if (stamp !== null && read.folder.unread.length === 0)
+    lastRead.set(dir, { stamp, folder: read.folder, icon: read.icon });
+  return read.folder;
 }
 
 const READ_AGAIN_MS = [50, 100, 200];
@@ -271,7 +330,7 @@ export async function listFolders(base: string): Promise<WorkbenchFolder[]> {
   const out: WorkbenchFolder[] = [];
   for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (!e.isDirectory() || !isWorkbenchId(e.name)) continue;
-    const folder = await readFolder(path.join(base, e.name), e.name);
+    const folder = await currentFolder(path.join(base, e.name), e.name);
     if (folder) out.push(folder);
   }
   return out;
