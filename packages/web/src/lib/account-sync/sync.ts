@@ -528,6 +528,8 @@ async function readBehind(s: SyncState): Promise<void> {
     if (cacheKey === null) continue;
     const mark = s.behind.get(key) ?? null;
     s.behind.delete(key);
+    // By the time of the answer the account can have that edit, and the note of it is gone.
+    adoptEdits(s);
     s.touched.delete(cacheKey);
     const cached = rawGet(cacheKey);
     s.asked = key;
@@ -559,7 +561,6 @@ async function readBehind(s: SyncState): Promise<void> {
       }
     }
     s.putOff.delete(key);
-    adoptEdits(s);
     const json = value === undefined ? null : JSON.stringify(value);
     const { json: before, unsaved } = cachedDraft(cacheKey);
     if (unsaved !== undefined) {

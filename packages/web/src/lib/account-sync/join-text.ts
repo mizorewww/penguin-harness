@@ -229,11 +229,13 @@ export function standsIn(text: string, now: string): boolean {
 
 /**
  * What a page that names nobody, and wrote `now`, had seen of a draft that read like `texts`, one
- * after the other: the last one that stands in there, or the lines of the last that do.
+ * after the other: the last one that stands in there, or the lines of the last that do. Once the
+ * draft was empty, it began anew.
  */
 export function seenIn(texts: readonly string[], now: string): string {
-  const lines = (texts.at(-1) ?? "").split("\n").filter((line) => standsIn(line, now));
-  return texts.findLast((text) => standsIn(text, now)) ?? lines.join("\n");
+  const since = texts.slice(texts.lastIndexOf("") + 1);
+  const lines = (since.at(-1) ?? "").split("\n").filter((line) => standsIn(line, now));
+  return since.findLast((text) => standsIn(text, now)) ?? lines.join("\n");
 }
 
 /** The words that `a` and `b` have in common, in order. */
