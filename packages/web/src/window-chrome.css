@@ -316,6 +316,14 @@
       max(0px, max(var(--fold-x), var(--shell-nav-end)) - var(--dock-left)) + var(--spacing) * 2
     );
   }
+  /* Unfolding, that dock has its final place before the card's edge gets there: its header starts at
+     the edge all the way. */
+  .ui-shell[data-page-folding]
+    .pk-dock[data-side="right"]
+    [data-fullscreen="full"]
+    [data-slot="dock-header"] {
+    margin-inline-start: min(0px, max(var(--fold-x), var(--shell-nav-end)) - var(--dock-left));
+  }
   .ui-shell .pk-dock[data-side="right"][data-fullscreen]::before,
   .ui-shell .pk-dock[data-side="right"] [data-fullscreen] [data-slot="dock-header"]::before {
     display: none !important;

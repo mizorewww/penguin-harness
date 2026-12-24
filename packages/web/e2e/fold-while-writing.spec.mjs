@@ -337,8 +337,11 @@ function wayOfApp(backAfter) {
   const card = document.querySelector(".shell-card");
   const pane = document.querySelector('[data-pane="right"]');
   const heading = [...pane.querySelectorAll("h1, h2")].find((el) => el.checkVisibility());
+  const tab = [...document.querySelectorAll('.pk-dock[data-side="right"] [role="tab"]')].find(
+    (el) => el.checkVisibility(),
+  );
   const leftOf = (el) => el.getBoundingClientRect().left;
-  const read = () => [leftOf(card), leftOf(heading), Math.round(pane.offsetWidth)];
+  const read = () => [leftOf(card), leftOf(heading), Math.round(pane.offsetWidth), leftOf(tab)];
   const seen = [read()];
   const press = () => document.querySelector('[data-slot="window-nav"] button').click();
   press();
@@ -354,6 +357,8 @@ function wayOfApp(backAfter) {
         far: Math.abs(to[1] - from[1]),
         ahead: Math.max(...seen.map((at) => share(at, 1) - share(at, 0))),
         widths: [...new Set(seen.map((at) => at[2]))],
+        /** How far the tab's place beside the card's edge changes on the way. */
+        tabOff: Math.max(...seen.map((at) => Math.abs(at[3] - at[0] - (from[3] - from[0])))),
         /** The longest way between two frames, of the card and of the heading. */
         steps: [0, 1].map((i) =>
           Math.max(...seen.slice(1).map((at, k) => Math.abs(at[i] - seen[k][i]))),
@@ -372,15 +377,17 @@ test("an app grown to full moves with the card, laid out once", async ({ page })
   )();
   await openApp(page, true);
   for (const way of ["folds", "unfolds", "folds again"]) {
-    const { far, ahead, widths } = await page.evaluate(wayOfApp);
+    const { far, ahead, widths, tabOff } = await page.evaluate(wayOfApp);
     expect(far, `${way}: the heading goes somewhere`).toBeGreaterThan(50);
     expect(ahead, `${way}: ahead of the card`).toBeLessThan(0.1);
+    expect(tabOff, `${way}: the tab leaves the card's edge`).toBeLessThan(3);
     expect(widths.length, `${way}: widths ${widths}`).toBe(2);
   }
   for (const after of [30, 60, 150]) {
-    const { steps } = await page.evaluate(wayOfApp, after);
+    const { steps, tabOff } = await page.evaluate(wayOfApp, after);
     const [card, heading] = steps;
     expect(heading, `turned back after ${after} ms: a jump`).toBeLessThan(card + 30);
+    expect(tabOff, `turned back after ${after} ms: the tab leaves the edge`).toBeLessThan(3);
   }
 });
 
