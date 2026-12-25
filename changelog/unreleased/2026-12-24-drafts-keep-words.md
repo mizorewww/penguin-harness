@@ -18,7 +18,8 @@ What you had typed on one device could vanish when you typed a letter into the s
 - What you type directly behind a message that is on its way goes along to its conversation. No piece of it stays in New chat or in the sidebar, and no word of the message stays with it.
 - If you change a message while it is on its way, the whole text stays in the box, with your change in it.
 - Each draft in the sidebar is saved on its own. Parking, sending or deleting one no longer touches the others.
-- The box never changes while an input method is composing. The caret and the selection stay with their words. When words from elsewhere come in, undo starts anew: what you typed before that can no longer be undone.
+- Letters that an input method is still composing are not saved. The word is, once you confirm it.
+- The box never changes while an input method is composing, also when the message in front of it is accepted in that moment. The caret and the selection stay with their words. When words from elsewhere come in, undo starts anew: what you typed before that can no longer be undone.
 - While you type in a box, it does not change. Words from elsewhere come in once you have not pressed a key for ten seconds, or when you leave the box.
 - When you send a message while another device writes in the same draft, only the lines of your message leave it. A line that the other device has changed since stays there whole.
 - If both sides changed the same line, both versions of that line stay, one after the other.

@@ -2696,7 +2696,7 @@ export function ChatInput({
   // at the start) is no `input`; words pasted over the same words are.
   const edited = useRef<Edited | undefined>(undefined);
   /** The same for a composition, which is one edit: the browser calls its letters so far selected. */
-  const composed = useRef<Edited | undefined>(undefined);
+  const composedOver = useRef<Edited | undefined>(undefined);
   /** What the box read after the last edit by hand. */
   const editedText = useRef<string | null>(null);
   useEffect(() => {
@@ -2705,13 +2705,13 @@ export function ChatInput({
       const box = textareaRef.current;
       if (box === null || event.target !== box) return;
       if (event.type === "compositionend") {
-        composed.current = undefined;
+        composedOver.current = undefined;
         return;
       }
       if (event.type === "beforeinput") {
         const now = { from: box.selectionStart, to: box.selectionEnd };
         const isComposing = (event as InputEvent).isComposing;
-        edited.current = isComposing ? (composed.current ??= now) : now;
+        edited.current = isComposing ? (composedOver.current ??= now) : now;
         return;
       }
       editedText.current = box.value;
@@ -4493,8 +4493,12 @@ export function ChatInput({
                       caretNow = Math.max(0, caretNow - prefix[0].length);
                     }
                     setText(value);
-                    onTextChange?.(value, edited.current);
-                    edited.current = undefined;
+                    // Letters that an input method composes are no words yet: saved, they would
+                    // come back beside the word. The draft hears of that one once it is confirmed.
+                    if (!(e.nativeEvent as InputEvent).isComposing) {
+                      onTextChange?.(value, edited.current);
+                      edited.current = undefined;
+                    }
                     // Caret state only drives slash matching: skip state updates when no `/` is present.
                     if (value.includes("/")) {
                       setCaret(caretNow);
@@ -4514,7 +4518,12 @@ export function ChatInput({
                     if (textRef.current.includes("/"))
                       setCaret(e.currentTarget.selectionStart ?? 0);
                   }}
-                  {...outside.composition}
+                  onCompositionStart={outside.composition.onCompositionStart}
+                  onCompositionEnd={(e) => {
+                    outside.composition.onCompositionEnd();
+                    onTextChange?.(e.currentTarget.value, edited.current);
+                    edited.current = undefined;
+                  }}
                   onKeyDown={onKeyDown}
                   sends={sends}
                   onPaste={onPaste}

@@ -5,7 +5,7 @@
  * packages/web/e2e/home-send-typing.spec.mjs and switch-steady.spec.mjs.
  *
  * - Given text written after the sent message, the stand-in starts with it, the caret where it
- *   was; every change is saved; when the composer comes on screen it has the text, the caret and
+ *   was; every change is saved, a composed word once it is confirmed; when the composer comes on screen it has the text, the caret and
  *   the focus, and the stand-in is gone.
  * - Given a word being composed when the composer comes on screen, it takes over only once the
  *   word is committed.
@@ -47,7 +47,13 @@ import {
   useTypeAhead,
 } from "@prismshadow/penguin-library-session/web/chat/type-ahead";
 import type { HeldDraft } from "@prismshadow/penguin-library-session/web/chat/session-box-draft";
-import { mount, run, unmountAll, waitFor } from "@prismshadow/penguin-web/test-helpers/dom";
+import {
+  compose,
+  mount,
+  run,
+  unmountAll,
+  waitFor,
+} from "@prismshadow/penguin-web/test-helpers/dom";
 
 const SESSION = "session-new";
 /** The Session's draft, of which only its saves matter here (draft-words-elsewhere.test.ts). */
@@ -223,6 +229,19 @@ describe("typing on after a send from home", () => {
     box.dispatchEvent(new Event("compositionend"));
     await waitFor(() => composer().value === "你好");
     expect(document.activeElement).toBe(composer());
+  });
+
+  it("saves a word once it is confirmed, and none of its letters", async () => {
+    pointer(false);
+    const saved: string[] = [];
+    holdTyping(
+      homeBox("看"),
+      SESSION,
+      "看",
+      draftSaving((text) => saved.push(text)),
+    );
+    await compose(standIn()!, 1, ["c", "chao", "潮汐"]);
+    expect(saved).toEqual(["看潮汐"]);
   });
 
   it("leaves the focus where the person clicked meanwhile", async () => {

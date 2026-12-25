@@ -123,7 +123,10 @@ function standIn(sessionId: string, draft?: HeldDraft): HTMLTextAreaElement {
   alongWith.set(box, along);
   held.set(sessionId, box);
   followComposition(box);
-  box.addEventListener("input", () => draft?.save(allWords(box, along)));
+  const save = () => draft?.save(allWords(box, along));
+  // Letters that an input method composes are no words yet.
+  box.addEventListener("input", (e) => (e as InputEvent).isComposing || save());
+  box.addEventListener("compositionend", save);
   box.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();

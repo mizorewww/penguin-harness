@@ -3,11 +3,12 @@
  * The keys of the list a channel's message box opens after an `@`:
  * - The arrows walk the list and Escape closes it; the text stays.
  * - While an input method is composing the name, the arrows and Escape are the input method's.
+ * - The stored draft hears of a composed word once it is confirmed, and of none of its letters.
  */
 import { act, createElement as h } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChannelComposer } from "../company/channel-composer";
-import { mount, settle, unmountAll } from "@prismshadow/penguin-web/test-helpers/dom";
+import { compose, mount, settle, unmountAll } from "@prismshadow/penguin-web/test-helpers/dom";
 
 const person = (id: string) => ({
   principal: `user:${id}`,
@@ -19,7 +20,11 @@ const box = () => document.querySelector("textarea")!;
 const rows = () => [...document.querySelectorAll('[role="option"]')];
 const lit = () => rows().findIndex((row) => row.hasAttribute("data-highlighted"));
 
+/** What the stored draft heard of. */
+let saved: string[];
+
 beforeEach(async () => {
+  saved = [];
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -32,6 +37,7 @@ beforeEach(async () => {
       names: new Map(),
       initialText: "@li",
       onSend: async () => true,
+      onTextChange: (text) => saved.push(text),
     }),
   );
   await settle();
@@ -66,4 +72,10 @@ it("leaves the arrows and Escape to an input method that is composing", async ()
   expect(lit()).toBe(0);
   expect(await key("Escape", true)).toBe(true);
   expect(rows()).toHaveLength(2);
+});
+
+it("stores a composed word once it is confirmed, and none of its letters", async () => {
+  await compose(box(), 3, ["c", "chao", "潮汐"]);
+  expect(box().value).toBe("@li潮汐");
+  expect(saved).toEqual(["@li潮汐"]);
 });

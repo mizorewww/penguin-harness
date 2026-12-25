@@ -6,6 +6,9 @@
  *
  * - Given any of those orders, the words typed since are the new conversation's draft, and New chat
  *   is empty: on the account, in this browser, and after a reload.
+ * - Given a word being composed, none of its letters are saved, also when another device sends the
+ *   message in front of it meanwhile; the confirmed word is. Given the page ends before that, the
+ *   words in front of it are saved.
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { accountDrafts } from "@prismshadow/penguin-library-workspace/account-drafts";
@@ -20,7 +23,17 @@ import {
 import { endTyping } from "@prismshadow/penguin-library-session/web/chat/type-ahead";
 import { ADMIN_ME } from "./helpers/admin-settings";
 import { whereIs } from "./helpers/agent-app";
-import { button, click, hasButton, run, settle, type, unmountAll, waitFor } from "./helpers/dom";
+import {
+  compose,
+  button,
+  click,
+  hasButton,
+  run,
+  settle,
+  type,
+  unmountAll,
+  waitFor,
+} from "./helpers/dom";
 import { Rows } from "./helpers/draft-rows";
 import { draftWorld, mountDraft, PROJECT_ID } from "./helpers/draft-world";
 import { json, type FetchRequest } from "./helpers/fetch";
@@ -51,8 +64,14 @@ const numbers = (seed: number) => () => {
   return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
 };
 
-it.each(Array.from({ length: 60 }, (_, seed) => seed))("order %i", async (seed) => {
-  const next = numbers(seed + 1);
+/** The box's save, which waits a moment, and then the account's. */
+async function saved() {
+  await run(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  await run(() => flushAccountSync());
+}
+
+/** New chat with `text` typed and on the account, whose requests wait on the `line` while it is slow. */
+async function newChat(text: string) {
   const rows = new Rows();
   const change = (_user: string, work: (rows: DraftRows) => unknown) => work(rows);
   const account = accountDrafts({ change } as unknown as UserDraftsStore, () => {});
@@ -79,11 +98,17 @@ it.each(Array.from({ length: 60 }, (_, seed) => seed))("order %i", async (seed) 
   await waitFor(() => document.querySelector("textarea") !== null, 40);
   const home = document.querySelector("textarea")!;
   home.focus();
-  await type(home, MESSAGE);
+  await type(home, text);
   await waitFor(() => hasButton(S.chat.send) && !button(S.chat.send).disabled, 40);
-  await run(() => flushAccountSync());
+  await saved();
+  return { account, held, line, world, router, home, slow: (is: boolean) => void (isSlow = is) };
+}
 
-  isSlow = true;
+it.each(Array.from({ length: 60 }, (_, seed) => seed))("order %i", async (seed) => {
+  const next = numbers(seed + 1);
+  const { account, held, line, world, router, home, slow } = await newChat(MESSAGE);
+
+  slow(true);
   world.hold("task");
   await click(button(S.chat.send));
   home.focus();
@@ -116,7 +141,7 @@ it.each(Array.from({ length: 60 }, (_, seed) => seed))("order %i", async (seed) 
     if (steps > 200) throw new Error("the page never went on");
     await step();
   }
-  isSlow = false;
+  slow(false);
   while (line.length > 0) await run(() => line.shift()!());
   await run(() => flushAccountSync());
   await settle();
@@ -139,4 +164,45 @@ it.each(Array.from({ length: 60 }, (_, seed) => seed))("order %i", async (seed) 
   stopAccountSync();
   await startAccountSync(USER);
   expect(seen()).toEqual(right);
+});
+
+const KEY = `chat:${PROJECT_ID}`;
+const homeText = (drafts: Record<string, object>) => (drafts[KEY] as { text?: string }).text;
+
+it("saves a word once it is confirmed, and none of its letters", async () => {
+  const { account, held, home } = await newChat("看潮汐表，");
+  const letters = ["z", "zai", "zai kan", "zai kan chuan", "再看船期"];
+  const texts: (string | undefined)[] = [];
+  const after = async () => {
+    await saved();
+    texts.push(homeText(held()));
+    if (texts.length !== 3) return;
+    // Another device sends what stands there.
+    const { states } = account.read(USER, { browser: "phone" }) as {
+      states: Record<string, object>;
+    };
+    const message = { name: "m1", text: "看潮汐表，" };
+    const save = { key: KEY, draft: held()[KEY], at: states[KEY], try: "m1", message };
+    account.patch(USER, { browser: "phone", saves: [save] } as never);
+    account.sent(USER, { key: KEY, browser: "phone", try: "m1" });
+  };
+  await compose(home, home.value.length, letters, { after });
+  await saved();
+  await run(() => void home.dispatchEvent(new Event("blur")));
+  await saved();
+  expect(texts.slice(0, 3)).toEqual(["看潮汐表，", "看潮汐表，", "看潮汐表，"]);
+  // The word stands there once, whether the message has left it or not.
+  expect(homeText(held())).toMatch(/^(看潮汐表，)?再看船期$/);
+  expect(home.value).toBe(homeText(held()));
+});
+
+it("keeps the words before a composition that the page's end breaks off", async () => {
+  const { held, home } = await newChat("看");
+  // Not saved yet as the composition begins.
+  await type(home, "看潮汐表，");
+  await compose(home, home.value.length, ["z", "zai"], { isOpen: true });
+  await run(() => void window.dispatchEvent(new Event("pagehide")));
+  await run(() => flushAccountSync());
+  expect(homeText(held())).toBe("看潮汐表，");
+  expect(loadDraft(draftKey(USER, PROJECT_ID)).text).toBe("看潮汐表，");
 });
