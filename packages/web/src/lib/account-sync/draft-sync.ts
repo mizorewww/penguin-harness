@@ -49,15 +49,14 @@ interface Try {
   /** The state it was begun at; absent in one of an earlier build. */
   at?: DraftAt | null;
   draft: unknown;
-  /** The words of the message that goes out of it. */
-  message?: string;
+  /** The message that goes out of it. */
+  message?: DraftSave["message"];
   /** The ones before it without an answer, the latest first: a message does not wait for them. */
   earlier?: Omit<Try, "earlier">[];
 }
 
 /** A message out of the draft, until the account's is known to be without it. */
 interface Message {
-  /** Of its save. */
   name: string;
   text: string;
   /** Names the draft it was written in. */
@@ -79,8 +78,6 @@ interface Seen {
   of?: Message & { key: string };
 }
 
-/** A send that never gets its draft saved goes out without. */
-const SAVE_WAIT_MS = 2_000;
 /** Unanswered saves of a draft that are remembered, and messages. */
 const EARLIER_MAX = 10;
 const MESSAGES_MAX = 5;
@@ -397,9 +394,14 @@ export class DraftSync {
   private saving: Promise<void> | null = null;
 
   /** Saves every edit; rejects when the account can't be reached. */
-  async save(): Promise<void> {
+  save(): Promise<void> {
+    return this.alone(() => this.saveAll([...this.edited].filter((key) => !this.isLeaving(key))));
+  }
+
+  /** One save at a time: two of a draft would each begin at the same state. */
+  private async alone(work: () => Promise<void>): Promise<void> {
     while (this.saving !== null) await this.saving.catch(() => {});
-    this.saving = this.saveAll([...this.edited].filter((key) => !this.isLeaving(key)));
+    this.saving = work();
     try {
       await this.saving;
     } finally {
@@ -408,7 +410,7 @@ export class DraftSync {
   }
 
   /** A new save of the draft as it is now; the one without an answer stands beside it. */
-  private begin(key: string, name = randomHex(16), message?: string): void {
+  private begin(key: string, name = randomHex(16), message?: Try["message"]): void {
     const { try: last, ...seen }: Seen = this.seen(key) ?? { at: null };
     const { at } = seen;
     const { earlier = [], ...before } = last ?? { name };
@@ -484,15 +486,6 @@ export class DraftSync {
     this.see(key, { ...seen, messages: next });
   }
 
-  /** The message goes with the save `to` instead, also out of what was parked of its draft. */
-  private rename(key: string, from: string, to: string): void {
-    this.change(key, from, { name: to });
-    for (const copy of this.known("parked:")) {
-      const { of, ...seen } = this.seen(copy)!;
-      if (of?.key === key && of.name === from) this.see(copy, { ...seen, of: { ...of, name: to } });
-    }
-  }
-
   /** sync.ts, `messageOut`. */
   messageOut(cacheKey: string, id: string, entryId?: string): string | undefined {
     const { messages = [], of } = this.seen(this.keyOf(cacheKey, entryId)) ?? {};
@@ -500,60 +493,52 @@ export class DraftSync {
   }
 
   /**
-   * A message with the words `message` goes out of the draft cached under `cacheKey`. `saved` is
-   * what its request names that draft by, once the account has it, and soon at the latest.
+   * A message with the words `text` goes out of the draft cached under `cacheKey`. The draft is saved
+   * with it, and it does not wait for that: whichever is there first, the account knows it by its name.
    */
-  leave(cacheKey: string, message: string, entryId?: string): Leaving {
+  leave(cacheKey: string, text: string, entryId?: string): Leaving {
     const key = this.keyOf(cacheKey, entryId);
     let id = idIn(key, this.cached(key));
     this.leaving.set(key, id);
-    // Named at once, for what comes between: a parked copy, a reload.
-    let name = randomHex(16);
-    this.begin(key, name, message);
+    // Noted at once, for what comes between: a parked copy, a reload.
+    const message = { name: randomHex(16), text };
+    const { name } = message;
+    this.begin(key, randomHex(16), message);
     const { messages: before = [], ...now } = this.seen(key)!;
-    const own: Message = { name, text: message, id };
-    this.see(key, { ...now, messages: [own, ...before].slice(0, MESSAGES_MAX) });
-    let isLate = false;
-    // Another window can have sent this save, or got its answer. One that was begun never changes its
-    // words: the account knows it by its name, and would take the later ones for those it has.
-    const beginAgain = () => {
-      const { at, try: last } = this.seen(key)!;
-      if (last?.name === name && isSame(last.at, at)) return;
-      const before = name;
-      name = randomHex(16);
-      this.rename(key, before, name);
-      this.begin(key, name, message);
-    };
+    this.see(key, { ...now, messages: [{ ...message, id }, ...before].slice(0, MESSAGES_MAX) });
+    let isEnded = false;
+    const isOut = () => this.seen(key)?.messages?.some((one) => one.name === name) === true;
     const work = async (): Promise<void> => {
-      while (this.saving !== null) await this.saving.catch(() => {});
-      for (let tries = 0; tries < 3 && !isLate; tries += 1) {
-        beginAgain();
+      for (let tries = 0; tries < 3 && !isEnded && isOut(); tries += 1) {
+        // Another window can have got its answer, and another device can have written since. One that
+        // was begun never changes: the account would take later words for those it has.
+        const { at, try: last } = this.seen(key)!;
+        if (last?.message?.name !== name || !isSame(last.at, at))
+          this.begin(key, randomHex(16), message);
         const save = isTooLarge(this.cached(key)) ? null : this.saveOf(key);
         if (save === null) return;
         const { saved } = await api.patchDrafts({ browser: this.browser, saves: [save] });
         const answer = saved[key];
-        if (answer === undefined || answer.isTaken || isLate || this.isStopped) return;
-        this.take(key, answer.draft ?? null, answer.state, name);
+        if (answer === undefined || answer.isTaken || this.isStopped) return;
+        this.take(key, answer.draft ?? null, answer.state, save.try);
         // Joined with what was there, the draft can have another id: the message goes with that.
-        id = idIn(key, this.cached(key));
-        this.leaving.set(key, id);
-        this.change(key, name, { id });
+        if (!isEnded && isOut()) {
+          id = idIn(key, this.cached(key));
+          this.leaving.set(key, id);
+          this.change(key, name, { id });
+        }
         noteAccountApplied();
       }
-      if (!isLate) beginAgain();
     };
-    const waited = new Promise((resolve) => setTimeout(resolve, SAVE_WAIT_MS));
-    const saved = Promise.race([work().catch(() => {}), waited]).then(() => {
-      isLate = true;
-      return `?${new URLSearchParams({ draft: key, browser: this.browser, try: name })}`;
-    });
+    void this.alone(work).catch(() => {});
     return {
-      saved,
+      query: `?${new URLSearchParams({ draft: key, browser: this.browser, try: name })}`,
       postedTo: (to) => {
         this.change(key, name, { to });
       },
       end: ({ isMissing = false } = {}) => {
         // The same save again, whose answer says whether the message went.
+        isEnded = true;
         this.leaving.delete(key);
         const cached = this.cached(key);
         if (isMissing && idIn(key, cached) === id) {
@@ -588,8 +573,8 @@ function leftOf(key: string, draft: unknown, { id, text }: Message): unknown {
 
 /** A message on its way out of a draft. */
 export interface Leaving {
-  /** The query its request names the draft by. */
-  saved: Promise<string>;
+  /** What its request names the draft by. */
+  query: string;
   postedTo: (to: PostedTo) => void;
   /**
    * Its answer is in, or will not come. `isMissing`: the server accepted it, and ended before it

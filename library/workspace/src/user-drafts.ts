@@ -93,6 +93,9 @@ function parseSave(value: unknown): DraftSave {
   if (typeof save.try !== "string" || !NAME.test(save.try)) {
     throw badRequest("try must be 1 to 64 letters, digits, '_' or '-'.");
   }
+  const message = isFields(save.message) ? save.message : null;
+  if (message !== null && !(NAME.test(String(message.name)) && typeof message.text === "string"))
+    throw badRequest("message must be { name, text }.");
   if (draft === undefined) throw badRequest(`Draft "${key}" has no value (null empties it).`);
   const isAt = isFields(at) && typeof at.chain === "string" && Number.isInteger(at.number);
   if (at !== null && !isAt) throw badRequest("at must be { chain, number }, or null.");
@@ -101,7 +104,7 @@ function parseSave(value: unknown): DraftSave {
     draft: valueOf(key, draft),
     at: at as DraftSave["at"],
     try: save.try,
-    ...(typeof save.message === "string" ? { message: save.message } : {}),
+    ...(message === null ? {} : { message: message as DraftSave["message"] & object }),
   };
 }
 

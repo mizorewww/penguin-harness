@@ -280,7 +280,7 @@ subscribeUserEvents((event) => {
 
 /** A message with the words `text` goes out of a cached draft (draft-sync.ts `leave`). */
 export function leaveDraft(cacheKey: string, text: string, entryId?: string): Leaving {
-  const none = { saved: Promise.resolve(""), postedTo: () => {}, end: () => {} };
+  const none = { query: "", postedTo: () => {}, end: () => {} };
   return state?.drafts.leave(cacheKey, text, entryId) ?? none;
 }
 

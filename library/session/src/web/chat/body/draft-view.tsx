@@ -1131,7 +1131,7 @@ export function DraftView({
         const res = await api.postTask(
           createdId,
           { input, messageKey: key, ...(goal ? { goal } : promptHooksField(switches.on)) },
-          await sending.draft,
+          sending.draft,
         );
         await handOverSession(createdId, res.sessionId);
         // The switches hold for the conversation, so the new Session keeps them on.

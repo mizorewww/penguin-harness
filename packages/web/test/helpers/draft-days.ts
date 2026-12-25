@@ -647,7 +647,7 @@ export async function day(
       const messageKey = `m${sentAt}`;
       const fate = pick(["taken", "taken", "taken", "refused", "lost"] as const);
       const wait = pick([20, 20, 300, 1_500, 3_000]);
-      const query = new URLSearchParams(await leaving.saved);
+      const query = new URLSearchParams(leaving.query);
       const mark = app.sendingMark(sent, { to: "s", key: messageKey });
       underWay.add(messageKey);
       if (view === from) from.mark = mark;

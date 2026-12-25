@@ -151,7 +151,7 @@ export function useMainChatSends(scope: ReturnType<typeof useMainChatLifecycle>)
       const sending = startSend(sent, at);
       try {
         sending.postedTo({ sessionId: id, messageKey: key });
-        const res = await request(key, await sending.draft);
+        const res = await request(key, sending.draft);
         lastTaken.current = { id, mark: sendingMark(sent, at) };
         discardSessionDraft(sent);
         sending.end({ sessionId: id, attachments: sent.attachments });
@@ -312,7 +312,7 @@ export function useMainChatSends(scope: ReturnType<typeof useMainChatLifecycle>)
             const res = await api.postTask(
               deskId,
               { input: [origin, ...input], messageKey },
-              await sending.draft,
+              sending.draft,
             );
             void company.reloadOrgChart();
             void company.reloadOrgSessions();
@@ -360,7 +360,7 @@ export function useMainChatSends(scope: ReturnType<typeof useMainChatLifecycle>)
         const res = await api.postTask(
           createdId,
           { input: [origin, ...input], messageKey },
-          await sending.draft,
+          sending.draft,
         );
         keepCreated(created.session, res.sessionId, messageKey);
         await goOnTo(res.sessionId, sent, sending);
@@ -438,7 +438,7 @@ export function useMainChatSends(scope: ReturnType<typeof useMainChatLifecycle>)
         const res = await api.postTask(
           createdId,
           { input: [origin, ...input], messageKey },
-          await sending.draft,
+          sending.draft,
         );
         keepCreated(created.session, res.sessionId, messageKey);
         await goOnTo(res.sessionId, sent, sending);

@@ -61,7 +61,7 @@ interface Try {
   number: number;
   messages?: Message[];
 }
-/** A message by its save. */
+/** A message by the name its page gave it. */
 interface Message {
   name: string;
   /** Until it is accepted: its words, and the id of the draft they were written in. */
@@ -233,18 +233,18 @@ class AccountDrafts {
     // Taken before, and the answer got lost.
     if (last?.name === name) return answer(row!, last.number === row!.number);
     // Its message went ahead of it, and it must not bring the words after that.
-    if (last?.messages?.some((one) => one.name === name && one.text === undefined))
+    if (last?.messages?.some((one) => one.name === message?.name && one.text === undefined))
       return answer(row!, false);
     const isKnown = row === null || (at?.chain === row.chain && at.number === row.number);
     if (!isKnown) return answer(row, false);
     const words =
-      message === undefined ? {} : { message: { name, text: message, id: boxOf(key, draft).id } };
+      message === undefined ? {} : { message: { ...message, id: boxOf(key, draft).id } };
     return answer(this.put(key, draft, now, { browser, name, ...words }), true);
   }
 
   /**
-   * Takes an accepted message out of the draft it was written in, which its page saved before it
-   * sent it. What was written into that one since stays. The same message comes again when its
+   * Takes an accepted message out of the draft it was written in, which its page saves while it
+   * sends it. What was written into that one since stays. The same message comes again when its
    * answer got lost, and leaves only once.
    */
   sent({ key, browser, try: name }: DraftSend): void {

@@ -61,11 +61,14 @@ export interface DraftSave {
   at: DraftAt | null;
   /** Names this save: the same one is repeated until it is answered. */
   try: string;
-  /** The words of a message that goes out of it next, and names this save (`DraftSend`). */
-  message?: string;
+  /** The message that is on its way out of it, by the name its request has (`DraftSend`). */
+  message?: { name: string; text: string };
 }
 
-/** Which saved draft a message leaves once it is accepted: the query of the message's request. */
+/**
+ * Which draft a message leaves once it is accepted: the query of the message's request. `try` names
+ * the message, as each save of the draft does that is made meanwhile.
+ */
 export interface DraftSend {
   key: string;
   browser: string;

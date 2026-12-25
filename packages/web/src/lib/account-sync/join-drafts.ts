@@ -98,8 +98,10 @@ function joinWords(was: Fields | undefined, theirs: Fields, mine: Fields): Joine
  * Words without an id would be compared with a message that has gone.
  */
 function idOf(was: Fields, theirs: Fields, mine: Fields, text: string): unknown {
-  // An emptied box has begun nothing yet: what others wrote there is still their draft.
-  if (isSame(theirs.id, was.id)) return textOf(mine) === "" && text !== "" ? theirs.id : mine.id;
+  // With words of others in it, it is still their draft, also where this box was emptied since and
+  // has begun another one: under a new name, their next line would stand beside this one.
+  const isOthers = text !== textOf(mine) && (textOf(mine) === "" || isAnother(was, mine));
+  if (isSame(theirs.id, was.id)) return isOthers ? theirs.id : mine.id;
   if (theirs.id !== undefined || text === "") return theirs.id;
   const isNew = isAnother(was, mine) || textOf(was) === "";
   return (isNew ? mine.id : undefined) ?? nextId(was.id);

@@ -460,7 +460,7 @@ export function sendUnderWay(
   entryId?: string,
 ): {
   /** What its request names the draft by, for the account to take the words out. */
-  draft: Leaving["saved"];
+  draft: string;
   /** The request goes to that Session, under that key. */
   postedTo: Leaving["postedTo"];
   /**
@@ -479,7 +479,7 @@ export function sendUnderWay(
   underWay.set(sentAt, sending);
   const leaving = cacheKey === null ? null : leaveDraft(cacheKey, text, entryId);
   return {
-    draft: leaving?.saved ?? Promise.resolve(""),
+    draft: leaving?.query ?? "",
     postedTo: (to) => leaving?.postedTo(to),
     followed: () => sending.followers > 0,
     end: (landed, isLost = false) => {

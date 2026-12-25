@@ -10,6 +10,10 @@
  *   not come back when that save comes and the page is loaded again; what was typed since stays.
  * - Given another device wrote into a draft while a message was leaving it, the save made for the
  *   message does not replace those words.
+ * - Given a message that reached the account before the save that was made with it, none of its words
+ *   come back.
+ * - Given a box that was emptied and begun anew beside another's line, the draft keeps its name, or
+ *   that line would stand in it twice.
  * - Given a message has left on the account and in the page, each for itself, both give what is left
  *   the same id.
  * - Given words typed right behind a message, without a space, none of its last word stays with
@@ -30,7 +34,7 @@
  * - Given an older copy of the account was put back, the words here reach it with the next edit.
  * - Given a conversation deleted in this browser, its draft goes without a word to the account:
  *   to any other box it would say that the person had cleared it.
- * - Given an account out of reach, a message waits for it only so long, and names its save.
+ * - Given an account out of reach, a message does not wait for it.
  *
  * And a box on screen (box-draft.ts):
  *
@@ -165,7 +169,7 @@ describe("the drafts of a browser and the account's", () => {
     };
     const leaving = leaveDraft(CACHE, "hello world");
     await vi.advanceTimersByTimeAsync(3_000);
-    const query = new URLSearchParams(await leaving.saved);
+    const query = new URLSearchParams(leaving.query);
     const [browser, name] = [query.get("browser")!, query.get("try")!];
     account.sent("ann", { key: KEY, browser, try: name });
     type("hello world and more");
@@ -186,7 +190,7 @@ describe("the drafts of a browser and the account's", () => {
     await flushAccountSync();
     type("helloand mo");
     const leaving = leaveDraft(CACHE, "hello");
-    const query = new URLSearchParams(await leaving.saved);
+    const query = new URLSearchParams(leaving.query);
     const [browser, name] = [query.get("browser")!, query.get("try")!];
     account.sent("ann", { key: KEY, browser, try: name });
     expect(held()).toMatchObject({ [KEY]: { text: "and mo" } });
@@ -206,7 +210,7 @@ describe("the drafts of a browser and the account's", () => {
       const text = "word ".repeat(60_000).trim();
       type(text);
       const leaving = leaveDraft(CACHE, text);
-      const query = new URLSearchParams(await leaving.saved);
+      const query = new URLSearchParams(leaving.query);
       expect(query.get("draft")).toBe(KEY);
       leaving.postedTo({ sessionId: "s1", messageKey: "m1" });
       if (isTaken) taken.add("m1");
@@ -220,7 +224,7 @@ describe("the drafts of a browser and the account's", () => {
     const [slot, list] = ["penguin.chatDraft.ann.p", "penguin.chatDrafts.ann.p"];
     const draft = { id: "one", text: "hello" };
     syncedStorage.setItem(slot, JSON.stringify(draft));
-    const query = new URLSearchParams(await leaveDraft(slot, "hello").saved);
+    const query = new URLSearchParams(leaveDraft(slot, "hello").query);
     syncedStorage.setItem(list, JSON.stringify([{ id: "draft-1", savedAt: "2026", draft }]));
     syncedStorage.removeItem(slot);
     const [browser, name] = [query.get("browser")!, query.get("try")!];
@@ -252,7 +256,8 @@ describe("the drafts of a browser and the account's", () => {
     await vi.advanceTimersByTimeAsync(0);
     const leaving = leaveDraft(CACHE, "one more");
     release();
-    const query = new URLSearchParams(await leaving.saved);
+    await vi.advanceTimersByTimeAsync(0);
+    const query = new URLSearchParams(leaving.query);
     expect(held()).toMatchObject({ [KEY]: { text: "one more\nfrom the phone" } });
     account.sent("ann", { key: KEY, browser: query.get("browser")!, try: query.get("try")! });
     leaving.end();
@@ -260,12 +265,40 @@ describe("the drafts of a browser and the account's", () => {
     expect(held()).toMatchObject({ [KEY]: { text: "from the phone" } });
   });
 
+  it("lets a message go before its save has arrived, and brings none of its words back", async () => {
+    await reload();
+    type("hel");
+    await flushAccountSync();
+    type("hello");
+    let arrive = () => {};
+    before = (req) => {
+      if (req.method !== "PATCH") return undefined;
+      before = () => undefined;
+      return new Promise((resolve) => (arrive = () => resolve(answer(req))));
+    };
+    const leaving = leaveDraft(CACHE, "hello");
+    const query = new URLSearchParams(leaving.query);
+    account.sent("ann", { key: KEY, browser: query.get("browser")!, try: query.get("try")! });
+    leaving.end();
+    arrive();
+    await vi.advanceTimersByTimeAsync(2 * DRAFT_FLUSH_MS);
+    expect([cached(), held()]).toEqual([null, {}]);
+  });
+
+  it("keeps the name of a draft in which another's line stands, however this box began", () => {
+    const was = { id: "a", text: "" };
+    const theirs = { id: "a", text: "from the phone" };
+    const mine = { id: "b", text: "typed" };
+    expect(joinDraft(KEY, was, theirs, mine)).toEqual({ id: "a", text: "from the phone\ntyped" });
+    expect(joinDraft(KEY, was, was, mine)).toEqual(mine);
+  });
+
   it("names what a message left as the account does", async () => {
     await reload();
     const write = (text: string) =>
       syncedStorage.setItem(CACHE, JSON.stringify({ id: "one", text }));
     write("fix");
-    const query = new URLSearchParams(await leaveDraft(CACHE, "fix").saved);
+    const query = new URLSearchParams(leaveDraft(CACHE, "fix").query);
     write("fix\nand more");
     await reload();
     account.sent("ann", { key: KEY, browser: query.get("browser")!, try: query.get("try")! });
@@ -281,7 +314,7 @@ describe("the drafts of a browser and the account's", () => {
     const write = (text: string) =>
       syncedStorage.setItem(CACHE, JSON.stringify({ id: "one", text, sending: mark }));
     write("fix");
-    const query = new URLSearchParams(await leaveDraft(CACHE, "fix").saved);
+    const query = new URLSearchParams(leaveDraft(CACHE, "fix").query);
     expect(held()).toEqual({ [KEY]: { id: "one", text: "fix" } });
     write("fix this too");
     account.sent("ann", { key: KEY, browser: query.get("browser")!, try: query.get("try")! });
@@ -312,7 +345,7 @@ describe("the drafts of a browser and the account's", () => {
     await reload();
     syncedStorage.setItem(CACHE, JSON.stringify({ id: "one", text: "hello" }));
     const leaving = leaveDraft(CACHE, "hello");
-    const query = new URLSearchParams(await leaving.saved);
+    const query = new URLSearchParams(leaving.query);
     account.sent("ann", { key: KEY, browser: query.get("browser")!, try: query.get("try")! });
     leaving.end({ isMissing });
     await vi.advanceTimersByTimeAsync(2 * DRAFT_FLUSH_MS);
@@ -398,7 +431,7 @@ describe("the drafts of a browser and the account's", () => {
     isAway = true;
     const leaving = leaveDraft(CACHE, "hello");
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(new URLSearchParams(await leaving.saved).get("try")).toMatch(/^\w{16}$/);
+    expect(new URLSearchParams(leaving.query).get("try")).toMatch(/^\w{16}$/);
     // It was refused: the words are a draft like any other.
     leaving.end();
     isAway = false;
