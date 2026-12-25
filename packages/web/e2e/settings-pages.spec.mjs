@@ -251,7 +251,8 @@ test("every list has one kind of icon", async ({ page }) => {
 
 /**
  * Notes, in every frame, each heading and row that has moved up or down since it was first seen, or
- * gone. Counted from the page's title: a notice over the whole app moves that along.
+ * gone. It reads once the frame is painted: what an animation frame reads can still be put right
+ * before anybody sees it. Counted from the page's title: a notice over the whole app moves that along.
  */
 function watchRows() {
   const NAMES = ["inset-group-label", "item-title", "fold-trigger"]
@@ -279,9 +280,12 @@ function watchRows() {
     }
     for (const [key, top] of now) known.set(key, top);
     window.__rows.seen = known.size;
-    requestAnimationFrame(look);
+    lookNext();
   };
-  requestAnimationFrame(look);
+  const painted = new MessageChannel();
+  painted.port1.onmessage = look;
+  const lookNext = () => requestAnimationFrame(() => painted.port2.postMessage(null));
+  lookNext();
 }
 
 for (const late of ["nothing", "the list of Projects"])
