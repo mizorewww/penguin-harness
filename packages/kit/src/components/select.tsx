@@ -3,13 +3,17 @@
 import { CheckIcon, ChevronDownIcon, ChevronsUpDownIcon, ChevronUpIcon } from "lucide-react"
 import * as React from "react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
+import { useFollowed } from "../lib/controlled"
 import { closesWithPage, closingPopupOfPage, portalOfPage } from "../lib/page-overlays"
 import { goalOf, useCloseFocus } from "../lib/return-focus"
 import { useComposedRefs, useOverflowTitle } from "../lib/text"
 import { cn } from "../lib/utils"
 import { PopupAnchorReset, usePopupPlacement } from "./popover"
 
-const Select = closesWithPage(SelectPrimitive.Root)
+const SelectRoot = closesWithPage(SelectPrimitive.Root)
+function Select<Value, Multiple extends boolean | undefined = false>(props: SelectPrimitive.Root.Props<Value, Multiple>) {
+  return <SelectRoot {...useFollowed(props, "value", props.multiple ? [] : null)} />
+}
 const PagePortal = portalOfPage(SelectPrimitive.Portal)
 const PagePopup = closingPopupOfPage(SelectPrimitive.Popup)
 
@@ -61,7 +65,7 @@ function SelectTrigger({
       data-size={size}
       data-variant={variant}
       className={cn(
-        "pk-select-trigger flex w-fit items-center justify-between outline-none disabled:cursor-not-allowed disabled:opacity-50 *:data-[slot=select-value]:min-w-0 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "pk-select-trigger flex items-center outline-none disabled:cursor-not-allowed disabled:opacity-50 *:data-[slot=select-value]:min-w-0 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         wrap
           ? "h-auto min-h-8 min-w-0 text-start wrap-anywhere data-[size=sm]:min-h-7"
           : "whitespace-nowrap *:data-[slot=select-value]:truncate",
