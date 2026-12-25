@@ -8,7 +8,7 @@
  * - Given both windows write, each box and the stored draft hold the words of both. One that can't
  *   be given them stores them beside its own, and is given them later.
  * - Given the message was sent there, only the lines typed here since are left, in the box and
- *   stored, and it is another draft.
+ *   stored, and it is another draft. The box changes with its next save, not before.
  * - Given letters typed for the conversation after its page had read the draft (type-ahead.ts), when
  *   its box takes them over in the middle of a word and the person types on, then each letter is
  *   there once.
@@ -133,6 +133,9 @@ describe("a conversation's box", () => {
     const { box, typed } = await page();
     typed("hello\nxy", false);
     await elsewhere(KEY, null);
+    // Until its letters are saved, the box is this window's alone.
+    expect([box.text, stored()]).toEqual(["hello\nxy", ""]);
+    await run(() => void window.dispatchEvent(new Event("pagehide")));
     expect([box.text, stored()]).toEqual(["xy", "xy"]);
   });
 

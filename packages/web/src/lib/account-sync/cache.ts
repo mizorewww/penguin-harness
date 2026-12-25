@@ -103,12 +103,15 @@ export function subscribeAccountApplied(listener: () => void): () => void {
   return () => void appliedListeners.delete(listener);
 }
 
-/** Hears that what is cached under `key` can have changed, by the account or another window. */
-export function watchCached(key: string, listener: () => void): () => void {
+/**
+ * Hears that what is cached under `key` can have changed, by the account or another window: `json`
+ * is what that window wrote, one write after the other.
+ */
+export function watchCached(key: string, listener: (json?: string | null) => void): () => void {
   const onStorage = (event: StorageEvent) => {
-    if (event.key === key) listener();
+    if (event.key === key) listener(event.newValue);
   };
-  const stop = subscribeAccountApplied(listener);
+  const stop = subscribeAccountApplied(() => listener());
   // A module that watches as it loads is read by tests without a window too.
   if (typeof window === "undefined") return stop;
   window.addEventListener("storage", onStorage);

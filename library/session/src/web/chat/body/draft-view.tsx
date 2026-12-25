@@ -793,10 +793,15 @@ export function DraftView({
   }, [persistNow]);
 
   // Another device or window changed this draft.
-  useEffect(
-    () => (storedKey === null ? undefined : watchCached(storedKey, () => persistRef.current())),
-    [storedKey],
-  );
+  useEffect(() => {
+    if (storedKey === null) return undefined;
+    return watchCached(storedKey, (json) => {
+      // Of a parked draft, the key holds the whole list.
+      box?.hear(draftId === undefined ? json : undefined);
+      // Letters typed here and not saved yet: their save joins them to what was written there.
+      if (saveTimer.current === null) persistRef.current();
+    });
+  }, [storedKey, box, draftId]);
   const outsideWords = useMemo<OutsideWords>(
     () => ({
       attach: (show) => void (showRef.current = show),

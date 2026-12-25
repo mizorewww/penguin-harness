@@ -183,7 +183,8 @@ describe("a message another window sent out of the same draft", () => {
     tells({ id: "one", mark });
     written({ id: "two", text: "next" });
     await waitFor(() => draft().unanswered !== null);
-    expect(draft().unanswered).toEqual(mark);
+    // Its words have left the box with the draft: the mark names none to look for in it.
+    expect(draft().unanswered).toEqual({ ...mark, text: "" });
     draft().discard(message(sent.sentAt, "fix"));
     await waitFor(() => draft().unanswered === null);
     expect(stored()).toEqual({ id: "two", text: "next" });

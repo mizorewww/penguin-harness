@@ -21,6 +21,7 @@ What you had typed on one device could vanish when you typed a letter into the s
 - Letters that an input method is still composing are not saved. The word is, once you confirm it.
 - The box never changes while an input method is composing, also when the message in front of it is accepted in that moment. The caret and the selection stay with their words. When words from elsewhere come in, undo starts anew: what you typed before that can no longer be undone.
 - While you type in a box, it does not change. Words from elsewhere come in once you have not pressed a key for ten seconds, or when you leave the box.
+- With one conversation open in two windows, you can type in one while the message goes out of the other: the message leaves both boxes, and what you typed stays, once.
 - When you send a message while another device writes in the same draft, only the lines of your message leave it. A line that the other device has changed since stays there whole.
 - If both sides changed the same line, both versions of that line stay, one after the other.
 - Known limit: if you press New chat on one device while the same words are being sent on another one, the message goes out and the draft stays in the sidebar as well. This can take several seconds when the Agent is still loading.

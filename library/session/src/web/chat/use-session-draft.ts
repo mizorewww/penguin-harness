@@ -162,6 +162,8 @@ export function useSessionDraft(sessionId: string | null): {
   const unanswered = learnt?.key === key ? learnt.mark : initialMark;
   /** The message another window sent out of this draft, by its mark's time. */
   const sentElsewhere = useRef<string | null>(null);
+  /** Its mark, for as long as this box holds letters that are not saved. */
+  const heldMark = useRef<SendingMark | null>(null);
   /** The Session on screen; the refs above can be those of one that no longer is. */
   const openKey = useRef<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -200,6 +202,8 @@ export function useSessionDraft(sessionId: string | null): {
     textRef.current = both.text ?? "";
     tookBackRef.current = both.tookBack ?? [];
     sentOnRef.current = both.sentOn ?? [];
+    if (heldMark.current !== null) setLearnt({ key, mark: heldMark.current });
+    heldMark.current = null;
   }, [cancelPending, key]);
 
   // Switching session / unmounting: cleanup first flushes the old session's unsaved text
@@ -208,6 +212,7 @@ export function useSessionDraft(sessionId: string | null): {
   useEffect(() => {
     if (seededKey.current !== key) {
       seededKey.current = key;
+      heldMark.current = null;
       idRef.current = initialId;
       textRef.current = initial.text ?? "";
       handoffRef.current = initial.handoffAgentId ?? null;
@@ -325,7 +330,8 @@ export function useSessionDraft(sessionId: string | null): {
           // Both staged switch chips too: ChatInput's clear after a successful send doesn't fire a
           // callback, and a later flush by any discrete action would bring them back.
           const { text, skills } = sent.left();
-          idRef.current = newDraftId();
+          // One sent elsewhere has left this box with the save that found it gone.
+          if (sentElsewhere.current !== sent.sentAt) idRef.current = newDraftId();
           textRef.current = text;
           skillsRef.current = skills;
           steeringSkillsRef.current = [];
@@ -364,8 +370,11 @@ export function useSessionDraft(sessionId: string | null): {
   // deleted there leaves it.
   useEffect(() => {
     if (!key) return undefined;
-    return watchCached(key, () => {
-      if (openKey.current === key) persistNow();
+    return watchCached(key, (json) => {
+      if (openKey.current !== key) return;
+      box.current?.hear(json);
+      // Letters typed here and not saved yet: their save joins them to what was written there.
+      if (timer.current === null) persistNow();
     });
   }, [key, persistNow]);
   // Another window sent the message both show. This page looks for it like for one whose answer it
@@ -378,7 +387,11 @@ export function useSessionDraft(sessionId: string | null): {
       // One handed to another Agent or model began a conversation there; here, nobody goes to it.
       if (left.key !== key || left.id !== idRef.current || left.mark.body === undefined) return;
       sentElsewhere.current = left.mark.sentAt;
-      setLearnt({ key, mark: left.mark });
+      // Its words leave with the draft: joined, so that none typed here since goes with them.
+      box.current?.hear(JSON.stringify({ id: left.id, sending: left.mark }));
+      const mark = { ...left.mark, text: "" };
+      if (timer.current === null) setLearnt({ key, mark });
+      else heldMark.current = mark;
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);

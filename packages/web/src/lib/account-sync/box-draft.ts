@@ -9,8 +9,10 @@
  *
  * WHOSE THE TEXT IS, for every message box (New chat, conversations, channels):
  *
- * 1. The box is its person's. Nothing is written into it while they type (use-outside-words.ts).
- *    What they ask for goes in at once; what comes by itself waits.
+ * 1. The box is its person's. While it holds letters that are not saved yet, nothing another window
+ *    does reaches it: neither a draft from there nor the end of a message sent there. Its next save
+ *    joins the two. Words from elsewhere also wait until it has been quiet (use-outside-words.ts).
+ *    What its person asks for goes in at once.
  * 2. While an input method composes, box and word are the input method's. Nothing is written into
  *    the box, not even to take out a message that was accepted (`composed`, type-ahead.ts), and no
  *    letter leaves it: not to the draft, not to the account. Confirmed, the word is one edit.
@@ -45,6 +47,8 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
   isBehind = false;
   /** Whether the last save is cached: a browser can be full, or keep nothing. */
   isStored = true;
+  /** The mark of a message that another window sends out of this draft; it leaves this box as well. */
+  private sentThere: unknown;
 
   constructor(
     private readonly slot: DraftSlot<T>,
@@ -58,6 +62,17 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
   }
 
   /**
+   * Another window has written `json`, or what is cached now. Nothing is saved or shown: a box that is
+   * typed in only learns which message is going, for the save that finds it gone.
+   */
+  hear(json: string | null = this.slot.read()): void {
+    this.note(fieldsOf(JSON.parse(json ?? "null")));
+  }
+  private note(stored: Fields): void {
+    if (stored.id !== undefined && stored.id === this.was.id) this.sentThere = stored.sending;
+  }
+
+  /**
    * Caches `mine`, the box's draft as it is now, together with what was written elsewhere, and
    * gives the box those words. Returns the draft the page holds then: its own words under the name
    * they are cached by, while the box can't show the others.
@@ -65,12 +80,19 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
   save(mine: T, show: ShowText): T {
     const found = this.slot.read();
     const theirs = fieldsOf(JSON.parse(found ?? "null"));
+    this.note(theirs);
     // With no draft there, this box's options are nobody else's to have changed. Its message has left.
-    const { sending } = this.was as Fields;
-    const was = found === null ? { ...shared(this.was as Fields), sending } : (this.was as Fields);
+    const { sending = this.sentThere } = this.was as Fields;
+    const was: Fields = {
+      ...(found === null ? shared(this.was as Fields) : (this.was as Fields)),
+      sending,
+    };
+    // Its mark is not this box's to take away.
+    const own = { ...(mine as Fields) };
+    if ((this.was as Fields).sending === undefined) own.sending ??= sending;
     // It never got into the cache, or went with its conversation: nobody took its words away there.
     const isMissing = found === null && !(this.isStored && (this.slot.isKnown?.() ?? true));
-    const { draft, place } = joinBox(isMissing ? {} : was, theirs, mine as Fields);
+    const { draft, place } = joinBox(isMissing ? {} : was, theirs, own);
     if (!isSame(draft, theirs)) this.slot.write(draft as T);
     const written = fieldsOf(JSON.parse(this.slot.read() ?? "null"));
     this.isStored = textOf(written) === textOf(draft);
@@ -80,6 +102,8 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
     // A box that still shows its message keeps the name that one went by.
     const { id = mine.id } = hasLeft(was, theirs) ? mine : draft;
     this.was = { ...mine, ...(this.isBehind ? { id } : shared(draft)) } as T;
+    if (this.was.id !== was.id) this.sentThere = undefined;
+    this.note(written);
     return this.was;
   }
 }

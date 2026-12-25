@@ -154,7 +154,13 @@ export function useChannelDraft(
     persistNow();
   }, [own, persistNow]);
 
-  useEffect(() => (key === null ? undefined : watchCached(key, persistNow)), [key, persistNow]);
+  useEffect(() => {
+    if (key === null) return undefined;
+    return watchCached(key, () => {
+      // Letters typed here and not saved yet: their save joins them to what was written there.
+      if (own.timer === null) persistNow();
+    });
+  }, [key, own, persistNow]);
   const outside = useMemo<OutsideWords>(
     () => ({
       attach: (show) => void (own.show = show),

@@ -304,6 +304,40 @@ it.each([
   },
 );
 
+it("letters like the message, typed behind it without a pause, stay when another window sent it", async () => {
+  draftWorld();
+  const key = keyOf("a");
+  const { text } = ELSEWHERE;
+  const elsewhere = (json: string | null) =>
+    run(() => {
+      if (json === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, json);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: json }));
+    });
+  saveDraft(key, { id: "one", text });
+  await mountInWorld(h(Page));
+  await waitFor(() => document.querySelector("textarea")?.value === text, 40);
+  box().focus();
+  const typed = async (words: string) => {
+    for (const letter of words) await type(box(), box().value + letter);
+  };
+  await typed("看");
+  await elsewhere(JSON.stringify({ id: "one", text, sending: { isHere: true, ...ELSEWHERE } }));
+  await typed("潮");
+  await run(() => {
+    const word = JSON.stringify({ key, id: "one", mark: ELSEWHERE });
+    window.dispatchEvent(new StorageEvent("storage", { key: "penguin.sentDraft", newValue: word }));
+  });
+  await elsewhere(null);
+  await typed("汐表，再");
+  // Nothing the other window did has reached the box, nor has the box written over its draft.
+  expect([box().value, loadDraft(key).text]).toEqual([`${text}看潮汐表，再`, undefined]);
+  await later(400);
+  expect([box().value, loadDraft(key).text]).toEqual(["看潮汐表，再", "看潮汐表，再"]);
+  await later(400);
+  expect([box().value, loadDraft(key).text]).toEqual(["看潮汐表，再", "看潮汐表，再"]);
+});
+
 it("words composed beside another window's message are no other draft", async () => {
   draftWorld();
   const edits: Parameters<NonNullable<Props["onTextChange"]>>[] = [];

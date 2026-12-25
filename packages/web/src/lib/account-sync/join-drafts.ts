@@ -73,6 +73,17 @@ export function hasLeft({ id, sending }: Fields, theirs: Fields): boolean {
   return theirs.id === nextId(id) || !holdsMessage(textOf(theirs), textOf(sending));
 }
 
+/**
+ * What is stored without the message that has just left `mine`, where another window can have
+ * written on behind it. What stays is another draft, which tells that window that the message went.
+ */
+function withoutSent(was: Fields, theirs: Fields, mine: Fields): Fields {
+  const message = textOf(was.sending);
+  const isGone = message !== "" && mine.sending === undefined && isAnother(was, mine);
+  if (!isGone || theirs.id !== was.id) return theirs;
+  return { ...theirs, id: nextId(was.id), text: withoutMessage(textOf(theirs), message).text };
+}
+
 /** The words of a box, by what both sides did since `was`. */
 function joinWords(was: Fields | undefined, theirs: Fields, mine: Fields): JoinedText {
   if (was === undefined) return joinUnknown(textOf(theirs), textOf(mine));
@@ -112,10 +123,11 @@ function idOf(was: Fields, theirs: Fields, mine: Fields, text: string): unknown 
 /** A message box's draft. `was` is undefined when nobody can say where the two began. */
 export function joinBox(
   was: Fields | undefined,
-  theirs: Fields,
+  stored: Fields,
   mine: Fields,
 ): { draft: Fields; place: JoinedText["place"] } {
   const before = was ?? {};
+  const theirs = withoutSent(before, stored, mine);
   const { text, place } = joinWords(was, theirs, mine);
   const id = idOf(before, theirs, mine, text);
   const joined: Fields = id === undefined ? { text } : { id, text };

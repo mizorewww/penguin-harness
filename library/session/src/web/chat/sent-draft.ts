@@ -146,7 +146,7 @@ export function textAfterSend(
   text: string,
   { sentAt, text: sent }: Pick<SendingMark, "sentAt" | "text">,
 ): string {
-  if (rewritten.has(sentAt)) return text;
+  if (rewritten.has(sentAt) || sent === "") return text;
   return text.startsWith(sent) ? text.slice(sent.length).trimStart() : text;
 }
 
