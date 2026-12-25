@@ -113,7 +113,8 @@ function restOf(key: string, value: unknown, text: string): unknown {
     return tableOf(key) === "parked" || Object.keys(kept).length === 0 ? null : kept;
   }
   // Another draft from here on: the same message, sent again, is a second one (`messageKey`).
-  const { skills: _s, steeringSkills: _t, goal: _g, handoffAgentId: _h, ...left } = box;
+  // Goal mode can be the next one's. The page that sent a goal has ended it, and saves that.
+  const { skills: _s, steeringSkills: _t, handoffAgentId: _h, ...left } = box;
   const { switchModelRef: _m, ...rest } = left;
   return withBox(key, value, { ...rest, ...kept, id: idAfter(box.id), text });
 }

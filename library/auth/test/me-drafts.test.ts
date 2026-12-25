@@ -264,6 +264,14 @@ describe("who may write over what", () => {
     expect((drafts["session:s"] as { id: string }).id).not.toBe("one");
   });
 
+  it("leaves the words behind a message in goal mode", async () => {
+    const goal = { budget: "500k" };
+    const one = await save(CHAT, box("ship it"), null, { name: "m1", message: "ship it" });
+    await save(CHAT, box("ship it then rest", { goal }), one.state, { name: "w" });
+    sent({ key: CHAT, browser: "laptop", try: "m1" });
+    expect((await read()).drafts[CHAT]).toMatchObject({ text: "then rest", goal });
+  });
+
   it("knows a message behind a later save, and leaves the next draft alone", async () => {
     const mine = await save(CHAT, box("fix the bug"), null, { name: "m1", message: "fix the bug" });
     const window = await save(CHAT, box("fix the bug now"), mine.state, { name: "w" });

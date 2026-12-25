@@ -325,7 +325,7 @@ export function takeSentFromDraft(
   const stored = storedSent(userId, projectId, draftId, sent, storage);
   if (stored === null) return false;
   forgetSentFiles(sent.attachments ?? []);
-  const { id: wasId, sending: mark, skills, ...draft } = stored.draft;
+  const { id: wasId, sending: mark, skills, goal, ...draft } = stored.draft;
   const { text: before = "" } = draft;
   // The account can have taken the words out by now, as the mark says.
   const left = storedAfterSend(before, mark!);
@@ -339,7 +339,14 @@ export function takeSentFromDraft(
     const more = skills?.filter((name) => !sent.skills?.includes(name)) ?? [];
     // Named at once, as the account names it: without a name it would be compared with the message.
     const id = left === before && wasId !== undefined ? wasId : nextId(wasId);
-    const rest = { id, ...draft, text, ...(more.length > 0 ? { skills: more } : {}) };
+    const rest = {
+      id,
+      ...draft,
+      text,
+      ...(more.length > 0 ? { skills: more } : {}),
+      // A goal that has gone ended goal mode.
+      ...(goal && !mark?.goal ? { goal } : {}),
+    };
     if (stored.id === null) saveDraft(key, rest, storage);
     else saveDraftSession(userId, projectId, stored.id, rest, storage);
   } else if (stored.id !== null) removeDraftSession(userId, projectId, stored.id, storage);
