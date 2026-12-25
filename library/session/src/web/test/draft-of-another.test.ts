@@ -13,6 +13,7 @@
  * - Given the same words pasted over themselves, they stay; given a key that changes nothing, they go.
  * - Given words are composed inside the message, all of it stays; composed beside the message
  *   of another window, the draft keeps its name.
+ * - Given a word is composed as the message is taken, the box changes once that word is confirmed.
  * - Given a queued message is taken back and another conversation opened before it comes, it is in
  *   the box of its own conversation, once: opened again before or after that, or loaded again.
  * - Given two messages with a clip each are taken back and both come while another conversation is
@@ -32,6 +33,7 @@ import {
   SessionUiStateProvider,
 } from "@prismshadow/penguin-library-session/web/chat/session-ui-state";
 import { afterEdit, sendingMark } from "@prismshadow/penguin-library-session/web/chat/sent-draft";
+import { composed } from "@prismshadow/penguin-library-session/web/chat/type-ahead";
 import { useSessionDraft } from "@prismshadow/penguin-library-session/web/chat/use-session-draft";
 import { S } from "@prismshadow/penguin-web/internal";
 import { ADMIN_ME } from "@prismshadow/penguin-web/test-helpers/admin-settings";
@@ -88,6 +90,7 @@ function Page() {
       steered.push(text);
       draft.markSending(sendingMark(sent, { to: id }));
       const came = await new Promise<Answer>((resolve) => (answer = resolve));
+      await composed(sent.box);
       if (came === "queued") draft.discard(sent);
       else draft.refuse(sent);
       return came;
@@ -209,6 +212,30 @@ it("words composed in the message on its way stay with all of it", async () => {
   await run(() => answer("queued"));
   await later(400);
   expect(box().value).toBe("请先再看日志");
+});
+
+it("a message taken while a word is composed behind it leaves once the word is confirmed", async () => {
+  draftWorld();
+  steered = [];
+  saveDraft(keyOf("a"), { text: "看日志" });
+  await mountInWorld(h(Page));
+  await waitFor(() => document.querySelector("textarea")?.value === "看日志", 40);
+  await enter();
+  await waitFor(() => steered.length === 1, 40);
+  const seen: string[] = [];
+  const after = async () => {
+    if (seen.length === 0) await run(() => answer("queued"));
+    await later(300);
+    seen.push(box().value);
+  };
+  box().focus();
+  await compose(box(), 3, ["z", "zai", "再看"], { after });
+  // Anything written into the box now would break the composition off.
+  expect(seen).toEqual(["看日志z", "看日志zai", "看日志再看"]);
+  await later(400);
+  expect(box().value).toBe("再看");
+  await unmountAll();
+  expect(loadDraft(keyOf("a")).text).toBe("再看");
 });
 
 it("words composed beside another window's message are no other draft", async () => {

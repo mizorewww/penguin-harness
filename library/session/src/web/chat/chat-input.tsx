@@ -302,7 +302,7 @@ import {
 import { isStopAction, midRunAction } from "./composer-send";
 import { composerNotice } from "./composer-notice";
 import { focusAfterSend, useComposerAutoFocus } from "./composer-autofocus";
-import { useTypeAhead } from "./type-ahead";
+import { composed, useTypeAhead } from "./type-ahead";
 import type { HeldDraft } from "./session-box-draft";
 import { RefusedHandoffDetails, RefusedHandoffNotice } from "./refused-handoff-notice";
 import { useImagesRead } from "../images-read";
@@ -2848,6 +2848,7 @@ export function ChatInput({
         ];
         await appendAttachmentParts(goalInput, tray, machineId);
         const ok = await onSend(goalInput, { budget: goalBudget! }, sent);
+        await composed(sent.box);
         if (ok) {
           rememberRecentModel(projectId, modelRef);
           setSteeringSkills([]);
@@ -2904,6 +2905,7 @@ export function ChatInput({
               sent,
             )
           : await post(input, null, sent);
+      await composed(sent.box);
       // Only clear the draft after a successful send: on failure (network / conflict / server error) keep the user's input and attachments.
       if (ok) {
         // A hand-off goes to another Agent, on a model of its own.
@@ -2984,6 +2986,7 @@ export function ChatInput({
           "uploadId" in p ? { uploadId: p.uploadId } : p.imageUrl,
         );
         res = await onSteer!(steerText, steerImages, steerFiles, sent, steerClips);
+        await composed(sent.box);
         if (res === "queued") {
           // The subagent panel shows the "queued" hint until the steering message shows up in
           // the child's stream (steeringDeliveredCount increases) — see the effect above.
