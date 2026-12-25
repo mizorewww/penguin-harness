@@ -244,7 +244,7 @@ it("words composed beside another window's message are no other draft", async ()
       contextNow: 0,
       onSend: async () => true,
       onStop: async () => {},
-      onTextChange: (...edit) => void edits.push(edit),
+      onTextChange: (...edit: (typeof edits)[number]) => void edits.push(edit),
     } as unknown as Props),
   );
   await waitFor(() => document.querySelector("textarea") !== null, 40);
