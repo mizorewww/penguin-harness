@@ -316,35 +316,39 @@ export class DraftSync {
     const all = seen?.messages ?? [];
     const gone = all.filter((one) => one.isSent || mine?.sent?.includes(one.name));
     const messages = all.filter((one) => !gone.includes(one));
-    const isOver = gone.length > 0 || tries[0]?.name === mine?.try || tries[0]?.name === answered;
-    if (tries.length > 0 && !isOver && answered === undefined) return void this.edited.add(key);
+    // An answer can come when nobody waits for it any more: a later save has had its own.
+    const isOver =
+      tries.length === 0 ||
+      gone.length > 0 ||
+      tries[0]?.name === mine?.try ||
+      tries[0]?.name === answered;
+    if (!isOver && answered === undefined) return void this.edited.add(key);
     // What the account's words began from: the last save of this browser that it took.
     const took = tries.find(({ name }) => name === mine?.try);
     const isNext = state !== undefined && seen?.at?.chain === state.chain;
     const before = took !== undefined ? took.draft : isNext ? seen!.was : undefined;
-    // Without the words the account has taken out, which nobody rewrote: what is left there has an
-    // id of its own.
-    const was = gone
-      .filter(({ id }) => idIn(key, held) !== id)
-      .reduce((box, message) => leftOf(key, box, message), before);
+    // The account can know that a message has gone, and still hold its words: its save came later.
+    const without = (draft: unknown) =>
+      gone.reduce((box: unknown, message) => leftOf(key, box, message), draft);
+    const [was, theirs, box] = [before, held, this.cached(key)].map(without);
     const cached = this.cached(key);
     // Written over by an earlier version, which knew nothing of what this browser had saved.
     const isBlind = held !== null && state?.over !== undefined && state.over === seen?.at?.chain;
-    let next = held;
-    if (this.isEdited(key, seen) || isBlind) {
-      const box = gone.reduce((box, message) => leftOf(key, box, message), cached);
-      next = isSame(box, was) && was !== undefined ? held : joinDraft(key, was, held, box);
-    }
+    let next = theirs;
+    if ((this.isEdited(key, seen) || isBlind) && !(was !== undefined && isSame(box, was)))
+      next = joinDraft(key, was, theirs, box);
     if (isSame(next, held)) next = held;
     // Joined with what was there, the draft can have another id: a message on its way goes with that.
     const [from, to] = [idIn(key, cached), idIn(key, next)];
     const holds = (text: string) => holdsMessage(textOf(fieldsOf(boxOf(key, next))), text);
     const isMoved = (one: Message) => from !== to && one.id === from && holds(one.text);
-    if (messages.some(isMoved) && this.leaving.get(key) === from) this.leaving.set(key, to);
+    if (messages.some(isMoved) && this.leaving.has(key) && this.leaving.get(key) === from)
+      this.leaving.set(key, to);
     const onTheirWay = messages.map((one) => (isMoved(one) ? { ...one, id: to } : one));
     const at = state === undefined ? null : { chain: state.chain, number: state.number };
     const answeredAt = tries.findIndex(({ name }) => name === answered);
-    const earlier = tries.slice(1, Math.max(1, answeredAt));
+    // Those behind the one that was answered; all, when that was one nobody knows any more.
+    const earlier = tries.slice(1, answeredAt === -1 ? undefined : Math.max(1, answeredAt));
     this.see(key, {
       at,
       was: held,

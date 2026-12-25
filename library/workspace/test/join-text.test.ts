@@ -318,6 +318,23 @@ describe("two devices that type at once", () => {
   });
 });
 
+it("has no line fewer times than both kept it and one added it, in whatever order", () => {
+  let state = 11;
+  const next = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
+  const some = () => Array.from({ length: next(6) }, () => ["ok", "}", "a", "b"][next(4)]!);
+  for (let i = 0; i < 20_000; i += 1) {
+    const [was, theirs, mine] = [some(), some(), some()];
+    const joined = join(was.join("\n"), theirs.join("\n"), mine.join("\n"));
+    for (const line of ["ok", "}", "a", "b"]) {
+      const [w, t, m, j] = [was, theirs, mine, joined.split("\n")].map(
+        (lines) => lines.filter((one) => one === line).length,
+      ) as [number, number, number, number];
+      const least = t >= w && m >= w ? Math.max(t, m) : t + m - w;
+      expect(j, JSON.stringify([was, theirs, mine, joined])).toBeGreaterThanOrEqual(least);
+    }
+  }
+});
+
 it("has each line as often as the side with more of it, when both only add", () => {
   let state = 7;
   const next = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;

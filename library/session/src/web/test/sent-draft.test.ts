@@ -128,9 +128,9 @@ describe("the box a message is leaving", () => {
     ["behind it", SENT, ALL, ALL, " and on", "and on"],
     ["right behind it", SENT, ALL, ALL, "and on", "and on"],
     ["in its middle", SENT, 10, 10, " and on", "and on"],
-    ["in its middle, like what follows", SENT, 11, 11, "and on ", "and on"],
+    ["in its middle, like what follows", SENT, 11, 11, "and on ", "and on "],
     ["in its middle, in Chinese", "今天潮汐", 2, 2, "看", "看"],
-    ["in front of it", SENT, 0, 0, "on ", "on"],
+    ["in front of it", SENT, 0, 0, "on ", "on "],
     ["over a word of it", SENT, 7, 10, "on", "before on after"],
     ["over all of it", SENT, 0, ALL, "quite another", "quite another"],
     // Pasted over a selection, words can begin and end like the message.
@@ -149,12 +149,12 @@ describe("the box a message is leaving", () => {
   it("goes on in its middle letter by letter, and keeps all once anything else is changed", () => {
     const message = { sentAt: "by letter", text: SENT };
     const type = (text: string, from: number, to = from) => noteEdit(message, text, { from, to });
-    type("before new x after", 11);
-    type("before new xy after", 12);
-    expect(textAfterSend("before new xy after", message)).toBe("xy");
-    type("efore new xy after", 1);
-    type("before new xy after", 0);
-    expect(textAfterSend("before new xy after", message)).toBe("before new xy after");
+    type("before new xafter", 11);
+    type("before new xyafter", 12);
+    expect(textAfterSend("before new xyafter", message)).toBe("xy");
+    type("efore new xyafter", 1);
+    type("before new xyafter", 0);
+    expect(textAfterSend("before new xyafter", message)).toBe("before new xyafter");
   });
 });
 

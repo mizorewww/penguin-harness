@@ -134,7 +134,8 @@ export function noteResent(
 /**
  * The draft `id` after such an edit. What is written over a message is another draft than the one
  * the message goes with, and its mark names no words from then on. `out`: the words of a message
- * without a mark that can still be accepted (`messageOut`), as after a reload.
+ * without a mark that can still be accepted (`messageOut`), as after a reload, or when another window
+ * sent it: letters typed beside it change nothing of that.
  */
 export function afterEdit(
   { id, mark, out = "" }: { id: string; mark: SendingMark | null; out?: string | undefined },
@@ -143,7 +144,8 @@ export function afterEdit(
 ): { id: string; mark: SendingMark | null } {
   if (mark !== null) noteEdit(mark, text, edited);
   const isMarkOver = mark !== null && mark.text !== "" && rewritten.has(mark.sentAt);
-  const isAnother = text === "" || isMarkOver || (mark === null && isOver(out, text, edited));
+  const isOutOver = edited === undefined ? !text.startsWith(out) : edited.from !== edited.to;
+  const isAnother = text === "" || isMarkOver || (mark === null && out !== "" && isOutOver);
   return {
     id: isAnother ? randomHex(16) : id,
     mark: isMarkOver ? { ...mark, text: "" } : mark,
@@ -160,7 +162,7 @@ export function textAfterSend(
 ): string {
   if (rewritten.has(sentAt)) return text;
   const at = typedAt.get(sentAt);
-  if (at !== undefined) return typedInto(sent, text, at)?.trim() ?? text;
+  if (at !== undefined) return typedInto(sent, text, at)?.trimStart() ?? text;
   return text.startsWith(sent) ? text.slice(sent.length).trimStart() : text;
 }
 

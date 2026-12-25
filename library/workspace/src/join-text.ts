@@ -193,6 +193,29 @@ function columnIn(now: string, line: string, column: number): number {
   return Math.min(column, now.length);
 }
 
+/** The lines of which `joined` has fewer than what both sides kept and the one with more of it added. */
+function missingLines(
+  was: readonly string[],
+  theirs: readonly string[],
+  mine: readonly string[],
+  joined: readonly string[],
+): Map<string, number> {
+  const [w, t, m, j] = [was, theirs, mine, joined].map((lines) => {
+    const counts = new Map<string, number>();
+    for (const line of lines) counts.set(line.trim(), (counts.get(line.trim()) ?? 0) + 1);
+    return (line: string) => counts.get(line) ?? 0;
+  }) as [Count, Count, Count, Count];
+  const missing = new Map<string, number>();
+  for (const line of new Set(mine.map((line) => line.trim()))) {
+    if (line === "") continue;
+    const isKept = t(line) >= w(line) && m(line) >= w(line);
+    const least = isKept ? Math.max(t(line), m(line)) : t(line) + m(line) - w(line);
+    if (j(line) < least) missing.set(line, least - j(line));
+  }
+  return missing;
+}
+type Count = (line: string) => number;
+
 export function joinText(was: string, theirs: string, mine: string): JoinedText {
   if (theirs === was || theirs === mine) return { text: mine, place: (at) => at };
   const [a, t, m] = [linesOf(was), linesOf(theirs), linesOf(mine)];
@@ -209,6 +232,8 @@ export function joinText(was: string, theirs: string, mine: string): JoinedText 
   const lines: string[] = [];
   /** Which line of the joined text each of mine is. */
   const mineAt = new Int32Array(m.length).fill(-1);
+  /** Lines that are in a longer one now. */
+  const merged: string[] = [];
   for (let i = 0; i <= a.length; i += 1) {
     // Written at one place, theirs come first.
     const first = lines.length;
@@ -232,6 +257,7 @@ export function joinText(was: string, theirs: string, mine: string): JoinedText 
         to = madeOf.get(old)?.find(fits);
         if (to === undefined) continue;
         one = oneOf(lines[to]!, text, old)!;
+        merged.push(text);
         break;
       }
       if (to !== undefined) used.add(to);
@@ -247,6 +273,20 @@ export function joinText(was: string, theirs: string, mine: string): JoinedText 
     const [their, my] = [t[theirPlaces[i]!]!, m[myPlaces[i]!]!];
     mineAt[myPlaces[i]!] = lines.length;
     lines.push(my === a[i] ? their : my);
+  }
+  // Which of several like lines is which, nobody can say, least of all where the two have them in
+  // another order: one that is missing by their number comes last.
+  const missing = missingLines(a, t, m, [...lines, ...merged]);
+  for (let at = 0; at < m.length && missing.size > 0; at += 1) {
+    const like = m[at]!.trim();
+    const count = missing.get(like) ?? 0;
+    // The last ones of mine.
+    const isLast = count > 0 && m.slice(at).filter((line) => line.trim() === like).length <= count;
+    if (!isLast) continue;
+    mineAt[at] = lines.length;
+    lines.push(m[at]!);
+    if (count === 1) missing.delete(like);
+    else missing.set(like, count - 1);
   }
   // Theirs has gone, sent or deleted: the empty lines between it and mine go too.
   const isLeft = lines.findIndex((line) => line.trim() !== "");

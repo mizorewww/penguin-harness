@@ -222,7 +222,8 @@ export interface Faults {
  * while it waits, or in the box it has left, `c` send from New chat or a parked draft and type on over
  * the change to the conversation, `b` go back to the conversation begun last, `m` type in
  * New chat on two or three devices at once, one of which sends in between, `M` each in a line of
- * their own.
+ * their own, `y` several lines on each, many of which read alike, `v` send, and paste over a word that
+ * is selected in the message on its way, words that end like it.
  */
 export type Act =
   | "m"
@@ -230,6 +231,8 @@ export type Act =
   | "c"
   | "b"
   | "x"
+  | "v"
+  | "y"
   | "t"
   | "p"
   | "n"
@@ -735,11 +738,10 @@ export async function day(
           edit({ from: caret, to: caret });
           type();
         },
-        x: (text: string) => {
-          const { length } = view.text;
+        x: (text: string, edited = { from: 0, to: view.text.length }) => {
           view.text = text;
           view.caret = text.length;
-          edit({ from: 0, to: length });
+          edit(edited);
           type();
         },
         p: () => {
@@ -791,6 +793,8 @@ export async function day(
   // The person, and what they know of their words.
   /** With the number of the act that typed it. */
   const live = new Map<string, number>();
+  /** Lines written several times: how often one device has them, and all together. */
+  const alike = new Map<string, { least: number; most: number }>();
   let talksBegun = 0;
   const gone = new Set<string>();
   const drop = (list: readonly string[]) =>
@@ -807,9 +811,12 @@ export async function day(
   };
   const faults = (texts: readonly string[]): Omit<Faults, "acts"> | null => {
     const there = texts.flatMap(words);
-    const lost = [...live.keys()].filter((word) => !there.includes(word));
+    const countOf = (word: string) => there.filter((one) => one === word).length;
+    const lost = [...live.keys()].filter((word) => countOf(word) < (alike.get(word)?.least ?? 1));
     const back = [...gone].filter((word) => there.includes(word));
-    const twice = there.filter((word, i) => there.indexOf(word) !== i);
+    const twice = [...new Set(there)].filter(
+      (word) => countOf(word) > (alike.get(word)?.most ?? 1),
+    );
     const pieces = there.filter((word) => !live.has(word) && !gone.has(word));
     if (isEndless()) wrong.add(`${saves} saves`);
     lost.push(...wrong);
@@ -906,6 +913,46 @@ export async function day(
       }
       // Every box has the others' words then, before one of them is parked.
       if (act === "M") await pass(QUIET_MS + 2_000);
+    } else if (act === "y") {
+      for (const each of devices) if (each.openId() !== undefined || each.isTalk()) each.act.n();
+      await pass(2_000);
+      const reads = [`k${i}`, `j${i}`];
+      const typists = devices.map((each) => ({
+        each,
+        lines: Array.from({ length: 2 + Math.floor(chance() * 4) }, () => pick(reads)),
+      }));
+      for (const word of reads) {
+        const counts = typists.map(({ lines }) => lines.filter((line) => line === word).length);
+        const most = counts.reduce((sum, count) => sum + count, 0);
+        if (most === 0) continue;
+        alike.set(word, { least: Math.max(...counts), most });
+        live.set(word, i);
+      }
+      while (typists.some(({ lines }) => lines.length > 0)) {
+        const { each, lines } = pick(typists.filter(({ lines }) => lines.length > 0));
+        each.act.end();
+        for (const letter of `${each.text() === "" ? "" : "\n"}${lines.shift()!}`) {
+          each.act.key(letter);
+          await pass(pick([5, 60, 350]));
+        }
+      }
+      await pass(QUIET_MS + 2_000);
+    } else if (act === "v") {
+      if (!one.isReady()) continue;
+      one.act[pick(["c", "s"] as const)]();
+      await pass(pick([5, 60]));
+      if (!one.isSending()) continue;
+      const text = one.text();
+      const selected = pick(words(text));
+      const from = text.indexOf(selected);
+      const to = from + selected.length;
+      what = `${written(`w${i}`)} ${selected}`;
+      const now = text.slice(0, from) + what + text.slice(to);
+      for (const word of words(now)) {
+        live.set(word, i);
+        gone.delete(word);
+      }
+      one.act.x(now, { from, to });
     } else if (act === "b") {
       if (talksBegun === 0) continue;
       one.act.b();

@@ -7,6 +7,7 @@
  * - Given text written after the sent message, the stand-in starts with it, the caret where it
  *   was; every change is saved; when the composer comes on screen it has the text, the caret and
  *   the focus, and the stand-in is gone.
+ * - Given letters typed into the middle of the sent message, the caret stands behind them there.
  * - Given a word being composed when the composer comes on screen, it takes over only once the
  *   word is committed.
  * - Given the person clicked elsewhere meanwhile, the composer gets the text and not the focus.
@@ -156,6 +157,26 @@ describe("typing on after a send from home", () => {
     expect(document.activeElement).toBe(composer());
     expect(composer().selectionStart).toBe(7);
     expect(standIn()).toBeNull();
+  });
+
+  it.each([
+    ["two of them", "before ab after", "ab", 9],
+    ["one like the letter behind it", "before a after", "a", 8],
+    ["one like the end of the message", "one r other", "r", 5],
+  ])("goes on behind letters typed into the message: %s", (_name, value, text, caret) => {
+    pointer(false);
+    const home = homeBox(text);
+    home.value = value;
+    home.setSelectionRange(caret, caret);
+    holdTyping(
+      home,
+      SESSION,
+      text,
+      draftSaving(() => {}),
+    );
+    const box = standIn()!;
+    const { length } = text;
+    expect([box.value, box.selectionStart, box.selectionEnd]).toEqual([text, length, length]);
   });
 
   it("sends what is typed after it with an Enter, once the composer can", async () => {

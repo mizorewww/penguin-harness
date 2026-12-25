@@ -9,6 +9,9 @@
  *   and come back, then no word is torn or doubled either.
  * - Given two or three type in New chat at once and one sends, the others' sentences stay whole and
  *   nothing of the message is left, also where they have words in common with it.
+ * - Given each writes several lines, and many read alike, each is there as often as on the device that
+ *   has it most.
+ * - Given somebody pastes over a word of a message on its way, the whole text stays in the box.
  * - Given two write in one line within the same second, that line can stand twice, and none is lost.
  *   Two kinds of days (`mayRepeat`) fail for lost words alone. On 2026-12-25 a strict judge found words
  *   too many there on 16 of 60 days in a hurry, and on all 60 at once in one line.
@@ -50,7 +53,16 @@ describe("a day with drafts", () => {
     { what: "on several devices, saves slow", kinds: split("ttttpponsssxxedrkwwLL"), isUsed: true },
     { what: "typing on over a first message", kinds: split("ttccccbbnnpoerk"), isUsed: false },
     { what: "the same on several devices", kinds: split("ttccccbbnnpoerkww"), isUsed: true },
+    { what: "typing on, saves slow", kinds: split("ttccccccbnnporLLL"), isUsed: true },
     { what: "typing at once on several devices", kinds: split("MMMMMnpor"), isUsed: false },
+    {
+      what: "lines that read alike, at once",
+      kinds: split("yyyynpr"),
+      isUsed: false,
+      mayRepeat: true,
+    },
+    { what: "words pasted over a message", kinds: split("vvvvtttnpor"), isUsed: false },
+    { what: "the same, on several devices", kinds: split("vvvvtttnporww"), isUsed: true },
     { what: "at once in one line", kinds: split("tmmmmnpor"), isUsed: false, mayRepeat: true },
     { what: "on several devices, the server away", kinds: [...DEVICES, "R" as Act], isUsed: true },
   ])(
