@@ -85,6 +85,8 @@ let show: (on: boolean) => void;
 /** The composer's draft before anything is handed over, and what it sent. */
 let draft = "";
 let sent: string[] = [];
+/** Every text the hand-over gave it. */
+let given: string[] = [];
 function Composer() {
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -98,7 +100,7 @@ function Composer() {
       setTimeout(() => setText((now) => now.slice(text.length)));
     },
   };
-  useTypeAhead(box, root, SESSION, setText, now);
+  useTypeAhead(box, root, SESSION, (text) => (given.push(text), setText(text)), now);
   return h(
     "div",
     { ref: root },
@@ -117,6 +119,7 @@ afterEach(async () => {
   endTyping(() => true);
   draft = "";
   sent = [];
+  given = [];
   await unmountAll();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
@@ -173,6 +176,8 @@ describe("typing on after a send from home", () => {
     type(standIn()!, "and more!");
     await run(() => show(true));
     await waitFor(() => composer().value === "and more!");
+    // Never empty in between: that would be a draft the person deleted.
+    expect(given).toEqual(["and more!"]);
     expect(sent).toEqual([]);
   });
 
