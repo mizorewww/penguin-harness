@@ -27,12 +27,7 @@ export type { Leaving } from "./lib/account-sync/draft-sync";
 export { documentGrammar, renderDocumentFence } from "./lib/document-grammar";
 export { A2uiActionsProvider, type A2uiActions } from "./reply-cards/actions";
 export { AppCrashBoundary } from "./lib/app-crash-boundary";
-export {
-  LAUNCHER_HIDDEN_KEY,
-  PLUGINS_LAYOUT_KEY,
-  STEER_MODE_KEY,
-  UPLOAD_ORIGINAL_KEY,
-} from "./lib/account-sync/prefs";
+export { LAUNCHER_HIDDEN_KEY, STEER_MODE_KEY, UPLOAD_ORIGINAL_KEY } from "./lib/account-sync/prefs";
 export { onCommand } from "./lib/shortcuts/dispatcher";
 export * from "./lib/shortcuts/chord";
 export * from "./api/client";
@@ -90,7 +85,7 @@ export * from "./lib/project-settings-location";
 export * from "./lib/project-create-location";
 export { NoProjectState } from "./components/ui/no-project-state";
 export { mayPass, useAskAgain } from "./lib/use-ask-again";
-export { ListFailedAlert, ListFailedState } from "./components/ui/list-failed";
+export { ListFailedAlert, ListFailedNotice, ListFailedState } from "./components/ui/list-failed";
 export { ReadFailed, useFocusAround } from "./components/ui/read-failed";
 export * from "./lib/protocol-client-types";
 export * from "./lib/read-store";
@@ -306,10 +301,7 @@ export type {
 export {
   DRAFTS_GROUP_KEY,
   DRAG_POINTER_QUERY,
-  GROUP_DRAG_MIME,
-  SESSION_DRAG_MIME,
   collapsedGroupsKey,
-  isGroupDrag,
   loadGroupSet,
   pinnedGroupsKey,
   saveGroupSet,
@@ -338,7 +330,8 @@ export {
   useIsPageLeft,
   usePageSession,
 } from "./lib/page-asked";
-export { PAGE_DRAG_TYPE, pageSessionId } from "./lib/page-layout";
+export { pageSessionId } from "./lib/page-layout";
+export * from "./lib/page-drop";
 export type { OpenPage } from "./lib/page-layout";
 export * from "./lib/canvas-view";
 export {
