@@ -302,7 +302,7 @@ import {
 import { isStopAction, midRunAction } from "./composer-send";
 import { composerNotice } from "./composer-notice";
 import { focusAfterSend, useComposerAutoFocus } from "./composer-autofocus";
-import { useTypeAhead } from "./type-ahead";
+import { composed, onceComposed, useTypeAhead } from "./type-ahead";
 import type { HeldDraft } from "./session-box-draft";
 import { RefusedHandoffDetails, RefusedHandoffNotice } from "./refused-handoff-notice";
 import { useImagesRead } from "../images-read";
@@ -1997,6 +1997,7 @@ export function ChatInput({
     setRecallingId(id);
     try {
       const r = await recall(id);
+      await composed(textareaRef.current);
       if (r && (textareaRef.current !== null || !persistUi)) applyRecalled(r);
       else if (r) keepRecalled(r, persistUi!);
     } finally {
@@ -2042,9 +2043,10 @@ export function ChatInput({
     if (persistUi === null || leaving) return undefined;
     const snap = ensureSessionUiSnapshot(persistUi.scopeKey, persistUi.sessionId);
     if (!snap) return undefined;
-    const take = () => {
+    const take = () => onceComposed(textareaRef.current, takeNow);
+    const takeNow = () => {
       const { recalled } = snap;
-      if (!recalled) return;
+      if (!recalled || snap.takeRecalled !== take) return;
       snap.recalled = undefined;
       // A box that began with the stored draft has its words already.
       const { message, text } = recalled;
@@ -2163,6 +2165,7 @@ export function ChatInput({
       if (message === "soon") return void askLater(id, ASK_SOON_MS);
       if (message === "later") return void askLater(id);
       await filesSettled();
+      await composed(textareaRef.current);
       if (!mounted.current) return;
       if (leavingRef.current) {
         // A message is on its way out of the box: this one is asked for again when that has ended.
@@ -2710,7 +2713,7 @@ export function ChatInput({
   // at the start) is no `input`; words pasted over the same words are.
   const edited = useRef<Edited | undefined>(undefined);
   /** The same for a composition, which is one edit: the browser calls its letters so far selected. */
-  const composed = useRef<Edited | undefined>(undefined);
+  const composedOver = useRef<Edited | undefined>(undefined);
   /** What the box read after the last edit by hand. */
   const editedText = useRef<string | null>(null);
   useEffect(() => {
@@ -2719,13 +2722,13 @@ export function ChatInput({
       const box = textareaRef.current;
       if (box === null || event.target !== box) return;
       if (event.type === "compositionend") {
-        composed.current = undefined;
+        composedOver.current = undefined;
         return;
       }
       if (event.type === "beforeinput") {
         const now = { from: box.selectionStart, to: box.selectionEnd };
         const isComposing = (event as InputEvent).isComposing;
-        edited.current = isComposing ? (composed.current ??= now) : now;
+        edited.current = isComposing ? (composedOver.current ??= now) : now;
         return;
       }
       editedText.current = box.value;
@@ -2821,12 +2824,18 @@ export function ChatInput({
   // sent it, else what the draft says it took. Before the box is drawn, so a page loaded again
   // never shows the text beside the message.
   useLayoutEffect(() => {
-    if (alreadySent === null) return;
-    const own = lastSent.current?.sentAt === alreadySent.sentAt ? lastSent.current : null;
-    const sent = own ?? sentBefore(alreadySent);
-    onAlreadySent?.(sent);
-    if (alreadySent.goal) toggleGoal(false);
-    clearSent(sent, machineId);
+    if (alreadySent === null) return undefined;
+    let isOpen = true;
+    onceComposed(textareaRef.current, () => {
+      // The next page of the conversation finds the mark again.
+      if (!isOpen) return;
+      const own = lastSent.current?.sentAt === alreadySent.sentAt ? lastSent.current : null;
+      const sent = own ?? sentRef.current.sentBefore(alreadySent);
+      onAlreadySent?.(sent);
+      if (alreadySent.goal) toggleGoal(false);
+      sentRef.current.clearSent(sent);
+    });
+    return () => void (isOpen = false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alreadySent]);
 
@@ -2863,6 +2872,7 @@ export function ChatInput({
         await appendAttachmentParts(goalInput, tray, machineId);
         goalBudgetEmptiedRef.current = null;
         const ok = await onSend(goalInput, { budget: goalBudget! }, sent);
+        await composed(sent.box);
         if (ok) {
           rememberRecentModel(projectId, modelRef);
           setSteeringSkills([]);
@@ -2919,6 +2929,7 @@ export function ChatInput({
               sent,
             )
           : await post(input, null, sent);
+      await composed(sent.box);
       // Only clear the draft after a successful send: on failure (network / conflict / server error) keep the user's input and attachments.
       if (ok) {
         // A hand-off goes to another Agent, on a model of its own.
@@ -2999,6 +3010,7 @@ export function ChatInput({
           "uploadId" in p ? { uploadId: p.uploadId } : p.imageUrl,
         );
         res = await onSteer!(steerText, steerImages, steerFiles, sent, steerClips);
+        await composed(sent.box);
         if (res === "queued") {
           // The subagent panel shows the "queued" hint until the steering message shows up in
           // the child's stream (steeringDeliveredCount increases) — see the effect above.
@@ -4508,8 +4520,12 @@ export function ChatInput({
                       caretNow = Math.max(0, caretNow - prefix[0].length);
                     }
                     setText(value);
-                    onTextChange?.(value, edited.current);
-                    edited.current = undefined;
+                    // Letters that an input method composes are no words yet: saved, they would
+                    // come back beside the word. The draft hears of that one once it is confirmed.
+                    if (!(e.nativeEvent as InputEvent).isComposing) {
+                      onTextChange?.(value, edited.current);
+                      edited.current = undefined;
+                    }
                     // Caret state only drives slash matching: skip state updates when no `/` is present.
                     if (value.includes("/")) {
                       setCaret(caretNow);
@@ -4529,7 +4545,12 @@ export function ChatInput({
                     if (textRef.current.includes("/"))
                       setCaret(e.currentTarget.selectionStart ?? 0);
                   }}
-                  {...outside.composition}
+                  onCompositionStart={outside.composition.onCompositionStart}
+                  onCompositionEnd={(e) => {
+                    outside.composition.onCompositionEnd();
+                    onTextChange?.(e.currentTarget.value, edited.current);
+                    edited.current = undefined;
+                  }}
                   onKeyDown={onKeyDown}
                   sends={sends}
                   onPaste={onPaste}

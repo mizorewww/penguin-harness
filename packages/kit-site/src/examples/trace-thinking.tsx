@@ -6,7 +6,6 @@ import { BrainIcon } from "lucide-react"
 import {
   Bubble,
   BubbleContent,
-  Button,
   Message,
   MessageContent,
   Trace,
@@ -17,6 +16,8 @@ import {
   TraceLine,
   TraceTitle,
 } from "@prismshadow/penguin-kit"
+
+import { Replayable } from "../site/replayable"
 
 const question = "Why does the trace view lag on a long chat?"
 
@@ -90,7 +91,7 @@ export function TraceThinking() {
   const turn = useSimulatedTurn()
 
   return (
-    <div className="flex min-h-72 w-full max-w-sm flex-col gap-4 py-6 text-sm">
+    <Replayable label="Replay" playing={turn.playing} onReplay={turn.send}>
       <Message align="end">
         <MessageContent>
           <Bubble align="end" variant="muted">
@@ -106,16 +107,6 @@ export function TraceThinking() {
           {turn.answer && <p>{turn.answer}</p>}
         </MessageContent>
       </Message>
-      {!turn.playing && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-auto self-start rounded-full px-3 text-sm"
-          onClick={turn.send}
-        >
-          Replay
-        </Button>
-      )}
-    </div>
+    </Replayable>
   )
 }

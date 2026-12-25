@@ -6,6 +6,19 @@
  * was changed in the box since to what is cached by now, so it never writes over words that this box
  * has not seen, whether it can show them yet or not: an input method composes, a message is on its
  * way out.
+ *
+ * WHOSE THE TEXT IS, for every message box (New chat, conversations, channels):
+ *
+ * 1. The box is its person's. Nothing is written into it while they type (use-outside-words.ts).
+ *    What they ask for goes in at once; what comes by itself waits.
+ * 2. While an input method composes, box and word are the input method's. Nothing is written into
+ *    the box, not even to take out a message that was accepted (`composed`, type-ahead.ts), and no
+ *    letter leaves it: not to the draft, not to the account. Confirmed, the word is one edit.
+ * 3. While a message is on its way it stays in the box. Accepted, exactly its words go. What was
+ *    written before or behind it stays; if it was changed inside, all of it stays.
+ * 4. A save from another window or device is joined line by line. A line that both changed stays in
+ *    both versions.
+ * 5. In doubt the words stay: some left over do no harm, some lost do.
  */
 import type { Place } from "@prismshadow/penguin-server/api";
 import { fieldsOf, hasLeft, isSame, joinBox, textOf, type Fields } from "./join-drafts";

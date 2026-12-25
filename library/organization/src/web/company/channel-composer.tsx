@@ -467,11 +467,12 @@ export function ChannelComposer({
                 takeEdit(pasted ?? draftApplyEdit(draft, value, at), value);
                 return;
               }
-              setDraft(
-                base !== null
-                  ? draftFollowEdit(base, value, at)
-                  : (draftRecall(draftHistory.current, value) ?? draftFollowEdit(draft, value, at)),
-              );
+              // Letters that are composed are no words yet: the stored draft hears of the word.
+              if (base !== null) setDraftState(draftFollowEdit(base, value, at));
+              else
+                setDraft(
+                  draftRecall(draftHistory.current, value) ?? draftFollowEdit(draft, value, at),
+                );
               setCaret(at);
               focusAt.current = at;
             }}
