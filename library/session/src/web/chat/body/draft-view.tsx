@@ -165,6 +165,7 @@ import {
   whereArrived,
   whereUnsent,
   type Edited,
+  type DraftRest,
   type SentDraft,
 } from "../sent-draft";
 import { composed } from "../type-ahead";
@@ -735,9 +736,11 @@ export function DraftView({
     }
   }, []);
 
+  /** The box is giving its words to the conversation, and saves nothing meanwhile. */
+  const settlingRef = useRef(false);
   const persistNow = useCallback(() => {
     cancelPendingSave();
-    if (box === null) return;
+    if (box === null || settlingRef.current) return;
     const data: DraftCache = { id: idRef.current, text: textRef.current };
     // Not known yet, it is not written either: the next visit would take the "" for a choice.
     if (workspaceKnown) data.workspace = workspace;
@@ -898,25 +901,33 @@ export function DraftView({
       // The pending save would write the message back.
       cancelPendingSave();
       const saved = box?.saved ?? "";
-      markRef.current = null;
-      idRef.current = randomHex(16);
-      // A sent prefill has done its job; the unmount that follows has nothing left to drop.
-      aiPrefillRef.current = false;
-      uploads?.tray.clearSent(sent.attachments, workspaceMachine);
-      if (follows) passOn(sent, sessionId, userId, uiScopeKey);
-      if (follows && userId && uploads) {
-        // Before the draft goes, which takes its files with it; and without any too, for after a
-        // reload they can still be on their way back.
-        const composer = ensureSessionUiSnapshot(uiScopeKey, sessionId)?.composer;
-        if (composer) {
-          composer.tray = uploads.tray;
-          passOnDraftUploads(userId, projectId, draftId, sessionId);
+      let rest: DraftRest;
+      // Giving its words away, the box loses the focus, and would take in what it is behind with: with
+      // half of them gone, it would save the message as one just written.
+      settlingRef.current = true;
+      try {
+        markRef.current = null;
+        idRef.current = randomHex(16);
+        // A sent prefill has done its job; the unmount that follows has nothing left to drop.
+        aiPrefillRef.current = false;
+        uploads?.tray.clearSent(sent.attachments, workspaceMachine);
+        if (follows) passOn(sent, sessionId, userId, uiScopeKey);
+        if (follows && userId && uploads) {
+          // Before the draft goes, which takes its files with it; and without any too, for after a
+          // reload they can still be on their way back.
+          const composer = ensureSessionUiSnapshot(uiScopeKey, sessionId)?.composer;
+          if (composer) {
+            composer.tray = uploads.tray;
+            passOnDraftUploads(userId, projectId, draftId, sessionId);
+          }
         }
+        rest = sent.left();
+        // Whatever is written from here on (the unmount flush, an option picked) writes these.
+        textRef.current = rest.text;
+        skillsRef.current = rest.skills;
+      } finally {
+        settlingRef.current = false;
       }
-      const rest = sent.left();
-      // Whatever is written from here on (the unmount flush, an option picked) writes these.
-      textRef.current = rest.text;
-      skillsRef.current = rest.skills;
       if (!userId) return;
       // From the draft that holds it by now: the page may have been left and its draft parked, and
       // the new-chat slot may hold what was written since, here or in another window. A sent
