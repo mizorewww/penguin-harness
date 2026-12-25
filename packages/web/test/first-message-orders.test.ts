@@ -7,8 +7,8 @@
  * - Given any of those orders, the words typed since are the new conversation's draft, and New chat
  *   is empty: on the account, in this browser, and after a reload.
  * - Given a word being composed, none of its letters are saved, also when another device sends the
- *   message in front of it meanwhile; the confirmed word is. Given the page ends before that, the
- *   words in front of it are saved.
+ *   message in front of it meanwhile. The confirmed word is saved once, behind that message. Given
+ *   the page ends before that, the words in front of it are saved.
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { accountDrafts } from "@prismshadow/penguin-library-workspace/account-drafts";
@@ -191,8 +191,9 @@ it("saves a word once it is confirmed, and none of its letters", async () => {
   await run(() => void home.dispatchEvent(new Event("blur")));
   await saved();
   expect(texts.slice(0, 3)).toEqual(["看潮汐表，", "看潮汐表，", "看潮汐表，"]);
-  // The word stands there once, whether the message has left it or not.
-  expect(homeText(held())).toMatch(/^(看潮汐表，)?再看船期$/);
+  // Known limit: the message stays in front, as with words typed and not saved yet. What it leaves
+  // on the account is an empty draft without a name, which reads like words deleted over there.
+  expect(homeText(held())).toBe("看潮汐表，再看船期");
   expect(home.value).toBe(homeText(held()));
 });
 
