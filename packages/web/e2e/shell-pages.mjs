@@ -110,6 +110,11 @@ export async function shellPages(page, user, password) {
     await page.getByRole("button", { name: /^(发送|Send)$/ }).click();
     // Its last paragraph first: right after the click there is no Stop button yet either.
     await expect(page.getByText(/^Paragraph 80\./)).toBeVisible({ timeout: 60_000 });
+    // Before the answer has begun there is no Stop button either, and nothing grows: a reply that is
+    // finished has buttons of its own.
+    await expect(page.getByRole("button", { name: /^(复制回复|Copy reply)$/ })).toBeVisible({
+      timeout: 60_000,
+    });
     await expect(page.getByRole("button", { name: /^(停止|Stop)$/ })).toHaveCount(0, {
       timeout: 60_000,
     });
