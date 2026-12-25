@@ -14,8 +14,11 @@
  * - Given words are composed inside the message, all of it stays; composed beside the message
  *   of another window, the draft keeps its name.
  * - Given a word is composed as the message is taken, the box changes once that word is confirmed.
+ * - Given another window sends the message while words are composed or typed behind it, these stay
+ *   and the message goes, once no word is being composed.
  * - Given a queued message is taken back and another conversation opened before it comes, it is in
  *   the box of its own conversation, once: opened again before or after that, or loaded again.
+ * - Given it comes while a word is composed, it is put in front once that word is confirmed.
  * - Given two messages with a clip each are taken back and both come while another conversation is
  *   open, their own one has the words and the clips of both.
  */
@@ -69,6 +72,16 @@ let takenBack: (message: RecalledMessageResponse) => void;
 const QUEUED = { id: "f1", text: "the queued one", imageCount: 0, fileCount: 0 };
 const later = (ms: number) => run(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
+/** What another window of this browser says once its message has gone. */
+const ELSEWHERE = {
+  sentAt: "2026-01-01T00:00:00.000Z",
+  text: "看潮汐表，",
+  key: "message",
+  body: "看潮汐表，",
+  after: 0,
+  to: "a",
+};
+
 /** The page of a running conversation; `open` shows another in its place, as the route does. */
 function Page() {
   const [id, setId] = useState("a");
@@ -97,6 +110,10 @@ function Page() {
     },
     initialText: draft.initial.text ?? "",
     onTextChange: draft.onTextChange,
+    outsideWords: draft.outside,
+    // Another window's message, as the transcript finds it (main-chat-transcript.tsx).
+    alreadySent: draft.unanswered?.sentAt === ELSEWHERE.sentAt ? draft.unanswered : null,
+    onAlreadySent: draft.discard,
     initialSkills: draft.initial.skills,
     onSkillsChange: draft.onSkillsChange,
     pendingFollowUps: id === "a" ? [QUEUED] : [],
@@ -238,6 +255,55 @@ it("a message taken while a word is composed behind it leaves once the word is c
   expect(loadDraft(keyOf("a")).text).toBe("再看");
 });
 
+it.each([
+  ["composed", 1],
+  ["composed", 2],
+  ["composed", 3],
+  ["typed", 1],
+  ["typed", 2],
+])(
+  "words %s behind another window's message stay without it (it left at step %i)",
+  async (how, at) => {
+    draftWorld();
+    const key = keyOf("a");
+    saveDraft(key, { id: "one", text: "看潮汐表，" });
+    await mountInWorld(h(Page));
+    await waitFor(() => document.querySelector("textarea")?.value === "看潮汐表，", 40);
+    const steps = how === "composed" ? ["z", "zai", "再看"] : ["再", "看"];
+    const seen: string[] = [];
+    const after = async () => {
+      if (seen.length + 1 === at)
+        await run(() => {
+          // As the other window does it (use-session-draft.ts): its word, then the draft without it.
+          const word = JSON.stringify({ key, id: "one", mark: ELSEWHERE });
+          window.dispatchEvent(
+            new StorageEvent("storage", { key: "penguin.sentDraft", newValue: word }),
+          );
+          const oldValue = localStorage.getItem(key);
+          localStorage.removeItem(key);
+          window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue: null }));
+        });
+      await later(how === "composed" ? 300 : 0);
+      seen.push(box().value);
+    };
+    box().focus();
+    if (how === "composed") {
+      await compose(box(), 5, steps, { after });
+      // Anything written into the box now would break the composition off.
+      expect(seen).toEqual(steps.map((step) => `看潮汐表，${step}`));
+    } else
+      for (const letter of steps) {
+        await type(box(), box().value + letter);
+        await after();
+      }
+    await later(400);
+    await run(() => box().blur());
+    await later(400);
+    expect(box().value).toBe("再看");
+    expect(loadDraft(key).text).toBe("再看");
+  },
+);
+
 it("words composed beside another window's message are no other draft", async () => {
   draftWorld();
   const edits: Parameters<NonNullable<Props["onTextChange"]>>[] = [];
@@ -299,6 +365,25 @@ it.each(["opened again after", "opened again before", "loaded again"])(
     expect(loadDraft(keyOf("b"))).toMatchObject({ text: "written in b", skills: ["two"] });
   },
 );
+
+it("a message taken back while a word is composed comes once that word is confirmed", async () => {
+  draftWorld();
+  saveDraft(keyOf("a"), { text: "看" });
+  await mountInWorld(h(Page));
+  await waitFor(() => document.querySelector("textarea")?.value === "看", 40);
+  await click(document.querySelector(`button[aria-label="${S.chat.recallQueued}"]`)!);
+  const seen: string[] = [];
+  const after = async () => {
+    if (seen.length === 0) await run(() => takenBack({ text: QUEUED.text, images: [], files: [] }));
+    await later(300);
+    seen.push(box().value);
+  };
+  box().focus();
+  await compose(box(), 1, ["c", "chao", "潮汐"], { after });
+  expect(seen).toEqual(["看c", "看chao", "看潮汐"]);
+  await later(400);
+  expect(box().value).toBe("the queued one\n看潮汐");
+});
 
 it("two messages taken back while away keep the clips of both", async () => {
   draftWorld();

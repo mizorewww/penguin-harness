@@ -302,7 +302,7 @@ import {
 import { isStopAction, midRunAction } from "./composer-send";
 import { composerNotice } from "./composer-notice";
 import { focusAfterSend, useComposerAutoFocus } from "./composer-autofocus";
-import { composed, useTypeAhead } from "./type-ahead";
+import { composed, onceComposed, useTypeAhead } from "./type-ahead";
 import type { HeldDraft } from "./session-box-draft";
 import { RefusedHandoffDetails, RefusedHandoffNotice } from "./refused-handoff-notice";
 import { useImagesRead } from "../images-read";
@@ -1983,6 +1983,7 @@ export function ChatInput({
     setRecallingId(id);
     try {
       const r = await recall(id);
+      await composed(textareaRef.current);
       if (r && (textareaRef.current !== null || !persistUi)) applyRecalled(r);
       else if (r) keepRecalled(r, persistUi!);
     } finally {
@@ -2028,9 +2029,10 @@ export function ChatInput({
     if (persistUi === null || leaving) return undefined;
     const snap = ensureSessionUiSnapshot(persistUi.scopeKey, persistUi.sessionId);
     if (!snap) return undefined;
-    const take = () => {
+    const take = () => onceComposed(textareaRef.current, takeNow);
+    const takeNow = () => {
       const { recalled } = snap;
-      if (!recalled) return;
+      if (!recalled || snap.takeRecalled !== take) return;
       snap.recalled = undefined;
       // A box that began with the stored draft has its words already.
       const { message, text } = recalled;
@@ -2149,6 +2151,7 @@ export function ChatInput({
       if (message === "soon") return void askLater(id, ASK_SOON_MS);
       if (message === "later") return void askLater(id);
       await filesSettled();
+      await composed(textareaRef.current);
       if (!mounted.current) return;
       if (leavingRef.current) {
         // A message is on its way out of the box: this one is asked for again when that has ended.
@@ -2807,12 +2810,18 @@ export function ChatInput({
   // sent it, else what the draft says it took. Before the box is drawn, so a page loaded again
   // never shows the text beside the message.
   useLayoutEffect(() => {
-    if (alreadySent === null) return;
-    const own = lastSent.current?.sentAt === alreadySent.sentAt ? lastSent.current : null;
-    const sent = own ?? sentBefore(alreadySent);
-    onAlreadySent?.(sent);
-    if (alreadySent.goal) toggleGoal(false);
-    clearSent(sent, machineId);
+    if (alreadySent === null) return undefined;
+    let isOpen = true;
+    onceComposed(textareaRef.current, () => {
+      // The next page of the conversation finds the mark again.
+      if (!isOpen) return;
+      const own = lastSent.current?.sentAt === alreadySent.sentAt ? lastSent.current : null;
+      const sent = own ?? sentRef.current.sentBefore(alreadySent);
+      onAlreadySent?.(sent);
+      if (alreadySent.goal) toggleGoal(false);
+      sentRef.current.clearSent(sent);
+    });
+    return () => void (isOpen = false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alreadySent]);
 
