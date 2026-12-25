@@ -88,15 +88,6 @@ export interface DraftRest {
  */
 const rewritten = new Set<string>();
 
-/** What was typed into a message on its way: where it begins, and the box after the last edit of it. */
-interface TypedInto {
-  at: number;
-  length: number;
-  text: string;
-  edited: Edited | undefined;
-}
-const typedAt = new Map<string, TypedInto>();
-
 /** What was selected in the box as an edit by hand began, or a composition: from where to where. */
 export interface Edited {
   from: number;
@@ -112,32 +103,11 @@ export function noteEdit(
   text: string,
   edited?: Edited,
 ): void {
-  const typed = typedAt.get(sentAt);
-  if (typed === undefined && !isOver(sent, text, edited)) return;
-  const at =
-    typed === undefined ? caretOf(edited) : isWithin(typed, text, edited) ? typed.at : null;
-  const words = at === null ? null : typedInto(sent, text, at);
-  if (at === null || words === null) rewritten.add(sentAt);
-  else typedAt.set(sentAt, { at, length: words.length, text, edited: edited ?? typed?.edited });
+  if (isOver(sent, text, edited)) rewritten.add(sentAt);
 }
-/** Where an edit by hand put letters in; null when it wrote over something. */
-const caretOf = (edited: Edited | undefined): number | null =>
-  edited !== undefined && edited.from === edited.to ? edited.from : null;
-/** Whether an edit changed only what was typed into the message. The same one can be noted again. */
-const isWithin = ({ at, length, ...last }: TypedInto, text: string, edited?: Edited): boolean =>
-  edited === undefined
-    ? text === last.text
-    : edited === last.edited || (edited.from >= at && edited.to <= at + length);
 /** Whether `text` is not simply the message with something behind it. */
 const isOver = (sent: string, text: string, edited: Edited | undefined): boolean =>
   !text.startsWith(sent) || (edited !== undefined && edited.from < sent.length);
-
-/** What stands in `text` where letters went into `sent` at `at`; null when that has changed otherwise. */
-function typedInto(sent: string, text: string, at: number): string | null {
-  const to = text.length - (sent.length - at);
-  const isWhole = text.startsWith(sent.slice(0, at)) && text.endsWith(sent.slice(at));
-  return to >= at && isWhole ? text.slice(at, to) : null;
-}
 
 /** The message `first` goes out once more, as `again`: words changed since then stay changed. */
 export function noteResent(
@@ -169,7 +139,7 @@ export function afterEdit(
 }
 
 /**
- * `text` without the message sent from it: what was written after it or into it, or all of it when
+ * `text` without the message sent from it: what was written after it, or all of it when
  * the sent part itself has been edited since, for nobody can say then which words are new.
  */
 export function textAfterSend(
@@ -177,8 +147,6 @@ export function textAfterSend(
   { sentAt, text: sent }: Pick<SendingMark, "sentAt" | "text">,
 ): string {
   if (rewritten.has(sentAt)) return text;
-  const at = typedAt.get(sentAt)?.at;
-  if (at !== undefined) return typedInto(sent, text, at)?.trimStart() ?? text;
   return text.startsWith(sent) ? text.slice(sent.length).trimStart() : text;
 }
 

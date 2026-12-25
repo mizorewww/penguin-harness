@@ -11,7 +11,7 @@
  * - Given a subagent's box, and "google it" typed or pasted over "go" before "go" has gone, it stays.
  * - Given the run ends as "go" is steered into it, so that it goes out again as a message, the same.
  * - Given the same words pasted over themselves, they stay; given a key that changes nothing, they go.
- * - Given words are composed inside the message, they stay and it goes; composed beside the message
+ * - Given words are composed inside the message, all of it stays; composed beside the message
  *   of another window, the draft keeps its name.
  * - Given a queued message is taken back and another conversation opened before it comes, it is in
  *   the box of its own conversation, once: opened again before or after that, or loaded again.
@@ -214,7 +214,7 @@ const compose = async (at: number, steps: string[]) => {
   await say(new CompositionEvent("compositionend", { bubbles: true }));
 };
 
-it("words composed in the message on its way are what stays", async () => {
+it("words composed in the message on its way stay with all of it", async () => {
   draftWorld();
   steered = [];
   saveDraft(keyOf("a"), { text: "请看日志" });
@@ -224,10 +224,9 @@ it("words composed in the message on its way are what stays", async () => {
   await waitFor(() => steered.length === 1, 40);
   await compose(1, ["x", "xi", "xian", "先"]);
   await compose(2, ["z", "za", "再"]);
-  expect(box().value).toBe("请先再看日志");
   await run(() => answer("queued"));
   await later(400);
-  expect(box().value).toBe("先再");
+  expect(box().value).toBe("请先再看日志");
 });
 
 it("words composed beside another window's message are no other draft", async () => {

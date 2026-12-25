@@ -6,9 +6,8 @@
  * - Given a draft parked while its message was on its way, and a new one that begins with the same
  *   words, the message leaves the parked one; the new one stays whole.
  * - Given another window has written the new-chat slot since, nothing in it changes.
- * - Given letters typed into the middle of the message on its way, where the caret stood, only they
- *   are left of it. Given words put over a selection or by the app, all stay: they can begin and end
- *   like the message, and nobody can say which are new.
+ * - Given anything changed inside the message on its way, all of the text stays: a word too many is
+ *   seen and deleted, a lost one is not.
  * - Given text written after the message, it stays, unless it goes along to the conversation.
  * - Given a message sent into a conversation, it has arrived when the transcript holds its words
  *   and is newer than what was there when it was sent, or when they wait for the run; the same
@@ -127,10 +126,10 @@ describe("the box a message is leaving", () => {
   it.each([
     ["behind it", SENT, ALL, ALL, " and on", "and on"],
     ["right behind it", SENT, ALL, ALL, "and on", "and on"],
-    ["in its middle", SENT, 10, 10, " and on", "and on"],
-    ["in its middle, like what follows", SENT, 11, 11, "and on ", "and on "],
-    ["in its middle, in Chinese", "今天潮汐", 2, 2, "看", "看"],
-    ["in front of it", SENT, 0, 0, "on ", "on "],
+    // Typed into it, all stays: which words are new can't be said for every edit after that.
+    ["in its middle", SENT, 10, 10, " and on", "before new and on after"],
+    ["in its middle, in Chinese", "今天潮汐", 2, 2, "看", "今天看潮汐"],
+    ["in front of it", SENT, 0, 0, "on ", "on before new after"],
     ["over a word of it", SENT, 7, 10, "on", "before on after"],
     ["over all of it", SENT, 0, ALL, "quite another", "quite another"],
     // Pasted over a selection, words can begin and end like the message.
@@ -142,105 +141,16 @@ describe("the box a message is leaving", () => {
     expect(left(text, from, to, put)).toBe(rest);
   });
 
+  it("keeps all once something was typed into it, whatever is changed then", () => {
+    const message = { sentAt: "into it", text: "please ok" };
+    noteEdit(message, "please x ok", { from: 7, to: 7 });
+    noteEdit(message, "please x oh look", { from: 9, to: 11 });
+    expect(textAfterSend("please x oh look", message)).toBe("please x oh look");
+    expect(textAfterSend("please ok again", message)).toBe("please ok again");
+  });
+
   it("keeps a text whole that the app has set there", () => {
     expect(left("ok", 0, 2, "oh look", false)).toBe("oh look");
-  });
-
-  it("goes on in its middle letter by letter, and keeps all once anything else is changed", () => {
-    const message = { sentAt: "by letter", text: SENT };
-    const type = (text: string, from: number, to = from) => noteEdit(message, text, { from, to });
-    type("before new xafter", 11);
-    type("before new xyafter", 12);
-    expect(textAfterSend("before new xyafter", message)).toBe("xy");
-    type("efore new xyafter", 1);
-    type("before new xyafter", 0);
-    expect(textAfterSend("before new xyafter", message)).toBe("before new xyafter");
-  });
-});
-
-describe("words changed in a message that letters were typed into", () => {
-  let sentAt = 0;
-  /** What is left of `sent` after the edits, each `[from, to, put]`. */
-  const left = (sent: string, ...edits: [number, number, string][]) => {
-    const message = { sentAt: `into ${(sentAt += 1)}`, text: sent };
-    let box = sent;
-    for (const [from, to, put] of edits) {
-      box = box.slice(0, from) + put + box.slice(to);
-      const edited = { from, to };
-      // The box notes it, and then its draft.
-      noteEdit(message, box, edited);
-      noteEdit(message, box, edited);
-    }
-    return textAfterSend(box, message);
-  };
-
-  it.each<[string, string, [number, number, string][], string]>([
-    [
-      "another word of it",
-      "please ok",
-      [
-        [7, 7, "x "],
-        [9, 11, "oh look"],
-      ],
-      "please x oh look",
-    ],
-    [
-      "the rest, in Chinese",
-      "请看日志",
-      [
-        [1, 1, "先"],
-        [2, 5, "重启后再看日志"],
-      ],
-      "请先重启后再看日志",
-    ],
-    [
-      "its end, with its own words in front",
-      "ok",
-      [
-        [0, 0, "ok x "],
-        [5, 7, "oh ok"],
-      ],
-      "ok x oh ok",
-    ],
-    [
-      "the typed letters",
-      "please ok",
-      [
-        [7, 7, "xy "],
-        [7, 9, "a"],
-      ],
-      "a ",
-    ],
-    [
-      "the last typed letter",
-      "please ok",
-      [
-        [7, 7, "xy"],
-        [9, 9, ""],
-        [8, 9, ""],
-      ],
-      "x",
-    ],
-    [
-      "all of the typed letters",
-      "please ok",
-      [
-        [7, 7, "xy"],
-        [7, 9, ""],
-      ],
-      "",
-    ],
-  ])("keeps what is new: %s", (_name, sent, edits, rest) => {
-    expect(left(sent, ...edits)).toBe(rest);
-  });
-
-  it("keeps all once the app has set another text", () => {
-    const message = { sentAt: "into, by the app", text: "please ok" };
-    noteEdit(message, "please xok", { from: 7, to: 7 });
-    noteEdit(message, "please xok");
-    expect(textAfterSend("please xok", message)).toBe("x");
-    noteEdit(message, "please xy ok");
-    expect(textAfterSend("please xy ok", message)).toBe("please xy ok");
   });
 });
 

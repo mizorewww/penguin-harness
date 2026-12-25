@@ -269,11 +269,8 @@ export function holdTyping(
   if (window.matchMedia(COARSE_POINTER_QUERY).matches) return;
   const box = standIn(sessionId, draft);
   box.value = text;
-  // `text` is the end of what `from` holds, so the caret is counted from there; or it was typed into
-  // the message and stands right in front of the caret.
-  const isInside = from.value.slice(0, from.selectionStart).endsWith(text);
-  const end = isInside ? from.selectionStart : from.value.length;
-  const caret = (at: number) => Math.min(text.length, Math.max(0, text.length - (end - at)));
+  // `text` is the end of what `from` holds, so the caret is counted from there.
+  const caret = (at: number) => Math.max(0, text.length - (from.value.length - at));
   show(box, from);
   layOver(box, from);
   box.focus({ preventScroll: true });
