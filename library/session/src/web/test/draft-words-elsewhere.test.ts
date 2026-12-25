@@ -7,6 +7,8 @@
  *
  * - Given both windows write, each box and the stored draft hold the words of both. One that can't
  *   be given them stores them beside its own, and is given them later.
+ * - Given the other window goes back to an earlier text within a moment, or clears it, so does this
+ *   box, and the stored draft stays as it was written there.
  * - Given the message was sent there, only the lines typed here since are left, in the box and
  *   stored, and it is another draft. The box changes with its next save, not before.
  * - Given letters typed for the conversation after its page had read the draft (type-ahead.ts), when
@@ -127,6 +129,19 @@ describe("a conversation's box", () => {
     retry();
     expect([box.text, stored()]).toEqual(["theirs\nnihao", "theirs\nnihao"]);
   });
+
+  it.each([[["ab", "abc", null]], [["hello", "hello wrld", "hello"]], [["ab", null, "ab"]]])(
+    "follows the other window back to an earlier text at once: %j",
+    async (texts) => {
+      const { box } = await page();
+      // What the account's side of the writing window notes beside it (draft-sync.ts).
+      localStorage.setItem(`penguin.draftSeen.${USER}.session:session-a`, '{"at":null}');
+      for (const text of texts) {
+        await elsewhere(KEY, text);
+        expect([box.text, stored()]).toEqual([text ?? "", text ?? ""]);
+      }
+    },
+  );
 
   it("keeps only what was typed since of a message sent there", async () => {
     saveDraft(KEY, { id: "one", text: "hello" });

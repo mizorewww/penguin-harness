@@ -129,7 +129,7 @@ function play(turns: readonly number[], how: "sent" | "account first" | "refused
     steps[at]![1]();
     log.push(`${steps[at]![0]}: ${b.box.text} | ${stored}`);
     if (b.box.isDirty) expect(b.box.text, log.join("\n")).toBe(typed);
-    expect(turn).toBeLessThan(60);
+    expect(turn, log.join("\n")).toBeLessThan(60);
   }
   const all = [b.box.text, textOf(JSON.parse(stored ?? "null")), a.box.text];
   const left = how === "refused" ? `${first.text}de` : `${first.text}de`.slice(message.length);

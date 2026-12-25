@@ -39,8 +39,15 @@ export interface DraftSlot<T> {
 /** Puts a text in the box, whose places move by `place`; false while the box can't take it. */
 export type ShowText = (text: string, place: Place) => boolean;
 
-/** A window reads what another one saved a moment late; so long (ms) after, it certainly does. */
-const LATE_MS = 2_000;
+/**
+ * A window reads what another one saved a moment late; so long (ms) after, it certainly does. Nobody
+ * has gone over to it and taken a letter away there by then.
+ */
+const LATE_MS = 500;
+/** So long after a message left, its window can still write the draft without it. */
+const LEAVES_MS = 2_000;
+/** A window writes so often from one late reading: a message's mark, and the draft without it. */
+const LATE_WRITES = 3;
 
 /** What a box takes over from elsewhere. Its chips and options are its own: it shows no others. */
 const shared = ({ id, text, tookBack, sentOn }: Fields): Fields => ({ id, text, tookBack, sentOn });
@@ -54,8 +61,11 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
   private sentThere: unknown;
   /** It has gone, as that window wrote, though this box's last save may have come over that. */
   private hasGone = false;
-  /** The texts this box saved lately, and when; the last one is `was`. */
-  private saves: { text: string; at: number }[];
+  /**
+   * The texts this box saved lately, and when; the last one is `was`. They begin anew with each text
+   * that another window wrote: that one knows them, and can go back to an earlier one.
+   */
+  private saves: { text: string; at: number; answered?: number }[];
   /** When another window wrote what is there now, if it did. */
   private heardAt = -Infinity;
   /** When a message left this box: its window can still be writing the draft without it. */
@@ -93,23 +103,27 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
   }
 
   /**
-   * `was`, as far as the window knew it that wrote `theirs`: that one can have read an older save of
-   * this box. What was saved here since is not taken away there.
+   * The save of this box that `theirs` was written from, when nothing else was written there: a
+   * window can have read an older one than `was`. What was saved here since is not taken away there.
    */
-  private knownThere(was: Fields, theirs: Fields): Fields {
+  private knownThere(was: Fields, theirs: Fields): string | undefined {
     const message = hasLeft(was, theirs) ? textOf(was.sending) : "";
     // Without a message, a draft with nothing in it was emptied there.
     const isSending =
-      message !== "" || theirs.sending !== undefined || this.heardAt - this.leftAt < LATE_MS;
+      message !== "" || theirs.sending !== undefined || this.heardAt - this.leftAt < LEAVES_MS;
     const isEmptied = textOf(theirs) === "" && !isSending;
-    if (this.heardAt === -Infinity || isEmptied) return was;
-    const known = this.saves.findLast(({ text }, i) => {
+    if (this.heardAt === -Infinity || isEmptied) return undefined;
+    const known = this.saves.findLast(({ text, answered = 0 }, i) => {
       const next = this.saves[i + 1];
+      // Two windows that each hold on to their own would write against each other.
+      if (next !== undefined && answered >= LATE_WRITES) return false;
       if (next !== undefined && next.at < this.heardAt - LATE_MS) return false;
       const left = withoutMessage(text, message).text;
       return left === textOf(theirs) && (message === "" || left !== text);
     });
-    return known === undefined ? was : { ...was, text: known.text };
+    if (known !== undefined && known !== this.saves.at(-1))
+      known.answered = (known.answered ?? 0) + 1;
+    return known?.text;
   }
 
   /**
@@ -126,7 +140,8 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
     const last = found === null ? shared(this.was as Fields) : (this.was as Fields);
     const isOver = this.hasGone && stored.id === last.id;
     const theirs = isOver ? restOf({ ...last, sending }, stored) : stored;
-    const was = this.knownThere({ ...last, sending }, theirs);
+    const known = this.knownThere({ ...last, sending }, theirs);
+    const was: Fields = { ...last, sending, ...(known === undefined ? {} : { text: known }) };
     // Its mark is not this box's to take away.
     const own = { ...(mine as Fields) };
     if ((this.was as Fields).sending === undefined) own.sending ??= sending;
@@ -144,12 +159,15 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
     this.was = { ...mine, ...(this.isBehind ? { id } : shared(draft)) } as T;
     if (this.was.id !== was.id) [this.sentThere, this.hasGone] = [undefined, false];
     this.note(written);
-    // The message is in none of the drafts that another window reads from now on.
     const [text, at] = [this.saved, Date.now()];
+    // The message is in none of the drafts that another window reads from now on.
     if (hasLeft(was, theirs) && !this.isBehind) {
       this.leftAt = at;
       for (const one of this.saves) one.text = withoutMessage(one.text, textOf(sending)).text;
     }
+    // Words that this box has yet to be given are nothing that its own text began from.
+    const isNews = known === undefined && !this.isBehind && textOf(theirs) !== textOf(last);
+    if (isNews) this.saves = [{ text: textOf(theirs), at }];
     if (this.saves.at(-1)!.text !== text) this.saves.push({ text, at });
     while (this.saves.length > 1 && this.saves[1]!.at < at - LATE_MS) this.saves.shift();
     this.heardAt = -Infinity;
