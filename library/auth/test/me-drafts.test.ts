@@ -175,9 +175,17 @@ describe("who may write over what", () => {
     key: string,
     draft: unknown,
     at: DraftAt | null = null,
-    { browser = "laptop", name = `t${(n += 1)}`, message = undefined as string | undefined } = {},
+    {
+      browser = "laptop",
+      name = `t${(n += 1)}`,
+      message = undefined as string | undefined,
+      /** By which the message is known, whatever save it is in; else by the name of the save. */
+      messageName = undefined as string | undefined,
+    } = {},
   ): Promise<DraftSaved> => {
-    const saves = [{ key, draft, at, try: name, message }];
+    const words =
+      message === undefined ? {} : { message: { name: messageName ?? name, text: message } };
+    const saves = [{ key, draft, at, try: name, ...words }];
     const res = await ann.patch("/api/me/drafts", { browser, saves });
     expect(res.status).toBe(200);
     return ((await res.json()) as DraftsPatchResponse).saved[key]!;
@@ -272,6 +280,22 @@ describe("who may write over what", () => {
     await save(CHAT, next, again.state, { name: "w2" });
     sent({ key: CHAT, browser: "laptop", try: "m2" });
     expect((await read()).drafts[CHAT]).toEqual(next);
+  });
+
+  it("knows a message by its name, whichever save it comes with, also behind it", async () => {
+    const message = { message: "hello", messageName: "m1" };
+    const theirs = await save("session:s", { id: "two", text: "from the phone" });
+    // Refused for the phone's words, and made again with them.
+    expect((await save("session:s", box("hello"), null, message)).isTaken).toBe(false);
+    const both = { id: "two", text: "from the phone\nhello" };
+    const again = await save("session:s", both, theirs.state, message);
+    expect(again.isTaken).toBe(true);
+    sent({ key: "session:s", browser: "laptop", try: "m1" });
+    expect((await read()).drafts["session:s"]).toMatchObject({ text: "from the phone" });
+    // One that comes after its message brings none of its words, under no other name either.
+    expect((await save("session:s", both, again.state, message)).isTaken).toBe(false);
+    const { states } = await read();
+    expect((await save("session:s", both, states["session:s"]!, message)).isTaken).toBe(false);
   });
 
   it("takes out two messages that were on their way at once", async () => {

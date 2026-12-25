@@ -152,6 +152,21 @@ describe("what is written while a message is on its way", () => {
     expect(sentTexts(world)).toEqual([MESSAGE]);
   });
 
+  it("keeps words pasted over a part of it whole, also when they end like it", async () => {
+    const world = draftWorld();
+    const router = await typed();
+    world.hold("task");
+    await click(button(S.chat.send));
+    await waitFor(() => world.tasks().length === 1, 40);
+    const at = MESSAGE.lastIndexOf(" ") + 1;
+    const pasted = `the other ${MESSAGE.slice(at)}`;
+    await pasteOver(composer(), pasted, at);
+    await run(() => world.release());
+    await waitFor(() => whereIs(router) === "/chat/session-1", 40);
+    const next = MESSAGE.slice(0, at) + pasted;
+    expect(loadDraft(sessionDraftKey(USER, "session-1")).text).toBe(next);
+  });
+
   it.each([
     ["nothing", MESSAGE, undefined],
     ["more text", `${MESSAGE} and then the tests`, "and then the tests"],

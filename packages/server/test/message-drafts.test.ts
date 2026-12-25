@@ -107,7 +107,7 @@ const words = async () => ((await read()).drafts[key] as { text: string } | unde
 async function save(text: string): Promise<string> {
   const name = `save-${(names += 1)}`;
   const at = (await read()).states[key] ?? null;
-  const saves = [{ key, draft: { id: "one", text }, at, try: name, message: text }];
+  const saves = [{ key, draft: { id: "one", text }, at, try: name, message: { name, text } }];
   const res = await api.patch("/api/me/drafts", { browser: "laptop", saves });
   expect(await res.json()).toMatchObject({ saved: { [key]: { isTaken: true } } });
   return `?${new URLSearchParams({ draft: key, browser: "laptop", try: name })}`;

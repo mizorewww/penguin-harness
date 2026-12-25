@@ -27,6 +27,8 @@ import type {
 import {
   DRAFTS_PATCH_MAX_ENTRIES,
   DRAFT_VALUE_MAX_CHARS,
+  holdsMessage,
+  idAfter,
   withoutMessage,
 } from "@prismshadow/penguin-server/api";
 import * as api from "../../api/endpoints";
@@ -34,7 +36,7 @@ import { ApiError } from "../../api/client";
 import { randomHex } from "../random-id";
 import { cacheEntries, noteAccountApplied, rawGet, rawSet } from "./cache";
 import { accountKeyOf, draftIn, draftsIn, placeOf, withDraft } from "./drafts";
-import { fieldsOf, isSame, joinDraft, nextId, textOf } from "./join-drafts";
+import { fieldsOf, isSame, joinDraft, textOf } from "./join-drafts";
 
 /** Where the message of an unanswered send went, to ask for it should the account not know. */
 export interface PostedTo {
@@ -334,6 +336,12 @@ export class DraftSync {
       next = isSame(box, was) && was !== undefined ? held : joinDraft(key, was, held, box);
     }
     if (isSame(next, held)) next = held;
+    // Joined with what was there, the draft can have another id: a message on its way goes with that.
+    const [from, to] = [idIn(key, cached), idIn(key, next)];
+    const holds = (text: string) => holdsMessage(textOf(fieldsOf(boxOf(key, next))), text);
+    const isMoved = (one: Message) => from !== to && one.id === from && holds(one.text);
+    if (messages.some(isMoved) && this.leaving.get(key) === from) this.leaving.set(key, to);
+    const onTheirWay = messages.map((one) => (isMoved(one) ? { ...one, id: to } : one));
     const at = state === undefined ? null : { chain: state.chain, number: state.number };
     const answeredAt = tries.findIndex(({ name }) => name === answered);
     const earlier = tries.slice(1, Math.max(1, answeredAt));
@@ -341,7 +349,7 @@ export class DraftSync {
       at,
       was: held,
       ...(isOver ? {} : { try: { ...tries[0]!, earlier } }),
-      ...(messages.length > 0 ? { messages } : {}),
+      ...(messages.length > 0 ? { messages: onTheirWay } : {}),
       ...(seen?.of === undefined ? {} : { of: seen.of }),
     });
     this.takeFromCopies(key, [...(mine?.sent ?? []), ...gone.map(({ name }) => name)]);
@@ -498,7 +506,7 @@ export class DraftSync {
    */
   leave(cacheKey: string, text: string, entryId?: string): Leaving {
     const key = this.keyOf(cacheKey, entryId);
-    let id = idIn(key, this.cached(key));
+    const id = idIn(key, this.cached(key));
     this.leaving.set(key, id);
     // Noted at once, for what comes between: a parked copy, a reload.
     const message = { name: randomHex(16), text };
@@ -521,12 +529,6 @@ export class DraftSync {
         const answer = saved[key];
         if (answer === undefined || answer.isTaken || this.isStopped) return;
         this.take(key, answer.draft ?? null, answer.state, save.try);
-        // Joined with what was there, the draft can have another id: the message goes with that.
-        if (!isEnded && isOut()) {
-          id = idIn(key, this.cached(key));
-          this.leaving.set(key, id);
-          this.change(key, name, { id });
-        }
         noteAccountApplied();
       }
     };
@@ -539,6 +541,7 @@ export class DraftSync {
       end: ({ isMissing = false } = {}) => {
         // The same save again, whose answer says whether the message went.
         isEnded = true;
+        const id = this.leaving.get(key);
         this.leaving.delete(key);
         const cached = this.cached(key);
         if (isMissing && idIn(key, cached) === id) {
@@ -567,7 +570,7 @@ const idIn = (key: string, draft: unknown): unknown => fieldsOf(boxOf(key, draft
 function leftOf(key: string, draft: unknown, { id, text }: Message): unknown {
   if (draft === undefined || idIn(key, draft) !== id) return draft;
   const own = fieldsOf(boxOf(key, draft));
-  const box = { ...own, id: nextId(id), text: withoutMessage(textOf(own), text).text };
+  const box = { ...own, id: idAfter(id), text: withoutMessage(textOf(own), text).text };
   return joinDraft(key, null, null, isParked(key) ? { ...fieldsOf(draft), draft: box } : box);
 }
 

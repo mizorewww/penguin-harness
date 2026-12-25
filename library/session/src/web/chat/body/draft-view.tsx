@@ -164,6 +164,7 @@ import {
   takeSentFromDraft,
   whereArrived,
   whereUnsent,
+  type Edited,
   type SentDraft,
 } from "../sent-draft";
 import { composed } from "../type-ahead";
@@ -801,12 +802,12 @@ export function DraftView({
   );
 
   const onTextChange = useCallback(
-    (text: string, editedAt?: number) => {
+    (text: string, edited?: Edited) => {
       textRef.current = text;
       const { current: was } = idRef;
       const out = storedKey === null ? undefined : messageOut(storedKey, was, draftId);
       const draft = { id: was, mark: markRef.current, out };
-      const { id, mark } = afterEdit(draft, text, editedAt);
+      const { id, mark } = afterEdit(draft, text, edited);
       [idRef.current, markRef.current] = [id, mark];
       const acceptedExample = text === requestedExample.current;
       setExampleText((previous) => (acceptedExample || text === previous ? text : null));

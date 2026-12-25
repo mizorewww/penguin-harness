@@ -88,36 +88,39 @@ export interface DraftRest {
  */
 const rewritten = new Set<string>();
 
-/**
- * A draft that `sent` is leaving reads `text` now. `editedAt` is where an edit by hand began: words
- * pasted over the message can begin like it, and only the place tells.
- */
-export function noteEdit(
-  sent: Pick<SendingMark, "sentAt" | "text">,
-  text: string,
-  editedAt = Infinity,
-): void {
-  if (isOver(sent.text, text, editedAt)) rewritten.add(sent.sentAt);
+/** Where letters were typed into a message on its way, the caret standing in it as it was sent. */
+const typedAt = new Map<string, number>();
+
+/** What was selected in the box as an edit by hand began: from where to where. */
+export interface Edited {
+  from: number;
+  to: number;
 }
-const isOver = (sent: string, text: string, editedAt: number): boolean =>
-  text.startsWith(sent) ? editedAt < sent.length : typedInto(sent, text) === null;
 
 /**
- * What was typed into the middle of `sent`, where the caret stood as it was sent; null when any of
- * its own words are gone from `text`.
+ * A draft that `sent` is leaving reads `text` now. `edited` is there for an edit by hand: words
+ * pasted over the message can begin or end like it, and only the box knows what they replaced.
  */
-function typedInto(sent: string, text: string): string | null {
-  let start = 0;
-  while (start < sent.length && sent[start] === text[start]) start += 1;
-  const length = text.length - sent.length;
-  if (start === 0 || length <= 0 || !text.endsWith(sent.slice(start))) return null;
-  // Letters that begin like what follows them can have gone in further to the left as well: "and" in
-  // front of "after". People type between two words.
-  let at = start;
-  const isBetween = () => at === 0 || /\s/.test(sent.slice(at - 1, at + 1));
-  while (at > 0 && !isBetween() && text.endsWith(sent.slice(at - 1))) at -= 1;
-  if (!isBetween()) at = start;
-  return text.slice(at, at + length);
+export function noteEdit(
+  { sentAt, text: sent }: Pick<SendingMark, "sentAt" | "text">,
+  text: string,
+  edited?: Edited,
+): void {
+  if (isOver(sent, text, edited)) {
+    const at = typedAt.get(sentAt) ?? (edited?.from === edited?.to ? edited?.from : undefined);
+    if (at === undefined || typedInto(sent, text, at) === null) rewritten.add(sentAt);
+    else typedAt.set(sentAt, at);
+  }
+}
+/** Whether `text` is not simply the message with something behind it. */
+const isOver = (sent: string, text: string, edited: Edited | undefined): boolean =>
+  !text.startsWith(sent) || (edited !== undefined && edited.from < sent.length);
+
+/** What stands in `text` where letters went into `sent` at `at`; null when that has changed otherwise. */
+function typedInto(sent: string, text: string, at: number): string | null {
+  const to = text.length - (sent.length - at);
+  const isWhole = text.startsWith(sent.slice(0, at)) && text.endsWith(sent.slice(at));
+  return to > at && isWhole ? text.slice(at, to) : null;
 }
 
 /** The message `first` goes out once more, as `again`: words changed since then stay changed. */
@@ -136,11 +139,11 @@ export function noteResent(
 export function afterEdit(
   { id, mark, out = "" }: { id: string; mark: SendingMark | null; out?: string | undefined },
   text: string,
-  editedAt = Infinity,
+  edited?: Edited,
 ): { id: string; mark: SendingMark | null } {
-  if (mark !== null) noteEdit(mark, text, editedAt);
+  if (mark !== null) noteEdit(mark, text, edited);
   const isMarkOver = mark !== null && mark.text !== "" && rewritten.has(mark.sentAt);
-  const isAnother = text === "" || isMarkOver || (mark === null && isOver(out, text, editedAt));
+  const isAnother = text === "" || isMarkOver || (mark === null && isOver(out, text, edited));
   return {
     id: isAnother ? randomHex(16) : id,
     mark: isMarkOver ? { ...mark, text: "" } : mark,
@@ -156,8 +159,9 @@ export function textAfterSend(
   { sentAt, text: sent }: Pick<SendingMark, "sentAt" | "text">,
 ): string {
   if (rewritten.has(sentAt)) return text;
-  if (text.startsWith(sent)) return text.slice(sent.length).trimStart();
-  return typedInto(sent, text)?.trim() ?? text;
+  const at = typedAt.get(sentAt);
+  if (at !== undefined) return typedInto(sent, text, at)?.trim() ?? text;
+  return text.startsWith(sent) ? text.slice(sent.length).trimStart() : text;
 }
 
 /** The same of a stored draft, in which others can have written lines around it. */

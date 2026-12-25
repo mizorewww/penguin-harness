@@ -7,7 +7,8 @@
  *   words, the message leaves the parked one; the new one stays whole.
  * - Given another window has written the new-chat slot since, nothing in it changes.
  * - Given letters typed into the middle of the message on its way, where the caret stood, only they
- *   are left of it; with any of its own words gone, nobody can say which are new, and all stay.
+ *   are left of it. Given words put over a selection or by the app, all stay: they can begin and end
+ *   like the message, and nobody can say which are new.
  * - Given text written after the message, it stays, unless it goes along to the conversation.
  * - Given a message sent into a conversation, it has arrived when the transcript holds its words
  *   and is newer than what was there when it was sent, or when they wait for the run; the same
@@ -37,6 +38,7 @@ import {
   isUnderWay,
   latestMark,
   newestSent,
+  noteEdit,
   notePosted,
   reachesBack,
   sendUnderWay,
@@ -113,16 +115,46 @@ describe("the draft a message is leaving", () => {
 });
 
 describe("the box a message is leaving", () => {
+  /** What is left of `text` after one edit by hand, which put `put` in the place of `from` to `to`. */
+  const left = (text: string, from: number, to: number, put: string, isByHand = true) => {
+    const message = { sentAt: `${text} ${from} ${to} ${put} ${isByHand}`, text };
+    const box = text.slice(0, from) + put + text.slice(to);
+    noteEdit(message, box, isByHand ? { from, to } : undefined);
+    return textAfterSend(box, message);
+  };
+  const [SENT, ALL] = ["before new after", "before new after".length];
+
   it.each([
-    ["nothing", "before new after", "before new after", ""],
-    ["behind it", "before new after", "before new after and on", "and on"],
-    ["right behind it", "before new after", "before new afterand on", "and on"],
-    ["in its middle", "before new after", "before new and on after", "and on"],
-    ["in its middle, in Chinese", "今天潮汐", "今天看潮汐", "看"],
-    ["over a word of it", "before new after", "before on after", "before on after"],
-    ["over all of it", "before new after", "quite another", "quite another"],
-  ])("keeps what was typed since: %s", (_name, text, box, left) => {
-    expect(textAfterSend(box, { sentAt: `never ${box}`, text })).toBe(left);
+    ["behind it", SENT, ALL, ALL, " and on", "and on"],
+    ["right behind it", SENT, ALL, ALL, "and on", "and on"],
+    ["in its middle", SENT, 10, 10, " and on", "and on"],
+    ["in its middle, like what follows", SENT, 11, 11, "and on ", "and on"],
+    ["in its middle, in Chinese", "今天潮汐", 2, 2, "看", "看"],
+    ["in front of it", SENT, 0, 0, "on ", "on"],
+    ["over a word of it", SENT, 7, 10, "on", "before on after"],
+    ["over all of it", SENT, 0, ALL, "quite another", "quite another"],
+    // Pasted over a selection, words can begin and end like the message.
+    ["over its last word", "please ok", 7, 9, "oh look", "please oh look"],
+    ["over all, much the same", "ok", 0, 2, "oh look", "oh look"],
+    ["over a word, with that in it", "test the app", 9, 12, "web app", "test the web app"],
+    ["over a word, in Chinese", "请看日志", 1, 4, "重启后再看日志", "请重启后再看日志"],
+  ])("keeps what was typed since: %s", (_name, text, from, to, put, rest) => {
+    expect(left(text, from, to, put)).toBe(rest);
+  });
+
+  it("keeps a text whole that the app has set there", () => {
+    expect(left("ok", 0, 2, "oh look", false)).toBe("oh look");
+  });
+
+  it("goes on in its middle letter by letter, and keeps all once anything else is changed", () => {
+    const message = { sentAt: "by letter", text: SENT };
+    const type = (text: string, from: number, to = from) => noteEdit(message, text, { from, to });
+    type("before new x after", 11);
+    type("before new xy after", 12);
+    expect(textAfterSend("before new xy after", message)).toBe("xy");
+    type("efore new xy after", 1);
+    type("before new xy after", 0);
+    expect(textAfterSend("before new xy after", message)).toBe("before new xy after");
   });
 });
 

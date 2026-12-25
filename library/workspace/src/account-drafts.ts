@@ -115,8 +115,7 @@ function restOf(key: string, value: unknown, text: string): unknown {
   // Another draft from here on: the same message, sent again, is a second one (`messageKey`).
   const { skills: _s, steeringSkills: _t, goal: _g, handoffAgentId: _h, ...left } = box;
   const { switchModelRef: _m, ...rest } = left;
-  const id = typeof box.id === "string" ? idAfter(box.id) : newName();
-  return withBox(key, value, { ...rest, ...kept, id, text });
+  return withBox(key, value, { ...rest, ...kept, id: idAfter(box.id), text });
 }
 
 const triesOf = ({ triesJson }: DraftStateRow): Tries => {
@@ -129,8 +128,8 @@ interface Act {
   browser: string;
   name?: string;
   message?: Message;
-  /** What is left of the draft `from` is `to` now. */
-  renamed?: { from: unknown; to: unknown };
+  /** What the message `text` left of the draft `from` is `to` now. */
+  renamed?: { from: unknown; to: unknown; text: string };
 }
 
 function withAct(row: DraftStateRow | null, number: number, act?: Act): Tries {
@@ -138,8 +137,11 @@ function withAct(row: DraftStateRow | null, number: number, act?: Act): Tries {
   if (act === undefined) return tries;
   const { browser, name, message, renamed } = act;
   if (renamed !== undefined) {
-    // Other messages on their way out of it go with what is left.
-    const follow = (one: Message) => (one.id === renamed.from ? { ...one, id: renamed.to } : one);
+    // Other messages on their way out of it go with what is left, of their own words too.
+    const follow = (one: Message) =>
+      one.id === renamed.from && one.text !== undefined && one.name !== message?.name
+        ? { ...one, id: renamed.to, text: withoutMessage(one.text, renamed.text).text.trim() }
+        : one;
     tries = Object.fromEntries(
       Object.entries(tries).map(([who, { messages, ...last }]) => [
         who,
@@ -260,7 +262,8 @@ class AccountDrafts {
     // The state counts up in any case. Is the save not here yet, the page takes the words out, and
     // what it saved before must not bring them back.
     const { id: to } = boxOf(key, value);
-    const renamed = isThere && to !== undefined ? { renamed: { from: message.id, to } } : {};
+    const renamed =
+      isThere && to !== undefined ? { renamed: { from: message.id, to, text: message.text! } } : {};
     this.put(key, value, now, { browser, message: { name }, ...renamed });
   }
 

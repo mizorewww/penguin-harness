@@ -271,7 +271,7 @@ import { isAudioFileName, splitAudioClips } from "./audio-clips";
 import { AudioTile } from "./audio-tile";
 import { useDraftHeight } from "./use-draft-height";
 import type { SendingMark } from "./draft-cache";
-import { noteEdit, noteResent, textAfterSend, type SentDraft } from "./sent-draft";
+import { noteEdit, noteResent, textAfterSend, type Edited, type SentDraft } from "./sent-draft";
 import { useKeptFiles } from "./use-kept-files";
 import { ASK_AGAIN_MS, ASK_SOON_MS, type ReturnedMessages } from "./use-returned-messages";
 
@@ -1390,7 +1390,7 @@ export function ChatInput({
    * that point the parent has already cleared the draft cache entirely, and calling back would
    * resurrect it.
    */
-  onTextChange?: (text: string, editedAt?: number) => void;
+  onTextChange?: (text: string, edited?: Edited) => void;
   /**
    * This session's previous composer inputs (oldest → newest) for shell-style ↑/↓ recall
    * (see input-history.ts for what qualifies). Omitted in draft state — a draft has no
@@ -2693,14 +2693,20 @@ export function ChatInput({
   // Whoever changes the words of a message on its way writes the next one: seen here, so that it
   // holds for every box, and from the moment of sending on. A key that changes nothing (Backspace
   // at the start) is no `input`; words pasted over the same words are.
-  const editedAt = useRef<number | undefined>(undefined);
+  const edited = useRef<Edited | undefined>(undefined);
+  /** What the box read after the last edit by hand. */
+  const editedText = useRef<string | null>(null);
   useEffect(() => {
     const editor = editorRef.current;
     const onEdit = ({ type, target }: Event) => {
       const box = textareaRef.current;
       if (box === null || target !== box) return;
-      if (type === "beforeinput") editedAt.current = box.selectionStart;
-      else if (lastSent.current !== null) noteEdit(lastSent.current, box.value, editedAt.current);
+      if (type === "beforeinput") {
+        edited.current = { from: box.selectionStart, to: box.selectionEnd };
+        return;
+      }
+      editedText.current = box.value;
+      if (lastSent.current !== null) noteEdit(lastSent.current, box.value, edited.current);
     };
     editor?.addEventListener("beforeinput", onEdit);
     editor?.addEventListener("input", onEdit);
@@ -2710,7 +2716,8 @@ export function ChatInput({
     };
   }, []);
   useLayoutEffect(() => {
-    if (lastSent.current !== null) noteEdit(lastSent.current, text);
+    // An edit by hand was noted, with its place. This is a text that the app has set.
+    if (lastSent.current !== null && text !== editedText.current) noteEdit(lastSent.current, text);
   }, [text]);
   /** What a message takes from the composer (sent-draft.ts), `quoted` included. */
   const sentDraft = (
@@ -4474,8 +4481,8 @@ export function ChatInput({
                       caretNow = Math.max(0, caretNow - prefix[0].length);
                     }
                     setText(value);
-                    onTextChange?.(value, editedAt.current);
-                    editedAt.current = undefined;
+                    onTextChange?.(value, edited.current);
+                    edited.current = undefined;
                     // Caret state only drives slash matching: skip state updates when no `/` is present.
                     if (value.includes("/")) {
                       setCaret(caretNow);

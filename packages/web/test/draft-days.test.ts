@@ -10,6 +10,8 @@
  * - Given two or three type in New chat at once and one sends, the others' sentences stay whole and
  *   nothing of the message is left, also where they have words in common with it.
  * - Given two write in one line within the same second, that line can stand twice, and none is lost.
+ *   Two kinds of days (`mayRepeat`) fail for lost words alone. On 2026-12-25 a strict judge found words
+ *   too many there on 16 of 60 days in a hurry, and on all 60 at once in one line.
  *
  * Known, and not played in a hurry: New chat parks a draft on one device, and within that second the
  * other one, which still shows it in New chat's box, sends it. Then it is sent, and parked as well.

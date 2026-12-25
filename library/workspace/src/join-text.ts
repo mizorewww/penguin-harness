@@ -213,22 +213,28 @@ export function joinText(was: string, theirs: string, mine: string): JoinedText 
     // Written at one place, theirs come first.
     const first = lines.length;
     /** Their new lines here, by what they read and by the old line they were made of. */
-    const same = new Map<string, number>();
+    const same = new Map<string, number[]>();
     const madeOf = new Map<string, number[]>();
     for (const { text } of theirNew.get(i) ?? []) {
-      if (text.trim() !== "") same.set(text.trim(), lines.length);
+      const like = text.trim();
+      if (like !== "") same.set(like, [...(same.get(like) ?? []), lines.length]);
       for (const old of oldsOf(text)) madeOf.set(old, [...(madeOf.get(old) ?? []), lines.length]);
       lines.push(text);
     }
     const isChanged = lines.length > first;
+    /** Theirs that one of mine is in already: two of mine that read alike are two lines. */
+    const used = new Set<number>();
+    const isFree = (their: number) => !used.has(their);
     for (const { text, at } of myNew.get(i) ?? []) {
-      let [to, one] = [same.get(text.trim()), text];
+      let [to, one] = [same.get(text.trim())?.find(isFree), text];
       for (const old of to === undefined && isChanged ? oldsOf(text) : []) {
-        to = madeOf.get(old)?.find((their) => oneOf(lines[their]!, text, old) !== null);
+        const fits = (their: number) => isFree(their) && oneOf(lines[their]!, text, old) !== null;
+        to = madeOf.get(old)?.find(fits);
         if (to === undefined) continue;
         one = oneOf(lines[to]!, text, old)!;
         break;
       }
+      if (to !== undefined) used.add(to);
       mineAt[at] = to ?? lines.length;
       lines[mineAt[at]!] = one;
     }

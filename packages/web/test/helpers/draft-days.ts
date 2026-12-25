@@ -700,6 +700,12 @@ export async function day(
       const one = view;
       one.timer = after(300, () => self.isUp && one.save());
     };
+    const edit = (edited: { from: number; to: number }) => {
+      const { draftId, id, mark, text } = view;
+      const out = app.messageOut(draftId === undefined ? slot : list, id, draftId);
+      const next = app.afterEdit({ id, mark, out }, text, edited);
+      [view.id, view.mark] = [next.id, next.mark];
+    };
     Object.assign(self, {
       text: () => view.text,
       openId: () => view.draftId,
@@ -726,15 +732,14 @@ export async function day(
           const { text, caret } = view;
           view.text = text.slice(0, caret) + letter + text.slice(caret);
           view.caret += 1;
+          edit({ from: caret, to: caret });
           type();
         },
         x: (text: string) => {
+          const { length } = view.text;
           view.text = text;
           view.caret = text.length;
-          const { draftId, id, mark } = view;
-          const out = app.messageOut(draftId === undefined ? slot : list, id, draftId);
-          const next = app.afterEdit({ id, mark, out }, text, 0);
-          [view.id, view.mark] = [next.id, next.mark];
+          edit({ from: 0, to: length });
           type();
         },
         p: () => {

@@ -5,6 +5,8 @@
  *   other side added: whatever two people do in one text, in English or Chinese.
  * - Everything that either side wrote is there. What one side took away or sent is gone, but for a
  *   line that the other has changed: that one stays whole.
+ * - Given both only add lines, then each line is there as often as in the one that has more of it,
+ *   also where lines read alike.
  * - A message goes in one piece, with what its sender typed on right behind it staying. The words
  *   that other lines have in common with it stay, with spaces between the words or without.
  * - The caret stays behind the words it stood behind.
@@ -48,6 +50,14 @@ describe("joining two texts", () => {
     ["a line taken away, another changed", "one\ntwo", "two", "one\ntwo more", "two more"],
     ["a line taken away that was changed", "one\ntwo", "two", "one more\ntwo", "one more\ntwo"],
     ["not through a pair", "😀", "😀😁", "😀a", "😀😁\n😀a"],
+    ["a line that mine has twice", "", "ok", "ok\nfoo\nok", "ok\nfoo\nok"],
+    [
+      "brackets that read alike",
+      "function f() {",
+      "function f() {\n}",
+      "function f() {\nif (x) {\n}\n}",
+      "function f() {\n}\nif (x) {\n}",
+    ],
     ["the space around a line aside", "one ", "one\ntwo", "one  ", "one  \ntwo"],
   ])("%s", (_name, was, theirs, mine, joined) => {
     expect(join(was, theirs, mine)).toBe(joined);
@@ -306,6 +316,28 @@ describe("two devices that type at once", () => {
       expect(account.split(word).length - 1, `${word} in ${JSON.stringify(account)}`).toBe(1);
     }
   });
+});
+
+it("has each line as often as the side with more of it, when both only add", () => {
+  let state = 7;
+  const next = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
+  const LINES = ["ok", "}", "ok then", "then", "", "今天", "今天去"];
+  const some = (n: number) => Array.from({ length: next(n + 1) }, () => LINES[next(LINES.length)]!);
+  for (let i = 0; i < 20_000; i += 1) {
+    const was = some(4);
+    const more = () => [...some(2), ...was.flatMap((line) => [line, ...some(2)])];
+    const [theirs, mine] = [more().join("\n"), more().join("\n")];
+    const joined = join(was.join("\n"), theirs, mine);
+    const count = (text: string, word: string) =>
+      text.split(/\s+/).filter((one) => one === word).length;
+    for (const word of new Set([theirs, mine].join("\n").split(/\s+/).filter(Boolean))) {
+      const least = Math.max(count(theirs, word), count(mine, word));
+      expect(
+        count(joined, word),
+        JSON.stringify([was, theirs, mine, joined]),
+      ).toBeGreaterThanOrEqual(least);
+    }
+  }
 });
 
 describe("two texts of which nobody knows where they began", () => {

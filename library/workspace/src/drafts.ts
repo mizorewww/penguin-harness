@@ -22,9 +22,11 @@ export type DraftKind = (typeof DRAFT_KINDS)[number];
 
 /**
  * The id of what is left of the draft `id` once a message has gone from it. The account and every
- * page take the message out of what they hold, each for itself, and have to mean the same draft.
+ * page take the message out of what they hold, each for itself, and have to mean the same draft. One
+ * that an earlier version stored can have no id yet.
  */
-export function idAfter(id: string): string {
+export function idAfter(before: unknown): string {
+  const id = typeof before === "string" ? before : "";
   const hash = (seed: number): string => {
     let h = seed;
     for (let i = 0; i < id.length; i += 1) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);

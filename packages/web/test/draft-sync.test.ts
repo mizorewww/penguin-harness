@@ -514,7 +514,7 @@ describe("a box and the draft stored for it", () => {
     const next = { id: "b", text: "fix the tests" };
     expect(joinDraft(KEY, was, next, { text: "" })).toEqual(next);
     // What a message left of the draft is known by its name, and goes with the rest.
-    const all = { id: "a", text: "fix the bug and more" };
+    const all = { id: "a", text: "fix the bug\nand more" };
     expect(joinDraft(KEY, all, { id: idAfter("a"), text: "and more" }, { text: "" })).toBeNull();
   });
 

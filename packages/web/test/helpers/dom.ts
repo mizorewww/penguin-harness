@@ -208,16 +208,21 @@ export async function type(field: Element, value: string): Promise<void> {
   });
 }
 
-/** Pastes `value` over all of a field's text in one step. The browser says where before it does. */
+/**
+ * Pastes `value` over a field's text from `from` on, all of it by default, in one step. The browser
+ * says where before it does.
+ */
 export async function pasteOver(
   field: HTMLInputElement | HTMLTextAreaElement,
   value: string,
+  from = 0,
 ): Promise<void> {
+  const front = field.value.slice(0, from);
   await run(() => {
-    field.setSelectionRange(0, field.value.length);
+    field.setSelectionRange(from, field.value.length);
     field.dispatchEvent(new Event("beforeinput", { bubbles: true, cancelable: true }));
   });
-  await type(field, value);
+  await type(field, front + value);
 }
 
 /**

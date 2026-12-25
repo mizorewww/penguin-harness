@@ -54,6 +54,7 @@ import {
   messageKey,
   noteMark,
   sentFromStored,
+  type Edited,
   type SentDraft,
 } from "./sent-draft";
 
@@ -96,7 +97,7 @@ function markOf({
 export function useSessionDraft(sessionId: string | null): {
   /** Initial draft value for the current session (recomputed with sessionId; consumed by ChatInput after it remounts on sessionId). */
   initial: DraftCache;
-  onTextChange: (text: string, editedAt?: number) => void;
+  onTextChange: (text: string, edited?: Edited) => void;
   onHandoffTargetChange: (agentId: string | null) => void;
   /** Staged `/model` switch target change (picked/removed); like the handoff target, a discrete action writes immediately. */
   onPendingModelChange: (ref: ModelRefDto | null) => void;
@@ -239,14 +240,14 @@ export function useSessionDraft(sessionId: string | null): {
   );
 
   const onTextChange = useCallback(
-    (text: string, editedAt?: number) => {
+    (text: string, edited?: Edited) => {
       // A message taken back can come once this conversation has left the page. The refs can be
       // another one's by then; are they not, the box is given the same words when it is back.
       if (openKey.current !== key && key && seededKey.current !== key) {
         const { sending, ...stored } = loadDraft(key);
         const { id: was = newDraftId() } = stored;
         const draft = { id: was, mark: sending ?? null, out: messageOut(key, was) };
-        const { id, mark } = afterEdit(draft, text, editedAt);
+        const { id, mark } = afterEdit(draft, text, edited);
         putDraft(key, { ...stored, id, text, sending: mark ?? undefined });
       }
       if (seededKey.current !== key) return;
@@ -254,7 +255,7 @@ export function useSessionDraft(sessionId: string | null): {
       const { current: was } = idRef;
       const out = key ? messageOut(key, was) : undefined;
       const draft = { id: was, mark: sendingRef.current, out };
-      const { id, mark } = afterEdit(draft, text, editedAt);
+      const { id, mark } = afterEdit(draft, text, edited);
       sendingRef.current = mark;
       idRef.current = id;
       if (openKey.current !== key) return persistNow();
