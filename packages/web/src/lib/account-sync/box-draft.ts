@@ -61,6 +61,8 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
   private sentThere: unknown;
   /** It has gone, as that window wrote, though this box's last save may have come over that. */
   private hasGone = false;
+  /** What another window wrote last, as it was heard: what is stored can be ahead of that. */
+  private lastHeard: Fields = {};
   /**
    * The texts this box saved lately, and when; the last one is `was`. They begin anew with each text
    * that another window wrote: that one knows them, and can go back to an earlier one.
@@ -93,8 +95,9 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
     const theirs = fieldsOf(JSON.parse(json ?? "null"));
     const { id, sending } = this.was as Fields;
     if (theirs.id !== undefined && theirs.id === id) this.sentThere = theirs.sending;
-    else if (sending === undefined && json !== undefined)
-      this.hasGone ||= hasLeft({ id, sending: this.sentThere }, theirs);
+    else if (sending === undefined && json !== undefined && this.lastHeard.id === id)
+      this.hasGone ||= hasLeft({ id, sending: this.lastHeard.sending }, theirs);
+    if (json !== undefined) this.lastHeard = theirs;
   }
 
   /** The mark can be missing in what is stored: this box's last save may not have known of it. */

@@ -97,6 +97,9 @@ function joinWords(was: Fields | undefined, theirs: Fields, mine: Fields): Joine
   const message = textOf(was.sending);
   if (hasLeft(was, theirs)) {
     const before = { ...was, text: withoutMessage(textOf(was), message).text, sending: null };
+    // What its sender typed behind the message has another name now, and is still those words.
+    const isRest = before.text !== "" && textOf(mine).startsWith(before.text);
+    if (isRest && isAnother(was, mine)) return joinText(before.text, textOf(theirs), textOf(mine));
     if (isAnother(was, mine)) return joinWords(before, theirs, mine);
     const own = withoutMessage(textOf(mine), message);
     const { text, place } = joinWords(before, theirs, { ...mine, text: own.text });

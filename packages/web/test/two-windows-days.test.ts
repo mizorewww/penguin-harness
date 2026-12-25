@@ -6,6 +6,8 @@
  *
  * - Given one person who types in one window, also back to an earlier text at once, the other one
  *   shows the same and writes nothing. So it is once they go on in the other window.
+ * - Given a message is on its way: a window that hears of it late does not empty its draft, and what
+ *   is typed behind it in both windows is there once.
  * - Given both windows are typed in at the same time, they come to rest with the same text, after
  *   no more writes than there were saves, and with every letter that nobody took away.
  */
@@ -24,23 +26,41 @@ afterEach(() => void vi.useRealTimers());
 const textIn = (json: string | null): string =>
   json === null ? "" : ((JSON.parse(json) as Draft).text ?? "");
 
-function browser() {
+/** More writes than any of these days has: two windows that write against each other. */
+const WRITES_MAX = 400;
+
+/** `late`: how late a window hears; `readsLate`: it reads an older copy until then, as Chrome may. */
+function browser({
+  late = () => HEARS_MS,
+  readsLate = false,
+}: { late?: (name: "a" | "b") => number; readsLate?: boolean } = {}) {
   let stored: string | null = null;
   let ids = 0;
   let writes = 0;
   const windowOf = (name: "a" | "b") => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let typedAt = -Infinity;
+    let copy: string | null = null;
+    /** What this window has yet to hear, its own writes among them, in the order they were made. */
+    const waiting: { from: "a" | "b"; json: string | null }[] = [];
+    let last = 0;
+    const hearOne = () => {
+      const { from, json } = waiting.shift()!;
+      if (from === name) return;
+      if (!waiting.some((one) => one.from === name)) copy = json;
+      it.hear(json);
+    };
     const draft = new BoxDraft<Draft>(
       {
-        read: () => stored,
+        read: () => (readsLate ? copy : stored),
         write: (now) => {
           const json = !now.text && now.sending === undefined ? null : JSON.stringify(now);
-          if (json === stored) return;
-          stored = json;
+          if (json === (readsLate ? copy : stored)) return;
+          stored = copy = json;
           it.writes += 1;
           writes += 1;
-          setTimeout(() => (name === "a" ? b : a).hear(json), HEARS_MS);
+          if (writes > WRITES_MAX) throw new Error("the windows write against each other");
+          for (const one of [a, b]) one.tell({ from: name, json });
         },
       },
       { text: "" },
@@ -61,6 +81,18 @@ function browser() {
         });
         [it.text, it.id] = [both.text ?? "", both.id ?? `${name}${(ids += 1)}`];
       },
+      tell: (one: (typeof waiting)[number]) => {
+        waiting.push(one);
+        last = Math.max(last, Date.now() + late(name));
+        setTimeout(() => {
+          if (waiting.length > 0 && waiting[0] === one) hearOne();
+        }, last - Date.now());
+      },
+      /** Its window comes to the front, and hears all that it had yet to. */
+      wake: () => {
+        while (waiting.length > 0) hearOne();
+        last = Date.now();
+      },
       hear: (json: string | null) => {
         draft.hear(json);
         if (timer === null) it.save();
@@ -75,14 +107,30 @@ function browser() {
           it.save();
         }, SAVE_MS);
       },
-      send: (takenAfter: number) => {
+      mark: () => {
         it.sending = { sentAt: `${name}${(ids += 1)}`, text: it.text };
         it.saves += 2;
         it.save();
-        vi.advanceTimersByTime(takenAfter);
+      },
+      /** The message is taken, or refused; what was typed behind it stays. */
+      answer: (isTaken: boolean): string => {
+        const { text } = it.sending!;
         it.sending = undefined;
-        [it.text, it.id] = ["", `${name}${(ids += 1)}`];
+        if (isTaken) {
+          it.text = it.text.startsWith(text) ? it.text.slice(text.length) : it.text;
+          it.id = `${name}${(ids += 1)}`;
+        }
         it.save();
+        return text;
+      },
+      send: (takenAfter: number) => {
+        it.mark();
+        vi.advanceTimersByTime(takenAfter);
+        it.answer(true);
+      },
+      /** What is typed is saved as the box is left. */
+      leave: () => {
+        if (timer !== null) it.save();
       },
       /** Nobody has typed for a while, or the box was left: what waited comes in. */
       rest: () => {
@@ -168,6 +216,47 @@ it("a person who uses one window at a time finds in both what they typed", () =>
       expect(there.writes - idle, `seed ${seed}: ${log.join(" ")}`).toBe(0);
     }
   }
+});
+
+it("a window that hears late that a message is going does not empty its draft", () => {
+  let stored: string | null = null;
+  const draft = new BoxDraft<Draft>(
+    { read: () => stored, write: (now) => void (stored = now.text ? JSON.stringify(now) : null) },
+    { text: "" },
+  );
+  const sending = { sentAt: "2", text: "M2" };
+  const wrote = [
+    { id: "one", text: "x" },
+    { id: "one", text: "xy" },
+    null,
+    { id: "two", text: "M2" },
+    { id: "two", text: "M2", sending },
+  ].map((one) => (one === null ? null : JSON.stringify(one)));
+  // What is stored is further than what it hears.
+  stored = wrote.at(-1)!;
+  let box: Draft = { id: "b", text: "" };
+  for (const json of wrote) {
+    draft.hear(json);
+    box = draft.save(box, () => true);
+  }
+  expect([box.text, textIn(stored)]).toEqual(["M2", "M2"]);
+});
+
+it("what is typed behind a message, then in the other window, is there once", () => {
+  const { a, b, stored } = browser();
+  a.type("M");
+  vi.advanceTimersByTime(700);
+  a.mark();
+  a.type("Mab");
+  vi.advanceTimersByTime(700);
+  b.type(`${b.text}c`);
+  vi.advanceTimersByTime(700);
+  a.answer(true);
+  vi.advanceTimersByTime(QUIET_MS);
+  a.rest();
+  b.rest();
+  vi.advanceTimersByTime(700);
+  expect([a.text, stored(), b.text]).toEqual(["abc", "abc", "abc"]);
 });
 
 it("two windows typed in at once come to rest with every letter that nobody took away", () => {
