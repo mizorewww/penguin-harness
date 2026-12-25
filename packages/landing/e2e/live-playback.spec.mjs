@@ -177,12 +177,14 @@ test("opens the installed workbenches without navigating away from the homepage"
         .poll(() => editor.locator("body").evaluate(() => window.bento?.read()?.slides?.length))
         .toBe(4);
     } else if (app === "images") {
-      const image = workbench.locator("#stage img");
+      const image = workbench.getByRole("img", { name: "Penguin app icon" }).first();
       await expect
         .poll(() => image.evaluate((el) => el.complete && el.naturalWidth))
         .toBeGreaterThan(0);
-      await workbench.locator("#ideas button").first().click();
-      await expect(workbench.locator("#prompt")).not.toHaveValue("");
+      const prompt = workbench.getByRole("textbox", { name: "Describe the image" });
+      await expect(prompt).toHaveValue("Penguin app icon");
+      await workbench.getByRole("button", { name: "Use as reference" }).click();
+      await expect(workbench.getByText("Reference image 1")).toBeVisible();
     } else {
       await workbench.getByRole("button", { name: /earlier conversation/ }).click();
       await expect(workbench.getByRole("log")).toContainText("sidebar");
