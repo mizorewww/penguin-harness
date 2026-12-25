@@ -8,7 +8,7 @@
  * way out.
  */
 import type { Place } from "@prismshadow/penguin-server/api";
-import { fieldsOf, isSame, joinBox, textOf, type Fields } from "./join-drafts";
+import { fieldsOf, hasLeft, isSame, joinBox, textOf, type Fields } from "./join-drafts";
 
 /** Where a box's draft is cached, as JSON text. Neither throws; a write can fail silently. */
 export interface DraftSlot<T> {
@@ -46,14 +46,15 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
 
   /**
    * Caches `mine`, the box's draft as it is now, together with what was written elsewhere, and
-   * gives the box those words. Returns the draft the page holds then, and null while the box can't
-   * show it.
+   * gives the box those words. Returns the draft the page holds then: its own words under the name
+   * they are cached by, while the box can't show the others.
    */
-  save(mine: T, show: ShowText): T | null {
+  save(mine: T, show: ShowText): T {
     const found = this.slot.read();
     const theirs = fieldsOf(JSON.parse(found ?? "null"));
-    // With no draft there, this box's options are nobody else's to have changed.
-    const was = found === null ? shared(this.was as Fields) : (this.was as Fields);
+    // With no draft there, this box's options are nobody else's to have changed. Its message has left.
+    const { sending } = this.was as Fields;
+    const was = found === null ? { ...shared(this.was as Fields), sending } : (this.was as Fields);
     // It never got into the cache, or went with its conversation: nobody took its words away there.
     const isMissing = found === null && !(this.isStored && (this.slot.isKnown?.() ?? true));
     const { draft, place } = joinBox(isMissing ? {} : was, theirs, mine as Fields);
@@ -63,7 +64,9 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
     if (!this.isStored) return mine;
     this.isBehind = textOf(draft) !== textOf(mine) && !show(textOf(draft), place);
     // The box goes on from its own words until it has got the others.
-    this.was = this.isBehind ? mine : ({ ...mine, ...shared(draft) } as T);
-    return this.isBehind ? null : this.was;
+    // A box that still shows its message keeps the name that one went by.
+    const { id = mine.id } = hasLeft(was, theirs) ? mine : draft;
+    this.was = { ...mine, ...(this.isBehind ? { id } : shared(draft)) } as T;
+    return this.was;
   }
 }

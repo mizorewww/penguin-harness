@@ -323,7 +323,8 @@ export function useTypeAhead(
       const typing = document.activeElement === from;
       const { message, files, draft: typedAhead } = alongWith.get(from)!;
       held.delete(sessionId);
-      // Before its words come into the box, and before one of them is sent.
+      // Before its words come into the box, and before one of them is sent. The page has read its
+      // skills by now, or its next save would store the draft without them.
       if (typedAhead) draft.current.takeOver?.(typedAhead);
       const hasWords = Boolean(message) || from.value !== "";
       // The words join the box's own draft at the caret. What was typed at home is that draft: it

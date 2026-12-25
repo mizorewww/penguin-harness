@@ -6,6 +6,8 @@
  * - Given a draft parked while its message was on its way, and a new one that begins with the same
  *   words, the message leaves the parked one; the new one stays whole.
  * - Given another window has written the new-chat slot since, nothing in it changes.
+ * - Given letters typed into the middle of the message on its way, where the caret stood, only they
+ *   are left of it; with any of its own words gone, nobody can say which are new, and all stay.
  * - Given text written after the message, it stays, unless it goes along to the conversation.
  * - Given a message sent into a conversation, it has arrived when the transcript holds its words
  *   and is newer than what was there when it was sent, or when they wait for the run; the same
@@ -40,6 +42,7 @@ import {
   sendUnderWay,
   sendingMark,
   takeSentFromDraft,
+  textAfterSend,
   whereArrived,
   whereUnsent,
 } from "@prismshadow/penguin-library-session/web/chat/sent-draft";
@@ -106,6 +109,20 @@ describe("the draft a message is leaving", () => {
     write("from window two\nfix and more", true);
     expect(take("fix and more")).toBe(true);
     expect(slot()).toEqual({ id: expect.any(String), text: "from window two" });
+  });
+});
+
+describe("the box a message is leaving", () => {
+  it.each([
+    ["nothing", "before new after", "before new after", ""],
+    ["behind it", "before new after", "before new after and on", "and on"],
+    ["right behind it", "before new after", "before new afterand on", "and on"],
+    ["in its middle", "before new after", "before new and on after", "and on"],
+    ["in its middle, in Chinese", "今天潮汐", "今天看潮汐", "看"],
+    ["over a word of it", "before new after", "before on after", "before on after"],
+    ["over all of it", "before new after", "quite another", "quite another"],
+  ])("keeps what was typed since: %s", (_name, text, box, left) => {
+    expect(textAfterSend(box, { sentAt: `never ${box}`, text })).toBe(left);
   });
 });
 

@@ -33,8 +33,9 @@ import type {
   DraftsChanged,
   UserDraftsStore,
 } from "@prismshadow/penguin-library-auth";
+import { idAfter } from "./drafts.js";
 import type { DraftAt, DraftSave, DraftSaved, DraftSend, DraftState } from "./drafts.js";
-import { behindMessage, joinText, joinUnknown } from "./join-text.js";
+import { joinUnknown, withoutMessage } from "./join-text.js";
 import {
   DRAFTS_MAX_COUNT,
   DRAFTS_MAX_TOTAL_CHARS,
@@ -60,7 +61,7 @@ interface Try {
   number: number;
   messages?: Message[];
 }
-/** A message by its save. */
+/** A message by the name its page gave it. */
 interface Message {
   name: string;
   /** Until it is accepted: its words, and the id of the draft they were written in. */
@@ -114,7 +115,8 @@ function restOf(key: string, value: unknown, text: string): unknown {
   // Another draft from here on: the same message, sent again, is a second one (`messageKey`).
   const { skills: _s, steeringSkills: _t, goal: _g, handoffAgentId: _h, ...left } = box;
   const { switchModelRef: _m, ...rest } = left;
-  return withBox(key, value, { ...rest, ...kept, id: newName(), text });
+  const id = typeof box.id === "string" ? idAfter(box.id) : newName();
+  return withBox(key, value, { ...rest, ...kept, id, text });
 }
 
 const triesOf = ({ triesJson }: DraftStateRow): Tries => {
@@ -231,18 +233,18 @@ class AccountDrafts {
     // Taken before, and the answer got lost.
     if (last?.name === name) return answer(row!, last.number === row!.number);
     // Its message went ahead of it, and it must not bring the words after that.
-    if (last?.messages?.some((one) => one.name === name && one.text === undefined))
+    if (last?.messages?.some((one) => one.name === message?.name && one.text === undefined))
       return answer(row!, false);
     const isKnown = row === null || (at?.chain === row.chain && at.number === row.number);
     if (!isKnown) return answer(row, false);
     const words =
-      message === undefined ? {} : { message: { name, text: message, id: boxOf(key, draft).id } };
+      message === undefined ? {} : { message: { ...message, id: boxOf(key, draft).id } };
     return answer(this.put(key, draft, now, { browser, name, ...words }), true);
   }
 
   /**
-   * Takes an accepted message out of the draft it was written in, which its page saved before it
-   * sent it. What was written into that one since stays. The same message comes again when its
+   * Takes an accepted message out of the draft it was written in, which its page saves while it
+   * sends it. What was written into that one since stays. The same message comes again when its
    * answer got lost, and leaves only once.
    */
   sent({ key, browser, try: name }: DraftSend): void {
@@ -252,10 +254,8 @@ class AccountDrafts {
     if (message !== undefined && message.text === undefined) return;
     // Another draft can say the same words again, and is none of the message's business.
     const isThere = message !== undefined && message.id === boxOf(key, now.value).id;
-    const rest = (text: string) =>
-      joinText(message!.text!, behindMessage(text, message!.text!), "");
     const value = isThere
-      ? restOf(key, now.value, rest(textOf(key, now.value)).text.trim())
+      ? restOf(key, now.value, withoutMessage(textOf(key, now.value), message.text!).text.trim())
       : now.value;
     // The state counts up in any case. Is the save not here yet, the page takes the words out, and
     // what it saved before must not bring them back.

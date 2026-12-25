@@ -21,7 +21,8 @@
 // Top-of-file leaf bindings read at module evaluation time by moved session modules:
 export * from "./lib/account-sync/cache";
 export { BoxDraft, type ShowText } from "./lib/account-sync/box-draft";
-export { joinText } from "@prismshadow/penguin-server/api";
+export { joinText, withoutMessage } from "@prismshadow/penguin-server/api";
+export { nextId } from "./lib/account-sync/join-drafts";
 export type { Leaving } from "./lib/account-sync/draft-sync";
 export { documentGrammar, renderDocumentFence } from "./lib/document-grammar";
 export { A2uiActionsProvider, type A2uiActions } from "./reply-cards/actions";

@@ -194,7 +194,6 @@ export function useSessionDraft(sessionId: string | null): {
     const both = box.current.save(kept(mine), show);
     if (box.current.isStored) unstored.delete(key);
     else unstored.add(key);
-    if (both === null) return;
     // What is left of a message sent elsewhere is another draft.
     idRef.current = both.id ?? newDraftId();
     textRef.current = both.text ?? "";

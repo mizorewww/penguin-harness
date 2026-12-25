@@ -1332,15 +1332,17 @@ export type {
   DraftsResponse,
 } from "@prismshadow/penguin-library-workspace/drafts";
 export {
-  behindMessage,
+  holdsMessage,
   joinText,
   joinUnknown,
+  withoutMessage,
 } from "@prismshadow/penguin-library-workspace/join-text";
 export type { JoinedText, Place } from "@prismshadow/penguin-library-workspace/join-text";
 export {
   DRAFTS_PATCH_MAX_ENTRIES,
   DRAFT_KINDS,
   DRAFT_VALUE_MAX_CHARS,
+  idAfter,
 } from "@prismshadow/penguin-library-workspace/drafts";
 
 /**
