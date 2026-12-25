@@ -1,0 +1,59 @@
+name: Browser specs once
+on:
+  push:
+    branches: ["build/specs-sidebar-list-393f7fd17d-115033"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  e2e:
+    if: github.repository == 'mizorewww/penguin-harness'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"shard": 1, "browsers": "chromium", "args": "e2e/subagent.spec.mjs --grep=retain --repeat-each=5 --retries=0"}]
+    env:
+      PENGUIN_BUILD_JS_ONLY: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          build: "@prismshadow/penguin-server...,./plugins/**"
+          reuse: ${{ github.token }}
+          keep: ${{ matrix.shard == 1 }}
+          alongside: bash scripts/install-playwright-browsers.sh @prismshadow/penguin-web ${{ matrix.browsers }}
+      - name: Build the Web App for production
+        id: web
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! node scripts/ci-built.mjs take web; then
+            pnpm --filter @prismshadow/penguin-web build
+            if [ "${{ matrix.shard }}" = 1 ]; then node scripts/ci-built.mjs pack web || true; fi
+          fi
+      - if: steps.web.outputs.name != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.web.outputs.name }}
+          path: ${{ steps.web.outputs.file }}
+          compression-level: 0
+          retention-days: 3
+      - name: Specs
+        env:
+          SKIP_BUILD: "1"
+        run: xvfb-run --auto-servernum pnpm --filter @prismshadow/penguin-web test:e2e ${{ matrix.args }}
+      - name: Pictures, traces and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: specs-${{ matrix.shard }}
+          path: |
+            packages/web/test-results/
+            packages/web/e2e-logs/
+          if-no-files-found: ignore
+          retention-days: 2
