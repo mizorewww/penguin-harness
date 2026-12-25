@@ -12,6 +12,8 @@
  *   message does not replace those words.
  * - Given a message that reached the account before the save that was made with it, none of its words
  *   come back.
+ * - Given an answer that comes when a later one has settled its save, the next draft is saved.
+ * - Given a save that is simply taken, no page is told to read what is cached again.
  * - Given a box that was emptied and begun anew beside another's line, the draft keeps its name, or
  *   that line would stand in it twice.
  * - Given a message has left on the account and in the page, each for itself, both give what is left
@@ -56,7 +58,7 @@ import {
 } from "@prismshadow/penguin-library-session/web/chat/sent-draft";
 import { BoxDraft } from "../src/lib/account-sync/box-draft";
 import { joinDraft } from "../src/lib/account-sync/join-drafts";
-import { syncedStorage } from "../src/lib/account-sync/cache";
+import { subscribeAccountApplied, syncedStorage } from "../src/lib/account-sync/cache";
 import {
   DRAFT_FLUSH_MS,
   draftsImportedKey,
@@ -291,6 +293,55 @@ describe("the drafts of a browser and the account's", () => {
     const mine = { id: "b", text: "typed" };
     expect(joinDraft(KEY, was, theirs, mine)).toEqual({ id: "a", text: "from the phone\ntyped" });
     expect(joinDraft(KEY, was, was, mine)).toEqual(mine);
+  });
+
+  it("tells the pages only of what has changed here", async () => {
+    await reload();
+    const told = vi.fn();
+    const stop = subscribeAccountApplied(told);
+    type("hello");
+    await flushAccountSync();
+    await vi.advanceTimersByTimeAsync(DRAFT_FLUSH_MS);
+    expect(told).not.toHaveBeenCalled();
+    const { states } = account.read("ann", { browser: "phone" }) as {
+      states: Record<string, object>;
+    };
+    const save = { key: KEY, draft: { text: "hello\nthere" }, at: states[KEY], try: "p" };
+    account.patch("ann", { browser: "phone", saves: [save] } as never);
+    type("hello again");
+    await flushAccountSync();
+    expect(told).toHaveBeenCalled();
+    stop();
+  });
+
+  it("goes on saving after an answer that nobody waited for any more", async () => {
+    await reload();
+    type("hello");
+    await flushAccountSync();
+    let arrive = () => {};
+    before = (req) => {
+      if (req.method !== "PATCH") return undefined;
+      before = () => undefined;
+      return new Promise((resolve) => (arrive = () => resolve(answer(req))));
+    };
+    const leaving = leaveDraft(CACHE, "hello");
+    const { browser = "", try: name = "" } = Object.fromEntries(new URLSearchParams(leaving.query));
+    account.sent("ann", { key: KEY, browser, try: name });
+    // Another window of the browser has read by now that the message has gone, and let go of it.
+    const { drafts, states } = account.read("ann", { browser }) as unknown as Record<
+      string,
+      Record<string, object>
+    >;
+    const seen = { at: states![KEY], was: drafts![KEY] ?? null };
+    store.setItem(`penguin.draftSeen.ann.${KEY}`, JSON.stringify(seen));
+    store.removeItem(CACHE);
+    arrive();
+    await vi.advanceTimersByTimeAsync(0);
+    leaving.end();
+    type("the next one");
+    await flushAccountSync();
+    await vi.advanceTimersByTimeAsync(DRAFT_FLUSH_MS);
+    expect(held()).toMatchObject({ [KEY]: { text: "the next one" } });
   });
 
   it("names what a message left as the account does", async () => {

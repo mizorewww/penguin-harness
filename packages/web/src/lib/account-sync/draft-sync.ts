@@ -152,7 +152,19 @@ export class DraftSync {
   /** `isSent`: the message on its way out of it was accepted, and `draft` has its words no more. */
   private cache(key: string, draft: unknown, isSent = false): void {
     const { cacheKey, entryId } = placeOf(key, this.userId)!;
-    rawSet(cacheKey, withDraft(rawGet(cacheKey), draft, { entryId, isSent }));
+    const [was, now] = [rawGet(cacheKey), withDraft(rawGet(cacheKey), draft, { entryId, isSent })];
+    if (was === now) return;
+    rawSet(cacheKey, now);
+    this.isChanged = true;
+  }
+
+  /** Something cached was changed from here since the pages were told. */
+  private isChanged = false;
+  /** Tells the pages. Most answers change nothing, and drawing the drafts anew costs a reply's start. */
+  private tell(): void {
+    if (!this.isChanged) return;
+    this.isChanged = false;
+    noteAccountApplied();
   }
 
   private isEdited(key: string, seen: Seen | null): boolean {
@@ -397,7 +409,7 @@ export class DraftSync {
       if (this.saving !== null) this.behind.set(key, state);
       else this.take(key, drafts[key] ?? null, state);
     }
-    noteAccountApplied();
+    this.tell();
     if (this.hasEdits) this.saveSoon(0);
   }
 
@@ -483,7 +495,7 @@ export class DraftSync {
       this.refusals.set(key, refusals);
       if (refusals >= REFUSALS_MAX) this.edited.delete(key);
     }
-    noteAccountApplied();
+    this.tell();
   }
 
   private keyOf(cacheKey: string, entryId?: string): string {
@@ -533,7 +545,7 @@ export class DraftSync {
         const answer = saved[key];
         if (answer === undefined || answer.isTaken || this.isStopped) return;
         this.take(key, answer.draft ?? null, answer.state, save.try);
-        noteAccountApplied();
+        this.tell();
       }
     };
     void this.alone(work).catch(() => {});
@@ -552,7 +564,7 @@ export class DraftSync {
           // The account may have it as sent: the words are another draft now, and stay.
           const box = { ...fieldsOf(boxOf(key, cached)), id: randomHex(16) };
           this.cache(key, isParked(key) ? { ...fieldsOf(cached), draft: box } : box);
-          noteAccountApplied();
+          this.tell();
         }
         this.edited.add(key);
         this.saveSoon(0);
