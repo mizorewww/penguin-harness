@@ -13,6 +13,8 @@
  *
  * Known, and not played in a hurry: New chat parks a draft on one device, and within that second the
  * other one, which still shows it in New chat's box, sends it. Then it is sent, and parked as well.
+ * And on a slow line a message can get there before its draft's save does: parked on another device in
+ * that second, it is sent and parked as well.
  *
  * `DRAFT_DAYS=60` plays so many of each; `DRAFT_DAY=<seed>` tells one act by act.
  */

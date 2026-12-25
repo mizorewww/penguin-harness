@@ -82,8 +82,12 @@ export function useChannelDraft(
     const cached = key === null ? {} : loadDraft(key);
     const initial = cached.text ?? "";
     const write = (draft: Pick<DraftCache, "id" | "text">) => storeChannelDraft(key!, draft);
+    // Back while its message is on the way, this box shows those words, and lets go of them with it.
+    const out = key === null || cached.id === undefined ? undefined : messageOut(key, cached.id);
+    const sending = out === undefined ? {} : { sending: { text: out } };
     return {
       initial,
+      sending,
       /** Names the draft: a message goes with the one it was written in. */
       id: cached.id ?? randomHex(16),
       text: initial,
@@ -94,7 +98,7 @@ export function useChannelDraft(
           ? null
           : new BoxDraft(
               { read: () => storedDraft(key), write },
-              { ...(cached.id === undefined ? {} : { id: cached.id }), text: initial },
+              { ...(cached.id === undefined ? {} : { id: cached.id }), text: initial, ...sending },
             ),
     };
   }, [key]);
@@ -106,8 +110,10 @@ export function useChannelDraft(
   const persistNow = useCallback(() => {
     cancelPending();
     const show: ShowText = (text, place) => own.show?.(text, place) === true;
-    const both = own.box?.save({ id: own.id, text: own.text }, show);
-    if (both) [own.id, own.text] = [both.id ?? own.id, both.text ?? ""];
+    const both = own.box?.save({ id: own.id, text: own.text, ...own.sending }, show);
+    if (both === undefined) return;
+    if (both.id !== own.id) own.sending = {};
+    [own.id, own.text] = [both.id ?? own.id, both.text ?? ""];
   }, [cancelPending, own]);
 
   // Another channel, or leaving: the old channel's pending edit is written.

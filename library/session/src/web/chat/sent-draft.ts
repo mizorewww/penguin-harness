@@ -109,9 +109,15 @@ const isOver = (sent: string, text: string, editedAt: number): boolean =>
 function typedInto(sent: string, text: string): string | null {
   let start = 0;
   while (start < sent.length && sent[start] === text[start]) start += 1;
-  const rest = sent.length - start;
-  if (start === 0 || text.length <= sent.length || !text.endsWith(sent.slice(start))) return null;
-  return text.slice(start, text.length - rest);
+  const length = text.length - sent.length;
+  if (start === 0 || length <= 0 || !text.endsWith(sent.slice(start))) return null;
+  // Letters that begin like what follows them can have gone in further to the left as well: "and" in
+  // front of "after". People type between two words.
+  let at = start;
+  const isBetween = () => at === 0 || /\s/.test(sent.slice(at - 1, at + 1));
+  while (at > 0 && !isBetween() && text.endsWith(sent.slice(at - 1))) at -= 1;
+  if (!isBetween()) at = start;
+  return text.slice(at, at + length);
 }
 
 /** The message `first` goes out once more, as `again`: words changed since then stay changed. */

@@ -62,8 +62,9 @@ const isGone = (stored: unknown, mark: unknown): boolean => {
 export const nextId = (id: unknown): string =>
   typeof id === "string" ? idAfter(id) : randomHex(16);
 
+/** Whether `mine` was begun since, and is not `was` or what a message left of it. */
 const isAnother = (was: Fields, mine: Fields): boolean =>
-  was.id !== undefined && mine.id !== undefined && mine.id !== was.id;
+  was.id !== undefined && mine.id !== undefined && ![was.id, nextId(was.id)].includes(mine.id);
 
 /** Whether the message that was going out of `was` has left `theirs`, in which another one can have written. */
 export function hasLeft({ id, sending }: Fields, theirs: Fields): boolean {
@@ -97,7 +98,8 @@ function joinWords(was: Fields | undefined, theirs: Fields, mine: Fields): Joine
  * Words without an id would be compared with a message that has gone.
  */
 function idOf(was: Fields, theirs: Fields, mine: Fields, text: string): unknown {
-  if (isSame(theirs.id, was.id)) return mine.id;
+  // An emptied box has begun nothing yet: what others wrote there is still their draft.
+  if (isSame(theirs.id, was.id)) return textOf(mine) === "" && text !== "" ? theirs.id : mine.id;
   if (theirs.id !== undefined || text === "") return theirs.id;
   const isNew = isAnother(was, mine) || textOf(was) === "";
   return (isNew ? mine.id : undefined) ?? nextId(was.id);
@@ -132,6 +134,8 @@ export function joinBox(
       joined.sending = theirs.sending;
       continue;
     }
+    // Its message has left, or somebody deleted it: a mark alone would be written again and again.
+    if (name === "sending" && text === "" && textOf(value) !== "") continue;
     if (value !== undefined && !(Array.isArray(value) && value.length === 0)) joined[name] = value;
   }
   return { draft: joined, place };

@@ -3,7 +3,8 @@
  * someone may be typing in it (account-sync/box-draft.ts decides which words).
  *
  * A BOX SOMEBODY IS TYPING IN IS NOT CHANGED: the words wait until it has been quiet for a while, or
- * was left. So it only ever sends what its own person wrote or could read. They also wait while an
+ * was left. So it only ever sends what its own person wrote or could read. Words of a message that
+ * has gone leave it at once, or they would be sent again. The others also wait while an
  * input method composes, whose text a change would break off, and while a message leaves the box.
  * With them the box begins a new undo history.
  */
@@ -21,6 +22,9 @@ export interface OutsideWords {
   /** The box can take words in again: it may have refused some. */
   retry: () => void;
 }
+
+/** Whether `next` is what `text` ends with, to the last space: only what stood in front of it goes. */
+export const onlyTakesAway = (text: string, next: string): boolean => text.endsWith(next);
 
 export function useOutsideWords(
   words: OutsideWords | undefined,
@@ -49,7 +53,8 @@ export function useOutsideWords(
   const take = useCallback<ShowText>(
     (next, place) => {
       const el = field.current;
-      if (el === null || composing.current || typing.current !== null) return false;
+      if (el === null || composing.current) return false;
+      if (typing.current !== null && !onlyTakesAway(el.value, next)) return false;
       if (latest.current.leaving || !latest.current.canShow(next)) return false;
       replaceText(el, next, place);
       latest.current.show(next);

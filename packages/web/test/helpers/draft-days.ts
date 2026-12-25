@@ -136,6 +136,7 @@ export async function buildPage(): Promise<Page> {
         export * from "${sync}/sync.ts";
         export * from "${sync}/cache.ts";
         export { BoxDraft } from "${sync}/box-draft.ts";
+        export { onlyTakesAway } from "${at("packages/web/src/lib/use-outside-words.ts")}";
         export { randomHex } from "@prismshadow/penguin-web/internal";
         export { HeldDraft } from "${chat}/session-box-draft.ts";
         export { useSessionDraft } from "${chat}/use-session-draft.ts";
@@ -266,6 +267,7 @@ export async function day(
 
   // Time: everything waits in one list, and nothing else makes it pass.
   let now = 1.8e12;
+  let saves = 0;
   let count = 0;
   const due: { time: number; id: number; run: () => void }[] = [];
   const after = (ms: number, run: () => void) => {
@@ -323,6 +325,10 @@ export async function day(
   let isAway = false;
   let isSlow = false;
   const taken = new Set<string>();
+  /** What each save said the first time: under its name the account knows those words alone. */
+  const named = new Map<string, string>();
+  /** What no day may show, whatever became of the words. */
+  const wrong = new Set<string>();
   const serve = (what: string, body: Record<string, unknown>): unknown => {
     if (what === "SENT")
       return { keptMs: 1, ...(taken.has(String(body.key)) ? { taken: {} } : {}) };
@@ -330,7 +336,15 @@ export async function day(
     const answer = isRead
       ? account.read("u", body as { browser: string })
       : account.patch("u", body);
-    if (!isRead) say("  account", JSON.stringify(body.saves), "->", JSON.stringify(answer));
+    if (!isRead) {
+      saves += 1;
+      for (const { try: name, ...save } of body.saves as { try: string }[]) {
+        const now = JSON.stringify(save);
+        if ((named.get(name) ?? now) !== now) wrong.add(`the save ${name} is another one now`);
+        named.set(name, now);
+      }
+      say("  account", JSON.stringify(body.saves), "->", JSON.stringify(answer));
+    }
     return JSON.parse(JSON.stringify(answer));
   };
 
@@ -483,9 +497,9 @@ export async function day(
           one.timer = null;
           const mine = { id: one.id, text: one.text, workspace: "", ...model };
           const marked = { ...mine, ...(one.mark === null ? {} : { sending: one.mark }) };
-          const both = box.save(marked, (_text: string, place: (at: number) => number) => {
+          const both = box.save(marked, (text: string, place: (at: number) => number) => {
             // Nothing comes in while somebody types or a message is on its way out.
-            if (one.mark !== null || isTyping()) return false;
+            if (one.mark !== null || !canShow(text)) return false;
             one.caret = place(one.caret);
             return true;
           });
@@ -516,7 +530,9 @@ export async function day(
     /** A page that finds a mark asks the server for the message (`whereArrived`). */
     const ask = (one: View) => {
       const { mark } = one;
-      if (mark === null || underWay.has(mark.key ?? mark.sentAt)) return;
+      if (mark === null || view !== one || !self.isUp) return;
+      // Sent from this page a moment ago, by the box before this one: it waits for the answer.
+      if (underWay.has(mark.key ?? mark.sentAt)) return void after(50, () => ask(one));
       after(40, () => {
         if (!self.isUp || view !== one || one.mark !== mark) return;
         if (isAway) return void after(500, () => ask(one));
@@ -567,7 +583,7 @@ export async function day(
         if (view !== page) return;
         hook = app.mountHook(() => app.useSessionDraft(sessionId));
         hook!.now.outside.attach((text: string, place: (at: number) => number) => {
-          if (page.put === hold || isTyping()) return false;
+          if (page.put === hold || !canShow(text)) return false;
           [page.text, page.caret] = [text, place(page.caret)];
           return true;
         });
@@ -672,10 +688,12 @@ export async function day(
       leaving.end();
     };
 
-    let typedAt = -Infinity;
-    const isTyping = () => now - typedAt < QUIET_MS;
+    /** When somebody typed last in the box on screen. */
+    const typedAt = new WeakMap<View, number>();
+    const isTyping = () => now - (typedAt.get(view) ?? -Infinity) < QUIET_MS;
+    const canShow = (text: string) => !isTyping() || app.onlyTakesAway(view.text, text);
     const type = () => {
-      typedAt = now;
+      typedAt.set(view, now);
       after(QUIET_MS, () => self.isUp && !isTyping() && view.retry());
       if (view.put !== undefined) return view.put(view.text);
       if (view.timer !== null) cancel(view.timer);
@@ -788,6 +806,8 @@ export async function day(
     const back = [...gone].filter((word) => there.includes(word));
     const twice = there.filter((word, i) => there.indexOf(word) !== i);
     const pieces = there.filter((word) => !live.has(word) && !gone.has(word));
+    if (isEndless()) wrong.add(`${saves} saves`);
+    lost.push(...wrong);
     const all = mayRepeat ? { lost } : { lost, back, twice, pieces };
     return Object.values(all).some((some) => some.length > 0)
       ? { lost, back, twice, pieces }
@@ -808,6 +828,8 @@ export async function day(
   const written = (name: string): string => (seed % 4 < 2 ? name : sentence(name));
   let here = 0;
   const done: string[] = [];
+  /** More saves than anybody can type: two sides that set each other right for ever. */
+  const isEndless = () => saves > 400 + acts * 100;
   await pass(3_000);
   for (let i = 0; i < acts; i += 1) {
     const one = devices[here]!;

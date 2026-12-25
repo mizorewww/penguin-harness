@@ -8,6 +8,10 @@
  *   an earlier version had yet to save is joined to it, however late the account can be read.
  * - Given a message that was accepted while the save of its draft was still on its way, its words do
  *   not come back when that save comes and the page is loaded again; what was typed since stays.
+ * - Given another device wrote into a draft while a message was leaving it, the save made for the
+ *   message does not replace those words.
+ * - Given a message has left on the account and in the page, each for itself, both give what is left
+ *   the same id.
  * - Given words typed right behind a message, without a space, none of its last word stays with
  *   them, and nothing of them where the page has taken them along.
  * - Given a message too large for a draft of the account, and its page gone before the answer, the
@@ -35,11 +39,11 @@
  * - What is written in the place of a draft that went is not compared with it, also when the answer
  *   about that one comes late: words are never stored without an id.
  * - One that went with its conversation leaves the box its words.
- * - A draft that was sent elsewhere leaves the box; one the browser has no room for costs it nothing.
+ * - A draft that was sent elsewhere leaves the box, but for a line changed since; one the browser has no room for costs it nothing.
  */
 import { accountDrafts } from "@prismshadow/penguin-library-workspace/account-drafts";
 import type { DraftRows, UserDraftsStore } from "@prismshadow/penguin-library-auth";
-import type { DraftsPatchRequest } from "@prismshadow/penguin-server/api";
+import { idAfter, type DraftsPatchRequest } from "@prismshadow/penguin-server/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   sendUnderWay,
@@ -227,6 +231,50 @@ describe("the drafts of a browser and the account's", () => {
     expect(texts).toHaveLength(isAccepted ? 0 : 2);
   });
 
+  it("does not replace the words of another device with a save begun before they were known", async () => {
+    await reload();
+    type("one");
+    await flushAccountSync();
+    const { states } = account.read("ann", { browser: "phone" }) as {
+      states: Record<string, object>;
+    };
+    const save = { key: KEY, draft: { text: "one\nfrom the phone" }, at: states[KEY], try: "p" };
+    account.patch("ann", { browser: "phone", saves: [save] } as never);
+    // The save of the next letters has gone out as the message is sent, and is refused for the phone's.
+    let release = () => {};
+    before = (req) => {
+      if (req.method !== "PATCH") return undefined;
+      before = () => undefined;
+      return new Promise((resolve) => (release = () => resolve(answer(req))));
+    };
+    type("one more");
+    const saved = flushAccountSync();
+    await vi.advanceTimersByTimeAsync(0);
+    const leaving = leaveDraft(CACHE, "one more");
+    release();
+    const query = new URLSearchParams(await leaving.saved);
+    expect(held()).toMatchObject({ [KEY]: { text: "one more\nfrom the phone" } });
+    account.sent("ann", { key: KEY, browser: query.get("browser")!, try: query.get("try")! });
+    leaving.end();
+    await saved;
+    expect(held()).toMatchObject({ [KEY]: { text: "from the phone" } });
+  });
+
+  it("names what a message left as the account does", async () => {
+    await reload();
+    const write = (text: string) =>
+      syncedStorage.setItem(CACHE, JSON.stringify({ id: "one", text }));
+    write("fix");
+    const query = new URLSearchParams(await leaveDraft(CACHE, "fix").saved);
+    write("fix\nand more");
+    await reload();
+    account.sent("ann", { key: KEY, browser: query.get("browser")!, try: query.get("try")! });
+    const { [KEY]: left } = held() as Record<string, { id: string; text: string }>;
+    expect(left).toEqual({ id: idAfter("one"), text: "and more" });
+    await reload();
+    expect(cached()).toEqual(left);
+  });
+
   it("keeps the mark of a message in this browser, without the words that are gone", async () => {
     await reload();
     const mark = { isHere: true, sentAt: "2026-12-24", text: "fix", to: "s1" };
@@ -389,20 +437,22 @@ describe("a box and the draft stored for it", () => {
     const one = box("hello");
     stored = '{"id":"a","text":"hello\\nfrom elsewhere"}';
     canShow = false;
-    expect(one.save({ id: "a", text: "hello world" }, show)).toBeNull();
+    expect(one.save({ id: "a", text: "hello world" }, show).text).toBe("hello world");
     expect(text()).toBe("hello world\nfrom elsewhere");
     expect(one.isBehind).toBe(true);
     canShow = true;
-    expect(one.save({ id: "a", text: "hello world on" }, show)?.text).toBe(shown);
+    expect(one.save({ id: "a", text: "hello world on" }, show).text).toBe(shown);
     expect(shown).toBe("hello world on\nfrom elsewhere");
     expect(text()).toBe(shown);
   });
 
-  it("empties with a draft that was sent elsewhere, and keeps what was typed since", () => {
+  it("empties with a draft that was sent elsewhere, but for a line changed since", () => {
     const one = box("hello");
     stored = null;
-    expect(one.save({ id: "a", text: "hello and more" }, show)?.text).toBe("and more");
+    expect(one.save({ id: "a", text: "hello\nand more" }, show).text).toBe("and more");
     expect(text()).toBe("and more");
+    stored = null;
+    expect(one.save({ id: "a", text: "and more words" }, show).text).toBe("and more words");
   });
 
   it("keeps the words that the next draft has in common with the one that went", () => {
@@ -429,9 +479,9 @@ describe("a box and the draft stored for it", () => {
   it("names what is left in a box whose message another window sent", () => {
     const one = box("fix the bug");
     stored = null;
-    const left = one.save({ id: "a", text: "fix the bug and more" }, show);
+    const left = one.save({ id: "a", text: "fix the bug\nand more" }, show);
     expect(left).toMatchObject({ id: expect.any(String), text: "and more" });
-    expect(left!.id).not.toBe("a");
+    expect(left.id).not.toBe("a");
   });
 
   it.each([

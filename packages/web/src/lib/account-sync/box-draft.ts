@@ -52,8 +52,9 @@ export class BoxDraft<T extends { id?: string; text?: string }> {
   save(mine: T, show: ShowText): T {
     const found = this.slot.read();
     const theirs = fieldsOf(JSON.parse(found ?? "null"));
-    // With no draft there, this box's options are nobody else's to have changed.
-    const was = found === null ? shared(this.was as Fields) : (this.was as Fields);
+    // With no draft there, this box's options are nobody else's to have changed. Its message has left.
+    const { sending } = this.was as Fields;
+    const was = found === null ? { ...shared(this.was as Fields), sending } : (this.was as Fields);
     // It never got into the cache, or went with its conversation: nobody took its words away there.
     const isMissing = found === null && !(this.isStored && (this.slot.isKnown?.() ?? true));
     const { draft, place } = joinBox(isMissing ? {} : was, theirs, mine as Fields);

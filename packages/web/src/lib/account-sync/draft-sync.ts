@@ -46,6 +46,8 @@ export interface PostedTo {
 /** A save without an answer. */
 interface Try {
   name: string;
+  /** The state it was begun at; absent in one of an earlier build. */
+  at?: DraftAt | null;
   draft: unknown;
   /** The words of the message that goes out of it. */
   message?: string;
@@ -408,11 +410,12 @@ export class DraftSync {
   /** A new save of the draft as it is now; the one without an answer stands beside it. */
   private begin(key: string, name = randomHex(16), message?: string): void {
     const { try: last, ...seen }: Seen = this.seen(key) ?? { at: null };
+    const { at } = seen;
     const { earlier = [], ...before } = last ?? { name };
     const all = "draft" in before && before.name !== name ? [before, ...earlier] : earlier;
     const words = message === undefined ? {} : { message };
     const others = all.length === 0 ? {} : { earlier: all.slice(0, EARLIER_MAX) };
-    this.see(key, { ...seen, try: { name, draft: this.cached(key), ...words, ...others } });
+    this.see(key, { ...seen, try: { name, at, draft: this.cached(key), ...words, ...others } });
   }
 
   /** The save that has no answer yet, or a new one; null for a draft that stays in this browser. */
@@ -422,8 +425,9 @@ export class DraftSync {
       if (isTooLarge(this.cached(key))) return null;
       this.begin(key);
     }
-    const { at, try: next } = this.seen(key)!;
-    const { name, draft, message } = next!;
+    const { at: seenAt, try: next } = this.seen(key)!;
+    // Begun before the account's last answer, it does not know those words, and must not replace them.
+    const { name, draft, message, at = seenAt } = next!;
     return { key, draft, at, try: name, ...(message === undefined ? {} : { message }) };
   }
 
@@ -513,7 +517,8 @@ export class DraftSync {
     // Another window can have sent this save, or got its answer. One that was begun never changes its
     // words: the account knows it by its name, and would take the later ones for those it has.
     const beginAgain = () => {
-      if (this.seen(key)?.try?.name === name) return;
+      const { at, try: last } = this.seen(key)!;
+      if (last?.name === name && isSame(last.at, at)) return;
       const before = name;
       name = randomHex(16);
       this.rename(key, before, name);
