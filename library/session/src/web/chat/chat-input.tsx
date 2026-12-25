@@ -303,6 +303,7 @@ import { isStopAction, midRunAction } from "./composer-send";
 import { composerNotice } from "./composer-notice";
 import { focusAfterSend, useComposerAutoFocus } from "./composer-autofocus";
 import { useTypeAhead } from "./type-ahead";
+import type { HeldDraft } from "./session-box-draft";
 import { RefusedHandoffDetails, RefusedHandoffNotice } from "./refused-handoff-notice";
 import { useImagesRead } from "../images-read";
 import { FileDropZone } from "./drop-zone";
@@ -1084,6 +1085,7 @@ export function ChatInput({
   onHandoff,
   initialText,
   outsideWords,
+  onTakeOver,
   alreadySent = null,
   onAlreadySent,
   onTextChange,
@@ -1374,6 +1376,8 @@ export function ChatInput({
   initialText?: string | undefined;
   /** What other devices and windows write into the same draft. */
   outsideWords?: OutsideWords;
+  /** The box goes on with the draft of a stand-in, whose text it is given next (type-ahead.ts). */
+  onTakeOver?: (held: HeldDraft) => void;
   /**
    * A message still in the box that the conversation turned out to have (sent-draft.ts,
    * `arrivedHere`): it leaves, and `onAlreadySent` drops the host's stored copy.
@@ -1585,7 +1589,7 @@ export function ChatInput({
   useComposerAutoFocus(textareaRef, autoFocus === true);
   // What was typed for this conversation before its composer was on screen.
   const pageSession = usePageSession();
-  const draftRef = useRef({ isEmpty: true, send: async () => {} });
+  const draftRef = useRef({ isEmpty: true, send: async () => {}, takeOver: onTakeOver });
   useTypeAhead(
     textareaRef,
     rootRef,
@@ -2993,7 +2997,7 @@ export function ChatInput({
     }
     await sendNormal();
   };
-  draftRef.current = { isEmpty: !draftHasContent, send };
+  draftRef.current = { isEmpty: !draftHasContent, send, takeOver: onTakeOver };
 
   /**
    * Applies a history step: the recalled text goes through the normal draft path
