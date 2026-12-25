@@ -42,6 +42,18 @@ function within(box: HTMLElement, group: Element | null): number {
   return place;
 }
 
+/** The same for the rows of a group. They mostly stand in one box, whose own place is asked once. */
+function rowsWithin(rows: readonly HTMLElement[], group: Element): [HTMLElement, number][] {
+  const boxes = new Map<HTMLElement, number>();
+  return rows.map((row) => {
+    const box = row.offsetParent;
+    if (!(box instanceof HTMLElement) || box === group) return [row, row.offsetTop];
+    let place = boxes.get(box);
+    if (place === undefined) boxes.set(box, (place = within(box, group)));
+    return [row, place + row.offsetTop];
+  });
+}
+
 /** The way most of what is on screen went: the least that any of it moved. */
 export function leastMove(moves: readonly number[]): number {
   return moves.reduce((least, by) => (Math.abs(by) < Math.abs(least) ? by : least), moves[0] ?? 0);
@@ -178,7 +190,7 @@ export function holdPlace(
       let known = inside.get(group);
       if (known?.height !== height) {
         const rows = Array.from(panel.querySelectorAll<HTMLElement>(ROWS));
-        known = { height, rows: rows.map((row) => [row, within(row, group)]) };
+        known = { height, rows: rowsWithin(rows, group) };
         inside.set(group, known);
       }
       // A closing folder's rows leave as its panel shrinks.

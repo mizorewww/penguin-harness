@@ -232,6 +232,16 @@ export function passesOver(from: number, to: number, place: number): boolean {
   return Math.abs(from - place) > 2 && (from - place) * (to - place) < 0;
 }
 
+/** Each row's conversation: a row is keyed by it, so it is looked for once. */
+const ids = new WeakMap<Element, string>();
+function idOf(li: Element): string | undefined {
+  const known = ids.get(li);
+  if (known !== undefined) return known;
+  const id = li.querySelector("[data-session-id]")?.getAttribute("data-session-id");
+  if (id) ids.set(li, id);
+  return id ?? undefined;
+}
+
 // The glide each row is running, so a reorder mid-glide starts the next from where it is.
 const glides = new WeakMap<Element, Animation>();
 // What makes way for the rows that glide over it, while they do.
@@ -284,8 +294,9 @@ export class GlidingRows extends Component<GlidingRowsProps> {
   private rows(): [string, HTMLElement, number][] {
     const out: [string, HTMLElement, number][] = [];
     for (const li of Array.from(this.list.current?.children ?? [])) {
-      const id = li.querySelector("[data-session-id]")?.getAttribute("data-session-id");
-      if (id && li instanceof HTMLElement) out.push([id, li, li.getBoundingClientRect().top]);
+      if (!(li instanceof HTMLElement)) continue;
+      const id = idOf(li);
+      if (id) out.push([id, li, li.getBoundingClientRect().top]);
     }
     return out;
   }
