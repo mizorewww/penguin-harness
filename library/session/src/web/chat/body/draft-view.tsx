@@ -796,8 +796,8 @@ export function DraftView({
   useEffect(() => {
     if (storedKey === null) return undefined;
     return watchCached(storedKey, (json) => {
-      // Of a parked draft, the key holds the whole list.
-      box?.hear(draftId === undefined ? json : undefined);
+      // Of a parked draft, the key holds the whole list, and its save reads the mark.
+      if (draftId === undefined) box?.hear(json);
       // Letters typed here and not saved yet: their save joins them to what was written there.
       if (saveTimer.current === null) persistRef.current();
     });

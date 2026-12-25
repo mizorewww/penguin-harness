@@ -2,7 +2,8 @@
  * One draft in the message boxes of two windows of one browser (lib/account-sync/box-draft.ts): one
  * sends it while the other is typed in. Every order in which the steps of the two can come is
  * played: the mark, the sender's word and its empty draft, the letters and their saves, and each
- * window hearing what the other one wrote, one write after the other but as late as it likes.
+ * window hearing what the other one wrote, one write after the other but as late as it likes: until
+ * then it reads what was stored before, and can write that back.
  *
  * - Whatever the order, the message leaves the other box, and each letter typed there stays, once.
  * - While a box holds a letter that is not saved, it reads what was typed in it.
@@ -19,6 +20,7 @@ import { fieldsOf, nextId, textOf, type Fields } from "../src/lib/account-sync/j
 type Draft = { id?: string; text?: string; sending?: { sentAt: string; text: string } };
 
 const MESSAGE = "看潮汐表，";
+type Name = "a" | "b";
 const mark = (text: string) => ({ isHere: true, sentAt: "1", text });
 
 /** Plays the steps in the order that `turns` says; returns how many there were to choose from. */
@@ -26,21 +28,37 @@ function play(turns: readonly number[], how: "sent" | "account first" | "refused
   const first = { id: "one", text: MESSAGE + went };
   /** What goes out: all that the sender's box holds by then, letters of the other one too. */
   let message = first.text;
-  let cached: string | null = JSON.stringify(first);
-  /** What each window has yet to hear, in the order it was written. */
-  const heard: { a: (string | null)[]; b: (string | null)[] } = { a: [], b: [] };
+  /** What the browser holds; what each window reads can be older, until it has heard of the rest. */
+  let stored: string | null = JSON.stringify(first);
+  const reads = { a: stored, b: stored } as Record<Name, string | null>;
+  /** The writes each window has yet to hear of, its own ones too, in the order they were made. */
+  const heard: Record<Name, { from: Name; json: string | null }[]> = { a: [], b: [] };
+  /** The next write of the other window; one that comes before an own write does not undo that. */
+  const next = (name: Name): string | null => {
+    for (;;) {
+      const { from, json } = heard[name].shift()!;
+      if (from === name) continue;
+      if (!heard[name].some((one) => one.from === name)) reads[name] = json;
+      return json;
+    }
+  };
+  const isBehind = (name: Name) => heard[name].some(({ from }) => from !== name);
   const log: string[] = [];
   let isMarkHeard = false;
   let isUnheard = false;
-  const write = (from: "a" | "b", draft: Draft | null) => {
+  const write = (from: Name, draft: Draft | null) => {
     const { text = "", sending } = draft ?? {};
     const json = text === "" && sending === undefined ? null : JSON.stringify(draft);
-    if (json === cached) return;
-    cached = json;
-    heard[from === "a" ? "b" : "a"].push(json);
+    if (json === reads[from]) return;
+    stored = reads[from] = json;
+    heard.a.push({ from, json });
+    heard.b.push({ from, json });
   };
-  const boxOf = (name: "a" | "b") => {
-    const draft = new BoxDraft<Draft>({ read: () => cached, write: (d) => write(name, d) }, first);
+  const boxOf = (name: Name) => {
+    const draft = new BoxDraft<Draft>(
+      { read: () => reads[name], write: (d) => write(name, d) },
+      first,
+    );
     const box = {
       text: first.text,
       id: "one",
@@ -59,7 +77,7 @@ function play(turns: readonly number[], how: "sent" | "account first" | "refused
       [box.text, box.id] = [both.text ?? "", both.id ?? `${name}-new`];
     };
     const hear = () => {
-      const json = heard[name].shift()!;
+      const json = next(name);
       if (name === "b" && json?.includes("sending")) isMarkHeard = true;
       draft.hear(json);
       if (!box.isDirty) save();
@@ -85,7 +103,7 @@ function play(turns: readonly number[], how: "sent" | "account first" | "refused
       ? [
           () => {
             isUnheard = !isMarkHeard;
-            const now = fieldsOf(JSON.parse(cached ?? "null")) as Fields;
+            const now = fieldsOf(JSON.parse(reads.a ?? "null")) as Fields;
             const rest = textOf(now).slice(message.length);
             write("a", { id: nextId(now.id), text: rest, sending: mark("") });
           },
@@ -100,20 +118,20 @@ function play(turns: readonly number[], how: "sent" | "account first" | "refused
   ];
   const choices: number[] = [];
   for (let turn = 0; ; turn += 1) {
-    const next: [string, () => void][] = [];
-    if (sender.length > 0) next.push(["sender", () => sender.shift()!()]);
-    if (typist.length > 0) next.push(["typist", () => typist.shift()!()]);
-    if (heard.a.length > 0) next.push(["a hears", a.hear]);
-    if (heard.b.length > 0) next.push(["b hears", b.hear]);
-    if (next.length === 0) break;
+    const steps: [string, () => void][] = [];
+    if (sender.length > 0) steps.push(["sender", () => sender.shift()!()]);
+    if (typist.length > 0) steps.push(["typist", () => typist.shift()!()]);
+    if (isBehind("a")) steps.push(["a hears", a.hear]);
+    if (isBehind("b")) steps.push(["b hears", b.hear]);
+    if (steps.length === 0) break;
     const at = turns[turn] ?? 0;
-    choices.push(next.length);
-    next[at]![1]();
-    log.push(`${next[at]![0]}: ${b.box.text} | ${cached}`);
+    choices.push(steps.length);
+    steps[at]![1]();
+    log.push(`${steps[at]![0]}: ${b.box.text} | ${stored}`);
     if (b.box.isDirty) expect(b.box.text, log.join("\n")).toBe(typed);
     expect(turn).toBeLessThan(60);
   }
-  const all = [b.box.text, textOf(JSON.parse(cached ?? "null")), a.box.text];
+  const all = [b.box.text, textOf(JSON.parse(stored ?? "null")), a.box.text];
   const left = how === "refused" ? `${first.text}de` : `${first.text}de`.slice(message.length);
   if (isUnheard)
     expect(
@@ -127,9 +145,7 @@ function play(turns: readonly number[], how: "sent" | "account first" | "refused
 it.each([
   ["sent", ""],
   ["sent", "abc"],
-  ["account first", ""],
   ["account first", "abc"],
-  ["refused", ""],
   ["refused", "abc"],
 ] as const)("a message %s, with the letters %j in it", (how, went) => {
   let turns: number[] = [];

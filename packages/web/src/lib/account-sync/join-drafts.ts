@@ -73,15 +73,21 @@ export function hasLeft({ id, sending }: Fields, theirs: Fields): boolean {
   return theirs.id === nextId(id) || !holdsMessage(textOf(theirs), textOf(sending));
 }
 
+/** `stored`, the draft that the message of `was` went out of, without that one: it is another draft. */
+export const restOf = (was: Fields, stored: Fields): Fields => ({
+  ...stored,
+  id: nextId(was.id),
+  text: withoutMessage(textOf(stored), textOf(was.sending)).text,
+  sending: undefined,
+});
+
 /**
- * What is stored without the message that has just left `mine`, where another window can have
- * written on behind it. What stays is another draft, which tells that window that the message went.
+ * What is stored, without the message that has just left `mine`: another window can have written on
+ * behind it, and hears by the draft's new name that the message went.
  */
 function withoutSent(was: Fields, theirs: Fields, mine: Fields): Fields {
-  const message = textOf(was.sending);
-  const isGone = message !== "" && mine.sending === undefined && isAnother(was, mine);
-  if (!isGone || theirs.id !== was.id) return theirs;
-  return { ...theirs, id: nextId(was.id), text: withoutMessage(textOf(theirs), message).text };
+  const isGone = textOf(was.sending) !== "" && mine.sending === undefined && isAnother(was, mine);
+  return isGone && theirs.id === was.id ? restOf(was, theirs) : theirs;
 }
 
 /** The words of a box, by what both sides did since `was`. */
