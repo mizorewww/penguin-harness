@@ -369,8 +369,11 @@ export async function day(
     isSending: () => boolean;
     /** Whether its box can begin a conversation now. */
     isReady: () => boolean;
-    act: Record<"t" | "o" | "d" | "x" | "key", (what: string) => void> &
-      Record<"p" | "n" | "e" | "s" | "c" | "b" | "end", () => void>;
+    act: Record<"t" | "o" | "d" | "key", (what: string) => void> &
+      Record<"p" | "n" | "e" | "s" | "c" | "b" | "end", () => void> & {
+        /** The box reads `text`, by an edit that began with that selected; all, when it is left out. */
+        x: (text: string, edited?: { from: number; to: number }) => void;
+      };
     tell: (type: string, event: object) => void;
     /** `isKilled`: nothing of it gets out any more. */
     close: (isKilled: boolean) => void;
