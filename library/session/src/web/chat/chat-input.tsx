@@ -2694,15 +2694,23 @@ export function ChatInput({
   // holds for every box, and from the moment of sending on. A key that changes nothing (Backspace
   // at the start) is no `input`; words pasted over the same words are.
   const edited = useRef<Edited | undefined>(undefined);
+  /** The same for a composition, which is one edit: the browser calls its letters so far selected. */
+  const composed = useRef<Edited | undefined>(undefined);
   /** What the box read after the last edit by hand. */
   const editedText = useRef<string | null>(null);
   useEffect(() => {
     const editor = editorRef.current;
-    const onEdit = ({ type, target }: Event) => {
+    const onEdit = (event: Event) => {
       const box = textareaRef.current;
-      if (box === null || target !== box) return;
-      if (type === "beforeinput") {
-        edited.current = { from: box.selectionStart, to: box.selectionEnd };
+      if (box === null || event.target !== box) return;
+      if (event.type === "compositionend") {
+        composed.current = undefined;
+        return;
+      }
+      if (event.type === "beforeinput") {
+        const now = { from: box.selectionStart, to: box.selectionEnd };
+        const isComposing = (event as InputEvent).isComposing;
+        edited.current = isComposing ? (composed.current ??= now) : now;
         return;
       }
       editedText.current = box.value;
@@ -2710,9 +2718,11 @@ export function ChatInput({
     };
     editor?.addEventListener("beforeinput", onEdit);
     editor?.addEventListener("input", onEdit);
+    editor?.addEventListener("compositionend", onEdit);
     return () => {
       editor?.removeEventListener("beforeinput", onEdit);
       editor?.removeEventListener("input", onEdit);
+      editor?.removeEventListener("compositionend", onEdit);
     };
   }, []);
   useLayoutEffect(() => {

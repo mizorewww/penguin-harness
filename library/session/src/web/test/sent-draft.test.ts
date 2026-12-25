@@ -158,6 +158,92 @@ describe("the box a message is leaving", () => {
   });
 });
 
+describe("words changed in a message that letters were typed into", () => {
+  let sentAt = 0;
+  /** What is left of `sent` after the edits, each `[from, to, put]`. */
+  const left = (sent: string, ...edits: [number, number, string][]) => {
+    const message = { sentAt: `into ${(sentAt += 1)}`, text: sent };
+    let box = sent;
+    for (const [from, to, put] of edits) {
+      box = box.slice(0, from) + put + box.slice(to);
+      const edited = { from, to };
+      // The box notes it, and then its draft.
+      noteEdit(message, box, edited);
+      noteEdit(message, box, edited);
+    }
+    return textAfterSend(box, message);
+  };
+
+  it.each<[string, string, [number, number, string][], string]>([
+    [
+      "another word of it",
+      "please ok",
+      [
+        [7, 7, "x "],
+        [9, 11, "oh look"],
+      ],
+      "please x oh look",
+    ],
+    [
+      "the rest, in Chinese",
+      "请看日志",
+      [
+        [1, 1, "先"],
+        [2, 5, "重启后再看日志"],
+      ],
+      "请先重启后再看日志",
+    ],
+    [
+      "its end, with its own words in front",
+      "ok",
+      [
+        [0, 0, "ok x "],
+        [5, 7, "oh ok"],
+      ],
+      "ok x oh ok",
+    ],
+    [
+      "the typed letters",
+      "please ok",
+      [
+        [7, 7, "xy "],
+        [7, 9, "a"],
+      ],
+      "a ",
+    ],
+    [
+      "the last typed letter",
+      "please ok",
+      [
+        [7, 7, "xy"],
+        [9, 9, ""],
+        [8, 9, ""],
+      ],
+      "x",
+    ],
+    [
+      "all of the typed letters",
+      "please ok",
+      [
+        [7, 7, "xy"],
+        [7, 9, ""],
+      ],
+      "",
+    ],
+  ])("keeps what is new: %s", (_name, sent, edits, rest) => {
+    expect(left(sent, ...edits)).toBe(rest);
+  });
+
+  it("keeps all once the app has set another text", () => {
+    const message = { sentAt: "into, by the app", text: "please ok" };
+    noteEdit(message, "please xok", { from: 7, to: 7 });
+    noteEdit(message, "please xok");
+    expect(textAfterSend("please xok", message)).toBe("x");
+    noteEdit(message, "please xy ok");
+    expect(textAfterSend("please xy ok", message)).toBe("please xy ok");
+  });
+});
+
 describe("a message sent into a conversation, its answer never heard", () => {
   let id = 0;
   const said = (text: string, atMs: number, kind = "user_text") =>

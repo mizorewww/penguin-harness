@@ -11,6 +11,8 @@
  * - Given a subagent's box, and "google it" typed or pasted over "go" before "go" has gone, it stays.
  * - Given the run ends as "go" is steered into it, so that it goes out again as a message, the same.
  * - Given the same words pasted over themselves, they stay; given a key that changes nothing, they go.
+ * - Given words are composed inside the message, they stay and it goes; composed beside the message
+ *   of another window, the draft keeps its name.
  * - Given a queued message is taken back and another conversation opened before it comes, it is in
  *   the box of its own conversation, once: opened again before or after that, or loaded again.
  * - Given two messages with a clip each are taken back and both come while another conversation is
@@ -29,7 +31,7 @@ import {
   resetAllSessionUiSnapshots,
   SessionUiStateProvider,
 } from "@prismshadow/penguin-library-session/web/chat/session-ui-state";
-import { sendingMark } from "@prismshadow/penguin-library-session/web/chat/sent-draft";
+import { afterEdit, sendingMark } from "@prismshadow/penguin-library-session/web/chat/sent-draft";
 import { useSessionDraft } from "@prismshadow/penguin-library-session/web/chat/use-session-draft";
 import { S } from "@prismshadow/penguin-web/internal";
 import { ADMIN_ME } from "@prismshadow/penguin-web/test-helpers/admin-settings";
@@ -191,6 +193,68 @@ it.each<[string, string, Answer, string]>([
   await later(400);
   expect(box().value).toBe(left);
   expect(loadDraft(keyOf("a")).text ?? "").toBe(left);
+});
+
+/**
+ * Composes `steps` at the caret as Chromium says it: from the second letter on, what is composed so
+ * far is selected as the edit begins.
+ */
+const compose = async (at: number, steps: string[]) => {
+  const [front, behind] = [box().value.slice(0, at), box().value.slice(at)];
+  const say = (event: Event) => run(() => void box().dispatchEvent(event));
+  box().setSelectionRange(at, at);
+  await say(new CompositionEvent("compositionstart", { bubbles: true }));
+  let length = 0;
+  for (const step of steps) {
+    box().setSelectionRange(at, at + length);
+    await say(new InputEvent("beforeinput", { bubbles: true, isComposing: true }));
+    await type(box(), front + step + behind);
+    ({ length } = step);
+  }
+  await say(new CompositionEvent("compositionend", { bubbles: true }));
+};
+
+it("words composed in the message on its way are what stays", async () => {
+  draftWorld();
+  steered = [];
+  saveDraft(keyOf("a"), { text: "请看日志" });
+  await mountInWorld(h(Page));
+  await waitFor(() => document.querySelector("textarea")?.value === "请看日志", 40);
+  await enter();
+  await waitFor(() => steered.length === 1, 40);
+  await compose(1, ["x", "xi", "xian", "先"]);
+  await compose(2, ["z", "za", "再"]);
+  expect(box().value).toBe("请先再看日志");
+  await run(() => answer("queued"));
+  await later(400);
+  expect(box().value).toBe("先再");
+});
+
+it("words composed beside another window's message are no other draft", async () => {
+  draftWorld();
+  const edits: Parameters<NonNullable<Props["onTextChange"]>>[] = [];
+  await mountInWorld(
+    h(ChatInput, {
+      variant: "subagent",
+      status: "running",
+      agents: [],
+      skills: [],
+      approvalMode: "always-ask",
+      approvalModes: ["always-ask"],
+      modelRef: null,
+      contextNow: 0,
+      onSend: async () => true,
+      onStop: async () => {},
+      onTextChange: (...edit) => void edits.push(edit),
+    } as unknown as Props),
+  );
+  await waitFor(() => document.querySelector("textarea") !== null, 40);
+  await type(box(), "看日志");
+  edits.length = 0;
+  await compose(3, ["x", "xi", "先"]);
+  expect(edits).toHaveLength(3);
+  for (const edit of edits)
+    expect(afterEdit({ id: "one", mark: null, out: "看日志" }, ...edit).id).toBe("one");
 });
 
 it.each(["opened again after", "opened again before", "loaded again"])(
