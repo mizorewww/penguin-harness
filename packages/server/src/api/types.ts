@@ -1330,9 +1330,11 @@ export type {
   DraftsResponse,
 } from "@prismshadow/penguin-library-workspace/drafts";
 export {
-  behindMessage,
+  holdsMessage,
   joinText,
   joinUnknown,
+  keepsLastWord,
+  withoutMessage,
 } from "@prismshadow/penguin-library-workspace/join-text";
 export type { JoinedText, Place } from "@prismshadow/penguin-library-workspace/join-text";
 export {

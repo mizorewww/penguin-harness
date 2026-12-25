@@ -27,6 +27,7 @@ import {
   createStreamModel,
   forgetSentFiles,
   joinText,
+  withoutMessage,
   keepFiles,
   leaveDraft,
   pushMessages,
@@ -98,7 +99,19 @@ export function noteEdit(
   if (isOver(sent.text, text, editedAt)) rewritten.add(sent.sentAt);
 }
 const isOver = (sent: string, text: string, editedAt: number): boolean =>
-  editedAt < sent.length || !text.startsWith(sent);
+  text.startsWith(sent) ? editedAt < sent.length : typedInto(sent, text) === null;
+
+/**
+ * What was typed into the middle of `sent`, where the caret stood as it was sent; null when any of
+ * its own words are gone from `text`.
+ */
+function typedInto(sent: string, text: string): string | null {
+  let start = 0;
+  while (start < sent.length && sent[start] === text[start]) start += 1;
+  const rest = sent.length - start;
+  if (start === 0 || text.length <= sent.length || !text.endsWith(sent.slice(start))) return null;
+  return text.slice(start, text.length - rest);
+}
 
 /** The message `first` goes out once more, as `again`: words changed since then stay changed. */
 export function noteResent(
@@ -128,16 +141,23 @@ export function afterEdit(
 }
 
 /**
- * `text` without the message sent from it: what was written after it, or all of it when the sent
- * part itself has been edited since, for nobody can say then which words are new.
+ * `text` without the message sent from it: what was written after it or into it, or all of it when
+ * the sent part itself has been edited since, for nobody can say then which words are new.
  */
 export function textAfterSend(
   text: string,
   { sentAt, text: sent }: Pick<SendingMark, "sentAt" | "text">,
 ): string {
-  if (rewritten.has(sentAt) || !text.startsWith(sent)) return text;
-  return text.slice(sent.length).trimStart();
+  if (rewritten.has(sentAt)) return text;
+  if (text.startsWith(sent)) return text.slice(sent.length).trimStart();
+  return typedInto(sent, text)?.trim() ?? text;
 }
+
+/** The same of a stored draft, in which others can have written lines around it. */
+const storedAfterSend = (
+  text: string,
+  { sentAt, text: sent }: Pick<SendingMark, "sentAt" | "text">,
+): string => (rewritten.has(sentAt) ? text : withoutMessage(text, sent).text);
 
 /** What a message took from its draft, as it was sent or as its mark names it. */
 type Sent = Pick<SentDraft, "sentAt" | "text"> & Partial<Pick<SentDraft, "skills" | "attachments">>;
@@ -148,7 +168,7 @@ export function sentFromStored(
   { sentAt, text, skills = [], attachments = [] }: Sent,
 ): SentDraft {
   let rest: DraftRest = {
-    text: textAfterSend(draft.text ?? "", { sentAt, text }),
+    text: storedAfterSend(draft.text ?? "", { sentAt, text }),
     references: [],
     skills: draft.skills?.filter((name) => !skills.includes(name)) ?? [],
   };
@@ -310,10 +330,13 @@ export function takeSentFromDraft(
   forgetSentFiles(sent.attachments ?? []);
   const { id: _id, sending: mark, skills, ...draft } = stored.draft;
   const { text: before = "" } = draft;
-  // The account can have taken the words out by now, as the mark says. And another window can have
-  // written beside them, which this box has not shown yet.
+  // The account can have taken the words out by now, as the mark says.
+  const left = storedAfterSend(before, mark!);
+  // And another window can have written beside them, which this box has not shown yet.
   const text =
-    saved === undefined ? textAfterSend(before, mark!) : joinText(saved, before, "").text.trim();
+    saved === undefined
+      ? left
+      : joinText(storedAfterSend(saved, { ...mark!, text: sent.text }), left, "").text.trim();
   const key = draftKey(userId, projectId);
   if (text.trim() !== "") {
     const more = skills?.filter((name) => !sent.skills?.includes(name)) ?? [];

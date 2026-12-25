@@ -27,7 +27,8 @@ import type {
 import {
   DRAFTS_PATCH_MAX_ENTRIES,
   DRAFT_VALUE_MAX_CHARS,
-  behindMessage,
+  keepsLastWord,
+  withoutMessage,
 } from "@prismshadow/penguin-server/api";
 import * as api from "../../api/endpoints";
 import { ApiError } from "../../api/client";
@@ -263,7 +264,7 @@ export class DraftSync {
       if (of?.key !== key || !sent.includes(of.name)) continue;
       this.see(copy, seen);
       const cached = this.cached(copy);
-      const rest = withoutMessage(copy, cached, of);
+      const rest = leftOf(copy, cached, of);
       if (rest === cached) continue;
       this.cache(copy, rest);
       this.edited.add(copy);
@@ -321,20 +322,17 @@ export class DraftSync {
     const took = tries.find(({ name }) => name === mine?.try);
     const isNext = state !== undefined && seen?.at?.chain === state.chain;
     const before = took !== undefined ? took.draft : isNext ? seen!.was : undefined;
-    // Compared without the words the account has taken out, which nobody rewrote: what is left
-    // there has an id of its own.
-    const isIn = (box: unknown, { id, text }: Message): boolean =>
-      textOf(boxOf(key, box)).startsWith(text) && idIn(key, held) !== id;
-    const was = gone.reduce(
-      (box, message) => (isIn(box, message) ? withoutMessage(key, box, message) : box),
-      before,
-    );
+    // Without the words the account has taken out, which nobody rewrote: what is left there has an
+    // id of its own.
+    const was = gone
+      .filter(({ id }) => idIn(key, held) !== id)
+      .reduce((box, message) => leftOf(key, box, message, held), before);
     const cached = this.cached(key);
     // Written over by an earlier version, which knew nothing of what this browser had saved.
     const isBlind = held !== null && state?.over !== undefined && state.over === seen?.at?.chain;
     let next = held;
     if (this.isEdited(key, seen) || isBlind) {
-      const box = gone.reduce((box, message) => withoutMessage(key, box, message), cached);
+      const box = gone.reduce((box, message) => leftOf(key, box, message, held), cached);
       next = isSame(box, was) && was !== undefined ? held : joinDraft(key, was, held, box);
     }
     if (isSame(next, held)) next = held;
@@ -558,15 +556,13 @@ const boxOf = (key: string, draft: unknown): unknown =>
   isParked(key) ? fieldsOf(draft).draft : draft;
 const idIn = (key: string, draft: unknown): unknown => fieldsOf(boxOf(key, draft)).id;
 
-/** `draft` without the message, when it is the one that was written in. */
-function withoutMessage(key: string, draft: unknown, { id, text }: Message): unknown {
-  if (idIn(key, draft) !== id) return draft;
+/** `draft` without the message, when it is the one that was written in; `held`: what the account left. */
+function leftOf(key: string, draft: unknown, { id, text }: Message, held?: unknown): unknown {
+  if (draft === undefined || idIn(key, draft) !== id) return draft;
   const own = fieldsOf(boxOf(key, draft));
-  const box = { ...own, text: behindMessage(textOf(own), text) };
-  const [was, mine] = isParked(key)
-    ? [{ draft: { text } }, { ...fieldsOf(draft), draft: box }]
-    : [{ text }, box];
-  return joinDraft(key, was, null, mine);
+  const isOther = keepsLastWord(textOf(boxOf(key, held)), text);
+  const box = { ...own, text: withoutMessage(textOf(own), text, isOther).text };
+  return joinDraft(key, null, null, isParked(key) ? { ...fieldsOf(draft), draft: box } : box);
 }
 
 /** A message on its way out of a draft. */

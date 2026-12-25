@@ -3,7 +3,10 @@
  *
  * - Words written on either side stay; at the same place theirs come first, mine on a line of its
  *   own, and a word in the middle of being typed isn't torn.
- * - What one side sent or deleted is gone; a word of it that the other changed stays, whole.
+ * - What one side sent or deleted is gone; a line of it that the other changed stays whole, but for
+ *   one that was only written on: of that, what was added stays.
+ * - A message goes in one piece from the line it begins. The words that other lines have in common
+ *   with it stay, however short it is, with spaces between the words or without.
  * - No word comes out that nobody wrote, whatever two people do in one text, English or Chinese.
  * - The caret stays behind the words it stood behind.
  * - A long text both wrote in at several places stands once.
@@ -11,7 +14,7 @@
  *   each once, and no save after the last one.
  */
 import { describe, expect, it } from "vitest";
-import { joinText, joinUnknown } from "../src/join-text.js";
+import { joinText, joinUnknown, withoutMessage } from "../src/join-text.js";
 
 const join = (was: string, theirs: string, mine: string) => joinText(was, theirs, mine).text;
 
@@ -25,6 +28,15 @@ describe("joining two texts", () => {
     ["mine goes on in its word", "alp", "alp\nbeta", "alpha one", "alpha one\nbeta"],
     ["theirs goes on in its word", "alp", "alpha", "alp beta", "alpha\nbeta"],
     ["both go on in the same word", "say alp", "say alpine", "say alpha", "say alpine\nalpha"],
+    ["both go on in it, one further", "say al", "say alp", "say alph", "say alph"],
+    [
+      "each in a line of its own",
+      "one t\ntwo t",
+      "one t\ntwo th",
+      "one th\ntwo t",
+      "one th\ntwo th",
+    ],
+    ["each in a word of its own", "a t b", "a to b", "a t bo", "a to bo"],
     ["both rewrote one word", "a hello b", "a help b", "a hall b", "a help\nhall b"],
     ["the same change on both", "ab", "ab c", "ab c", "ab c"],
     ["Chinese at the end", "今天", "今天天气好", "今天去哪", "今天天气好\n去哪"],
@@ -59,10 +71,17 @@ describe("joining two texts", () => {
     ["a letter in its last word", "hello there", "hello therex", "therex"],
     ["a word behind it", "hello there", "hello there and more", "and more"],
     ["a letter at both ends", "hello there", "ahello thereb", "ahello thereb"],
-    ["words inside it", "hello there", "hello my there", "my "],
-    ["letters taken from it", "hello there", "hello the", "the"],
+    ["words inside it, and it stays whole", "hello there", "hello my there", "hello my there"],
+    ["letters taken from it", "hello there", "hello the", "hello the"],
     ["nothing", "hello there", "hello there", ""],
-    ["a word of it rewritten", "hello there", "goodbye there", "goodbye"],
+    ["a word of it rewritten", "hello there", "goodbye there", "goodbye there"],
+    ["a line behind it", "hello there", "hello there\nand there", "and there"],
+    [
+      "a line that shares words",
+      "say hello there",
+      "is hello there\nsay hello there",
+      "is hello there\n",
+    ],
     ["all of it rewritten", "hello there friend", "quite another text", "quite another text"],
     ["Chinese", "你好吗", "你好吗呀", "呀"],
   ])("of a message that was sent, only what was added is left: %s", (_name, was, mine, left) => {
@@ -96,6 +115,30 @@ describe("joining two texts", () => {
     expect(join(long, `A ${long}`, `${long} B`)).toBe(`A ${long} B`);
     const other = long.replaceAll("w", "v");
     expect(join(long, `A ${long}`, other)).toContain("A ");
+  });
+});
+
+describe("a text whose message was sent", () => {
+  const ASKS = "first asks the pilot";
+  it.each([
+    ["typed on behind it", `${ASKS} and more`, ASKS, "and more"],
+    ["typed on without a space", `${ASKS}and more`, ASKS, "and more"],
+    ["another's line behind", `${ASKS}and\nother asks the crew`, ASKS, "and\nother asks the crew"],
+    [
+      "another's line in front",
+      `other asks the crew\n${ASKS}and`,
+      ASKS,
+      "other asks the crew\nand",
+    ],
+    ["only another's line left", "other asks the crew", ASKS, "other asks the crew"],
+    ["a short one, said elsewhere too", "it is ok by me\nok", "ok", "it is ok by me"],
+    ["a short one that begins another line", "okay by me\nok", "ok", "okay by me"],
+    ["a short one, gone already", "it is ok by me", "ok", "it is ok by me"],
+    ["a short one typed on", "okokay then", "ok", "okay then"],
+    ["Chinese", "今天先看潮汐表\n潮汐表今天还没更新", "今天先看潮汐表", "潮汐表今天还没更新"],
+    ["another's line in its middle", "one\nother\ntwo", "one\ntwo", "other"],
+  ])("keeps every other word: %s", (_name, text, message, left) => {
+    expect(withoutMessage(text, message).text.trim()).toBe(left);
   });
 });
 
@@ -268,6 +311,9 @@ describe("two texts of which nobody knows where they began", () => {
     );
     expect(join("I like the grey cat", "see the big dog run now")).toBe(
       "I like the grey cat\nsee the big dog run now",
+    );
+    expect(join("one asks the pilot", "two asks the crew")).toBe(
+      "one asks the pilot\ntwo asks the crew",
     );
   });
 });

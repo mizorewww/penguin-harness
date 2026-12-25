@@ -17,6 +17,10 @@
  * `useSessionDraft`. It reads the draft at some moment in between, and takes the stand-in over at a
  * later one, in the middle of a word or not. The stand-in's text field (type-ahead.ts) is made up.
  *
+ * On half of the days they write sentences that share words, for what is joined by its words. And
+ * two or three can type in New chat at once, each on a device, while one of them sends: a sentence
+ * that stood half in the message goes on where that ends, or stands whole.
+ *
  * On every other day New chat's box is as a conversation's: it stays when its message has gone, and
  * leaves nothing when it is empty. On half of those the second window is a tablet: another window
  * on the same box would set much right that it does wrong alone.
@@ -59,7 +63,7 @@ export async function buildPage(): Promise<Page> {
     "@prismshadow/penguin-web/internal": `
       export * from "${sync}/cache.ts";
       export { leaveDraft, messageOut } from "${sync}/sync.ts";
-      export { joinText } from "@prismshadow/penguin-server/api";
+      export { joinText, withoutMessage } from "@prismshadow/penguin-server/api";
       export { randomHex } from "${at("packages/web/src/lib/random-id.ts")}";
       export { ApiError } from "client";
       export { BoxDraft } from "${sync}/box-draft.ts";
@@ -173,9 +177,14 @@ export async function buildPage(): Promise<Page> {
 
 // ------------------------------------------------------------------------------------- a day
 
+/** A sentence, which has its middle in common with every other one, counts as one word. */
+const SENTENCE = /([u-z]\d+(?:q\d)?)(?: the 0 |今天先看潮汐)\1e/g;
 /** Two typed without a space between them, the first of them in a message, are two here. */
-const words = (text: string | undefined) =>
-  (text ?? "").split(/\s+|(?<=[a-z\d])(?=[uw]\d)/).filter(Boolean);
+const words = (text = ""): string[] => {
+  const found = [...text.matchAll(SENTENCE)].map(([one]) => one);
+  const others = text.replace(SENTENCE, " ").split(/\s+|(?<=[a-z\d])(?=[u-z]\d)/);
+  return [...found, ...others.filter(Boolean)];
+};
 const PROJECT = "p";
 type Browser = Map<string, string>;
 interface Draft {
@@ -208,10 +217,27 @@ export interface Faults {
  * the last words have got there, `R` the server is away for 8 s, `L` for 8 s a save needs longer to
  * get there than a message waits for it, `x` write the last message again with another end, over it
  * while it waits, or in the box it has left, `c` send from New chat or a parked draft and type on over
- * the change to the conversation, `b` go back to the conversation begun last.
+ * the change to the conversation, `b` go back to the conversation begun last, `m` type in
+ * New chat on two or three devices at once, one of which sends in between.
  */
 export type Act =
-  "c" | "b" | "x" | "t" | "p" | "n" | "o" | "s" | "e" | "d" | "r" | "k" | "w" | "W" | "R" | "L";
+  | "m"
+  | "c"
+  | "b"
+  | "x"
+  | "t"
+  | "p"
+  | "n"
+  | "o"
+  | "s"
+  | "e"
+  | "d"
+  | "r"
+  | "k"
+  | "w"
+  | "W"
+  | "R"
+  | "L";
 
 export async function day(
   page: Page,
@@ -312,7 +338,7 @@ export async function day(
     /** Whether its box can begin a conversation now. */
     isReady: () => boolean;
     act: Record<"t" | "o" | "d" | "x" | "key", (what: string) => void> &
-      Record<"p" | "n" | "e" | "s" | "c" | "b", () => void>;
+      Record<"p" | "n" | "e" | "s" | "c" | "b" | "end", () => void>;
     tell: (type: string, event: object) => void;
     /** `isKilled`: nothing of it gets out any more. */
     close: (isKilled: boolean) => void;
@@ -441,11 +467,14 @@ export async function day(
           const mine = { id: one.id, text: one.text, workspace: "", ...model };
           const marked = { ...mine, ...(one.mark === null ? {} : { sending: one.mark }) };
           const both = box.save(marked, (_text: string, place: (at: number) => number) => {
+            // Nothing comes in while a message is on its way out.
+            if (one.mark !== null) return false;
             one.caret = place(one.caret);
             return true;
           });
-          one.id = both?.id ?? app.randomHex(16);
-          one.text = both?.text ?? "";
+          if (both === null) return;
+          one.id = both.id ?? app.randomHex(16);
+          one.text = both.text ?? "";
           one.caret = Math.min(one.caret, one.text.length);
         },
         saved: () => box.saved,
@@ -483,8 +512,10 @@ export async function day(
     const letGo = (one: View, sent: Mark) => {
       if (view === one) {
         const { length } = one.text;
+        const isBehind = one.text.startsWith(sent.text);
         one.text = app.textAfterSend(one.text, sent);
-        one.caret = Math.max(0, one.caret - length + one.text.length);
+        // Typed into the middle of the message, its end stood behind the caret.
+        one.caret = isBehind ? Math.max(0, one.caret - length + one.text.length) : one.text.length;
         one.id = app.randomHex(16);
       }
       app.takeSentFromDraft("u", PROJECT, one.draftId, sent);
@@ -569,7 +600,9 @@ export async function day(
     /** As body/draft-view.tsx sends: the draft is saved, the message posted, then it is let go of. */
     const send = async (from: View, words: readonly string[], follows = false) => {
       const { draftId, text } = from;
-      const typed = new Map(words.map((word) => [word, live.get(word)]));
+      const typed = new Map(
+        words.filter((word) => live.has(word)).map((word) => [word, live.get(word)]),
+      );
       self.sent = words;
       const sentAt = new Clock().toISOString() + drawn;
       const sent = { sentAt, text, skills: [], attachments: [] };
@@ -604,7 +637,8 @@ export async function day(
           account.sent("u", { key: key!, browser: browser!, try: name_! });
           taken.add(messageKey);
           // Typed again since, a word is another one.
-          drop(words.filter((word) => live.get(word) === typed.get(word)));
+          messages.push(text);
+          drop(words.filter((word) => typed.has(word) && live.get(word) === typed.get(word)));
           return after(20, () => self.isUp && resolve(fate));
         };
       });
@@ -648,6 +682,7 @@ export async function day(
           view.caret = view.text.length;
           type();
         },
+        end: () => void (view.caret = view.text.length),
         key: (letter: string) => {
           const { text, caret } = view;
           view.text = text.slice(0, caret) + letter + text.slice(caret);
@@ -712,6 +747,8 @@ export async function day(
   // The person, and what they know of their words.
   /** With the number of the act that typed it. */
   const live = new Map<string, number>();
+  /** The messages the server has taken. */
+  const messages: string[] = [];
   let talksBegun = 0;
   const gone = new Set<string>();
   const drop = (list: readonly string[]) =>
@@ -719,14 +756,39 @@ export async function day(
       live.delete(word);
       gone.add(word);
     });
-  const onAccount = () => {
+  const onAccount = (): string[] => {
     const { drafts } = account.read("u", { browser: "x" }) as { drafts: Record<string, unknown> };
-    return Object.values(drafts).flatMap((value) => {
+    return Object.values(drafts).map((value) => {
       const { text, draft } = value as Draft & { draft?: Draft };
-      return words(text ?? draft?.text);
+      return text ?? draft?.text ?? "";
     });
   };
-  const faults = (there: readonly string[]): Omit<Faults, "acts"> | null => {
+  /** `texts` with each sentence whole of which a message took the beginning along. */
+  const mended = (texts: readonly string[]): string[] => {
+    const next = [...texts];
+    for (const word of live.keys()) {
+      if (!word.endsWith("e") || next.some((text) => text.includes(word))) continue;
+      let begun = word.length;
+      while (begun > 0 && !messages.some((text) => text.includes(word.slice(0, begun)))) begun -= 1;
+      for (let from = 1; from <= begun; from += 1) {
+        const rest = word.slice(from);
+        // A letter or two stand in many a word.
+        const hasIt = (text: string) =>
+          rest.length > 2 ? text.includes(rest) : text.split(/\s+/).includes(rest);
+        const at = next.findIndex(hasIt);
+        if (at === -1) {
+          // It can have gone with a later message.
+          if (messages.some(hasIt)) live.delete(word);
+          continue;
+        }
+        next[at] = next[at]!.replace(rest, ` ${word} `);
+        break;
+      }
+    }
+    return next;
+  };
+  const faults = (texts: readonly string[]): Omit<Faults, "acts"> | null => {
+    const there = mended(texts).flatMap(words);
     const lost = [...live.keys()].filter((word) => !there.includes(word));
     const back = [...gone].filter((word) => there.includes(word));
     const twice = there.filter((word, i) => there.indexOf(word) !== i);
@@ -743,6 +805,10 @@ export async function day(
     seed % 4 === 1 ? await open(new Map(), "tablet") : await open(computer, "two"),
     await open(phone, "phone"),
   ];
+  /** What they write: words, or sentences that have words in common, with spaces or without. */
+  const sentence = (name: string): string =>
+    seed % 8 < 4 ? `${name} the 0 ${name}e` : `${name}今天先看潮汐${name}e`;
+  const written = (name: string): string => (seed % 4 < 2 ? name : sentence(name));
   let here = 0;
   const done: string[] = [];
   await pass(3_000);
@@ -751,7 +817,7 @@ export async function day(
     let act = pick(kinds);
     let what = "";
     if (act === "t") {
-      what = `w${i}`;
+      what = written(`w${i}`);
       live.set(what, i);
       one.act.t(what);
     } else if (act === "c") {
@@ -760,7 +826,7 @@ export async function day(
       await pass(pick([5, 60, 400, 1_600, 3_050]));
       const pause = pick([15, 30, 120, 290]);
       for (let word = 0; word < 3; word += 1) {
-        what = `w${i}q${word}long`;
+        what = seed % 4 < 2 ? `w${i}q${word}long` : written(`w${i}q${word}`);
         live.set(what, i);
         // As one types on after Enter: often right behind the last word of the message.
         if (one.text() !== "" && !(word === 0 && one.isSending() && chance() < 0.5)) {
@@ -770,6 +836,38 @@ export async function day(
           one.act.key(letter);
           await pass(pause);
         }
+      }
+    } else if (act === "m") {
+      for (const each of devices) if (each.openId() !== undefined || each.isTalk()) each.act.n();
+      await pass(pick([50, 2_000]));
+      const all = chance() < 0.4 ? devices : devices.filter((each) => each !== devices[here]);
+      // Each begins with another letter: nobody could say whose a word is that two begin at once.
+      const typists = all.map((each, n) => ({ each, begins: true, letters: `${"vxy"[n]}${i}` }));
+      for (const typist of typists) {
+        typist.letters = sentence(typist.letters);
+        live.set(typist.letters, i);
+      }
+      const sender = pick(typists);
+      let isSent = false;
+      for (;;) {
+        if (!isSent && sender.letters === "" && sender.each.isReady()) {
+          isSent = true;
+          sender.each.act[pick(["c", "s"] as const)]();
+          await pass(pick([5, 60, 400]));
+          sender.letters = sentence(`z${i}`);
+          live.set(sender.letters, i);
+          sender.begins = !(sender.each.isSending() && chance() < 0.5);
+        }
+        const typing = typists.filter(({ letters }) => letters !== "");
+        if (typing.length === 0) break;
+        const one = pick(typing);
+        // Behind what stands there, whoever wrote it.
+        if (one.begins) one.each.act.end();
+        if (one.begins && one.each.text() !== "") one.each.act.key(pick([" ", "\n"]));
+        one.begins = false;
+        one.each.act.key(one.letters[0]!);
+        one.letters = one.letters.slice(1);
+        await pass(pick([5, 20, 60, 350]));
       }
     } else if (act === "b") {
       if (talksBegun === 0) continue;
@@ -781,7 +879,7 @@ export async function day(
       const text = one.text().trim();
       if (sent.length === 0 || ![sent.join(" "), ""].includes(text)) continue;
       if (text === "" && sent.some((word) => live.has(word))) continue;
-      what = [...sent.slice(0, -1), `w${i}`].join(" ");
+      what = [...sent.slice(0, -1), written(`w${i}`)].join(" ");
       if (text !== "") drop(sent);
       for (const word of words(what)) live.set(word, i);
       for (const word of words(what)) gone.delete(word);
@@ -832,7 +930,7 @@ export async function day(
   const fresh = await open(new Map(), "a new browser");
   await pass(3_000);
   const parked = fresh.parked().map(({ text }) => text);
-  const shown = [fresh.text(), ...parked, ...fresh.talks()].flatMap(words);
+  const shown = [fresh.text(), ...parked, ...fresh.talks()];
   const found = faults(shown);
   return found === null ? null : { ...found, acts: "a new browser" };
 }

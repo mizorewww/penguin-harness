@@ -7,6 +7,8 @@
  *   for a while, refuses a message, or its answer to one gets lost.
  * - Given they type on while the page changes to the conversation a first message began, and leave it
  *   and come back, then no word is torn or doubled either.
+ * - Given two or three type in New chat at once and one sends, the others' sentences stay whole, also
+ *   where they have words in common with the message.
  *
  * Known, and not played in a hurry: New chat parks a draft on one device, and within that second the
  * other one, which still shows it in New chat's box, sends it. Then it is sent, and parked as well.
@@ -38,6 +40,7 @@ describe("a day with drafts", () => {
     { what: "on several devices, saves slow", kinds: split("ttttpponsssxxedrkwwLL"), isUsed: true },
     { what: "typing on over a first message", kinds: split("ttccccbbnnpoerk"), isUsed: false },
     { what: "the same on several devices", kinds: split("ttccccbbnnpoerkww"), isUsed: true },
+    { what: "typing at once on several devices", kinds: split("tmmmmnpor"), isUsed: false },
     { what: "on several devices, the server away", kinds: [...DEVICES, "R" as Act], isUsed: true },
   ])(
     "$what",

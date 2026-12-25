@@ -2,11 +2,15 @@
  * Joins what was typed in two boxes that show the same draft, on two devices or in two windows:
  * both began at `was`, one stands at `theirs` by now and the other at `mine`.
  *
- * What either side wrote stays, and what either side took away is gone. That second half is what
- * keeps a sent message from coming back: with `theirs` empty, only what was written here since is
- * left. Everything goes by whole words, so none comes out that nobody wrote. Where both wrote at
- * the same place, theirs comes first and mine on a line of its own; where both rewrote the same
- * word, or two side by side, both versions stand whole.
+ * What either side wrote stays, and what either side took away is gone. Everything goes by whole
+ * words, so none comes out that nobody wrote. Where both wrote at the same place, theirs comes first
+ * and mine on a line of its own; where both rewrote the same word, or two side by side, both
+ * versions stand whole.
+ *
+ * WHERE A TEXT GOES, sent or rubbed out, and the other side has changed it, only whole lines of it
+ * go, and the beginning of a line that was written on. Two sentences have words in common by chance,
+ * and those of the other side are nobody's to take: a line that can't be told stays whole. A word
+ * too many is a small fault, a lost one is not.
  */
 
 /** `[from, to)` of the old text became `put`. */
@@ -95,8 +99,12 @@ function sameEnds(a: string, b: string): [start: number, end: number] {
   return [start, end];
 }
 
-/** Whether words were put in the place of others. */
-const rewrites = (old: string, put: string) => old.trim() !== "" && put.trim() !== "";
+/** Whether nothing but space stands there, and no new line. */
+const isSpace = (text: string): boolean => text.trim() === "" && !text.includes("\n");
+
+/** Whether words were put in the place of others; one that was only gone on with is still the same. */
+const rewrites = (old: string, put: string) =>
+  old.trim() !== "" && put.trim() !== "" && !put.startsWith(old);
 
 /** `a` and `b` in a row, their words kept apart. */
 const row = (a: string, b: string): string =>
@@ -165,8 +173,9 @@ function editsOf(was: string, now: string): Edit[] {
   let j = 0;
   while (i < a.length || j < b.length) {
     if (i < a.length && kept[i] === j) {
-      // Words rewritten side by side are one change: with one of them gone, the space is too.
-      const isBeside = open !== null && gap === "" && a[i]!.trim() === "";
+      // Words rewritten side by side are one change: with one of them gone, the space is too. Two
+      // lines are not.
+      const isBeside = open !== null && gap === "" && isSpace(a[i]!);
       if (isBeside && rewrites(was.slice(open!.from, open!.to), open!.put)) gap = a[i]!;
       else close();
       at += a[i]!.length;
@@ -215,41 +224,161 @@ function bothAt(theirs: string, mine: string, mineFirst: boolean): [text: string
   return [first + line + next, mineFirst ? 0 : first.length + line.length - skipped];
 }
 
-/** The words that `a` and `b` have in common, in order. */
-function commonWords(a: string, b: string): string {
-  let text = "";
+/** A stretch of a text that stands in another one: from `a` there to `b` here. */
+interface Stretch {
+  a: number;
+  b: number;
+  length: number;
+}
+
+/** The lines of `text` without the space around them, and where they begin. */
+const linesOf = (text: string): { at: number; line: string }[] => {
+  let next = 0;
+  return text.split("\n").map((whole) => {
+    const at = next + whole.length - whole.trimStart().length;
+    next += whole.length + 1;
+    return { at, line: whole.trim() };
+  });
+};
+
+/**
+ * What stays of `was` in `now` by whole lines, in order; and of a line that `begins` another one,
+ * by how much of it.
+ */
+function keptLines(
+  was: string,
+  now: string,
+  begins: (old: string, line: string) => number,
+): Stretch[] {
+  const [a, b] = [linesOf(was), linesOf(now)];
+  // Two empty lines are not the same one.
+  const namesOf = (lines: typeof a, side: string) =>
+    lines.map(({ line }, i) => (line === "" ? `${side}\n${i}` : line));
+  const same = keptWords(namesOf(a, "a"), namesOf(b, "b")) ?? new Int32Array(a.length).fill(-1);
+  const kept: Stretch[] = [];
   let read = 0;
-  for (const { from, to } of editsOf(a, b)) {
-    text = row(text, a.slice(read, from));
-    read = to;
+  for (const [i, { at, line }] of a.entries()) {
+    let j = same[i]!;
+    let length = line.length;
+    if (j === -1 && line !== "") {
+      const next = same.slice(i).find((k) => k !== -1) ?? b.length;
+      j = b.findIndex((one, k) => k >= read && k < next && begins(line, one.line) > 0);
+      length = j === -1 ? 0 : begins(line, b[j]!.line);
+    }
+    if (j === -1) continue;
+    kept.push({ a: at, b: b[j]!.at, length });
+    read = j + 1;
   }
-  return row(text, a.slice(read));
+  return kept;
+}
+
+/** The changes that make `now` of `was`, of which `kept` stays. */
+function editsAround(was: string, now: string, kept: readonly Stretch[]): Edit[] {
+  const edits: Edit[] = [];
+  let [from, read] = [0, 0];
+  for (const { a, b, length } of [...kept, { a: was.length, b: now.length, length: 0 }]) {
+    const put = now.slice(read, b);
+    if (a > from || put !== "") edits.push({ from, to: a, put });
+    [from, read] = [a + length, b + length];
+  }
+  return edits;
+}
+
+/** How much of `old` a line keeps that goes on with it, up to a whole word; 0 for another line. */
+function goesOn(old: string, line: string): number {
+  if (!line.startsWith(old)) return 0;
+  let { length } = old;
+  while (length > 0 && (cutsWord(line, length) || cutsWord(old, length))) length -= 1;
+  return length;
+}
+
+/** The changes from `was` to `now` where the other side has nothing left of `was`. */
+const editsByLine = (was: string, now: string): Edit[] =>
+  editsAround(was, now, keptLines(was, now, goesOn));
+
+/** What `theirs` and `mine` have in common, by whole lines, and the beginnings of lines. */
+function commonLines(theirs: string, mine: string): string {
+  const words = (text: string) => tokensOf(text).filter((token) => token.trim() !== "").length;
+  /** Two lines that begin alike are one when that is most of the shorter one. */
+  const alike = (a: string, b: string): number => {
+    let [length] = sameEnds(a, b);
+    while (length > 0 && (cutsWord(a, length) || cutsWord(b, length))) length -= 1;
+    return words(a.slice(0, length)) * 2 > Math.min(words(a), words(b)) ? length : 0;
+  };
+  return keptLines(theirs, mine, alike)
+    .map(({ a, length }) => theirs.slice(a, a + length))
+    .join("\n");
+}
+
+/** Two texts of which nobody can say where they began: both stay, and what they share is there once. */
+export const joinUnknown = (theirs: string, mine: string): JoinedText =>
+  joinText(commonLines(theirs, mine), theirs, mine);
+
+/**
+ * Where `message` stands in `text` in one piece, from the beginning of a line; -1 for nowhere.
+ * Another line can begin with the same words, so one that ends with them comes first.
+ */
+function placeOf(text: string, message: string): number {
+  const places: number[] = [];
+  for (let at = text.indexOf(message); at !== -1; at = text.indexOf(message, at + 1)) {
+    if (at === 0 || text[at - 1] === "\n") places.push(at);
+  }
+  const ends = (at: number) => at + message.length;
+  return (
+    places.find((at) => ends(at) === text.length || text[ends(at)] === "\n") ??
+    places.find((at) => !cutsWord(text, ends(at))) ??
+    places[0] ??
+    -1
+  );
 }
 
 /**
- * Two texts of which nobody can say where they began: both stay, and what they share is there once.
- * A few words that both happen to use are not taken for that, or the sentences would come out in
- * pieces.
+ * Whether `text` still has the `message`. `isNew`: the text goes by another name since, and what is
+ * left of it can begin with a word that begins like a short message.
  */
-export function joinUnknown(theirs: string, mine: string): JoinedText {
-  const countOf = (text: string) => tokensOf(text).filter((token) => token.trim() !== "").length;
-  const shared = commonWords(theirs, mine);
-  const isShared = countOf(shared) * 3 >= Math.min(countOf(theirs), countOf(mine));
-  return joinText(isShared ? shared : "", theirs, mine);
+export function holdsMessage(text: string, message: string, isNew: boolean): boolean {
+  const at = placeOf(text, message);
+  return at !== -1 && !(isNew && cutsWord(text, at + message.length));
+}
+
+/** Whether a line of `left` begins with the last word of `message`: another one's, which stayed. */
+export function keepsLastWord(left: string, message: string): boolean {
+  const word = tokensOf(message.trimEnd()).at(-1) ?? "";
+  return word !== "" && linesOf(left).some(({ line }) => line.startsWith(word));
 }
 
 /**
- * `text` with a space behind the message it begins with. Whoever types on after Enter often does so
- * right behind its last word, and the two are no one word: the message takes only its own along.
+ * `text` without the `message` that was sent from it. That goes in one piece, from where it begins a
+ * line; in a text that has it in one piece no more, its whole lines go.
+ *
+ * What the sender typed on right behind it, without a space, is no part of its last word. `isOther`:
+ * another one was in the middle of that word, and it stays whole.
  */
-export const behindMessage = (text: string, message: string): string =>
-  text.startsWith(message) ? `${message} ${text.slice(message.length)}` : text;
+export function withoutMessage(text: string, message: string, isOther = false): JoinedText {
+  if (message === "") return { text, place: (at) => at };
+  const at = placeOf(text, message);
+  let { length } = message;
+  while (isOther && at !== -1 && length > 0 && cutsWord(text, at + length)) length -= 1;
+  const here =
+    at === -1 ? editsByLine(message, text) : editsAround(message, text, [{ a: 0, b: at, length }]);
+  return joinEdits(message, [{ from: 0, to: message.length, put: "" }], here, true);
+}
 
 export function joinText(was: string, theirs: string, mine: string): JoinedText {
   if (theirs === was || theirs === mine) return { text: mine, place: (at) => at };
-  const there = editsOf(was, theirs);
-  const here = editsOf(was, mine);
+  const [areGone, isGone] = [theirs.trim() === "", mine.trim() === ""];
+  const there = isGone ? editsByLine(was, theirs) : editsOf(was, theirs);
+  const here = areGone ? editsByLine(was, mine) : editsOf(was, mine);
+  return joinEdits(was, there, here, areGone);
+}
 
+/** The changes of both sides made in `was`; `areGone`: theirs took all of it away. */
+function joinEdits(
+  was: string,
+  there: readonly Edit[],
+  here: readonly Edit[],
+  areGone: boolean,
+): JoinedText {
   let text = "";
   /** Stretches of `mine` and where they stand in `text`. */
   const stretches: { from: number; length: number; at: number }[] = [];
@@ -282,7 +411,7 @@ export function joinText(was: string, theirs: string, mine: string): JoinedText 
         (edit.from === to &&
           ((to === from && edit.to >= to) ||
             (edit.put !== "" && others.some(({ put }) => put !== "")))) ||
-        (isRewritten([edit]) && isRewritten(others) && was.slice(to, edit.from).trim() === ""));
+        (isRewritten([edit]) && isRewritten(others) && isSpace(was.slice(to, edit.from))));
     for (;;) {
       const their = there[t];
       const my = here[m];
@@ -300,7 +429,11 @@ export function joinText(was: string, theirs: string, mine: string): JoinedText 
       isRewritten(theirs) && isRewritten(mine)
         ? madeIn(was, from, to, edits)
         : edits.reduce((text, { put }) => row(text, put), "");
-    const [their, my] = [versionOf(theirs), versionOf(mine)];
+    let their = versionOf(theirs);
+    const my = versionOf(mine);
+    // The same word with more letters: one of them is enough.
+    const changes = (edits: readonly Edit[]) => edits.some((edit) => edit.to > edit.from);
+    if (their !== "" && changes(theirs) && changes(mine) && my.startsWith(their)) their = my;
     const [firstOfTheirs, firstOfMine] = [theirs[0]?.from ?? from, mine[0]?.from ?? from];
     const [put, mineAt] = bothAt(
       their,
@@ -316,7 +449,7 @@ export function joinText(was: string, theirs: string, mine: string): JoinedText 
   keep(was.length);
 
   // Theirs has gone, sent or deleted: the space that stood between it and mine goes too.
-  const start = theirs.trim() === "" ? text.length - text.trimStart().length : 0;
+  const start = areGone ? text.length - text.trimStart().length : 0;
   const place = (at: number) => {
     const stretch =
       stretches.find(({ from, length }) => length > 0 && at <= from + length) ??
