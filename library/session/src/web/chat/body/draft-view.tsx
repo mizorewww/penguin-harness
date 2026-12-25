@@ -756,7 +756,6 @@ export function DraftView({
     if (markRef.current) data.sending = latestMark(markRef.current);
     const show: ShowText = (text, place) => showRef.current?.(text, place) === true;
     const both = box.save(data, show);
-    if (both === null) return;
     // What is left of a message sent elsewhere is another draft.
     idRef.current = both.id ?? randomHex(16);
     const { text = "" } = both;

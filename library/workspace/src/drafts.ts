@@ -20,6 +20,21 @@
 export const DRAFT_KINDS = ["chat", "parked", "org", "channel", "session", "a2ui"] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
 
+/**
+ * The id of what is left of the draft `id` once a message has gone from it. The account and every
+ * page take the message out of what they hold, each for itself, and have to mean the same draft.
+ */
+export function idAfter(id: string): string {
+  const hash = (seed: number): string => {
+    let h = seed;
+    for (let i = 0; i < id.length; i += 1) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0).toString(16).padStart(8, "0");
+  };
+  return hash(0x811c9dc5) + hash(0x9e3779b9);
+}
+
 /** The state a page has seen a draft in: a number in a chain of states (account-drafts.ts). */
 export interface DraftAt {
   chain: string;

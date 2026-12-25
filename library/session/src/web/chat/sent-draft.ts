@@ -30,6 +30,7 @@ import {
   withoutMessage,
   keepFiles,
   leaveDraft,
+  nextId,
   pushMessages,
   randomHex,
   sessionFilesDraft,
@@ -328,7 +329,7 @@ export function takeSentFromDraft(
   const stored = storedSent(userId, projectId, draftId, sent, storage);
   if (stored === null) return false;
   forgetSentFiles(sent.attachments ?? []);
-  const { id: _id, sending: mark, skills, ...draft } = stored.draft;
+  const { id: wasId, sending: mark, skills, ...draft } = stored.draft;
   const { text: before = "" } = draft;
   // The account can have taken the words out by now, as the mark says.
   const left = storedAfterSend(before, mark!);
@@ -340,8 +341,8 @@ export function takeSentFromDraft(
   const key = draftKey(userId, projectId);
   if (text.trim() !== "") {
     const more = skills?.filter((name) => !sent.skills?.includes(name)) ?? [];
-    // Named at once: a draft without a name would be compared with the message (join-drafts.ts).
-    const id = randomHex(16);
+    // Named at once, as the account names it: without a name it would be compared with the message.
+    const id = left === before && wasId !== undefined ? wasId : nextId(wasId);
     const rest = { id, ...draft, text, ...(more.length > 0 ? { skills: more } : {}) };
     if (stored.id === null) saveDraft(key, rest, storage);
     else saveDraftSession(userId, projectId, stored.id, rest, storage);

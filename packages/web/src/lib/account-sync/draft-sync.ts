@@ -27,7 +27,6 @@ import type {
 import {
   DRAFTS_PATCH_MAX_ENTRIES,
   DRAFT_VALUE_MAX_CHARS,
-  keepsLastWord,
   withoutMessage,
 } from "@prismshadow/penguin-server/api";
 import * as api from "../../api/endpoints";
@@ -35,7 +34,7 @@ import { ApiError } from "../../api/client";
 import { randomHex } from "../random-id";
 import { cacheEntries, noteAccountApplied, rawGet, rawSet } from "./cache";
 import { accountKeyOf, draftIn, draftsIn, placeOf, withDraft } from "./drafts";
-import { fieldsOf, isSame, joinDraft, textOf } from "./join-drafts";
+import { fieldsOf, isSame, joinDraft, nextId, textOf } from "./join-drafts";
 
 /** Where the message of an unanswered send went, to ask for it should the account not know. */
 export interface PostedTo {
@@ -326,13 +325,13 @@ export class DraftSync {
     // id of its own.
     const was = gone
       .filter(({ id }) => idIn(key, held) !== id)
-      .reduce((box, message) => leftOf(key, box, message, held), before);
+      .reduce((box, message) => leftOf(key, box, message), before);
     const cached = this.cached(key);
     // Written over by an earlier version, which knew nothing of what this browser had saved.
     const isBlind = held !== null && state?.over !== undefined && state.over === seen?.at?.chain;
     let next = held;
     if (this.isEdited(key, seen) || isBlind) {
-      const box = gone.reduce((box, message) => leftOf(key, box, message, held), cached);
+      const box = gone.reduce((box, message) => leftOf(key, box, message), cached);
       next = isSame(box, was) && was !== undefined ? held : joinDraft(key, was, held, box);
     }
     if (isSame(next, held)) next = held;
@@ -481,6 +480,15 @@ export class DraftSync {
     this.see(key, { ...seen, messages: next });
   }
 
+  /** The message goes with the save `to` instead, also out of what was parked of its draft. */
+  private rename(key: string, from: string, to: string): void {
+    this.change(key, from, { name: to });
+    for (const copy of this.known("parked:")) {
+      const { of, ...seen } = this.seen(copy)!;
+      if (of?.key === key && of.name === from) this.see(copy, { ...seen, of: { ...of, name: to } });
+    }
+  }
+
   /** sync.ts, `messageOut`. */
   messageOut(cacheKey: string, id: string, entryId?: string): string | undefined {
     const { messages = [], of } = this.seen(this.keyOf(cacheKey, entryId)) ?? {};
@@ -496,16 +504,25 @@ export class DraftSync {
     let id = idIn(key, this.cached(key));
     this.leaving.set(key, id);
     // Named at once, for what comes between: a parked copy, a reload.
-    const name = randomHex(16);
+    let name = randomHex(16);
     this.begin(key, name, message);
     const { messages: before = [], ...now } = this.seen(key)!;
     const own: Message = { name, text: message, id };
     this.see(key, { ...now, messages: [own, ...before].slice(0, MESSAGES_MAX) });
     let isLate = false;
+    // Another window can have sent this save, or got its answer. One that was begun never changes its
+    // words: the account knows it by its name, and would take the later ones for those it has.
+    const beginAgain = () => {
+      if (this.seen(key)?.try?.name === name) return;
+      const before = name;
+      name = randomHex(16);
+      this.rename(key, before, name);
+      this.begin(key, name, message);
+    };
     const work = async (): Promise<void> => {
       while (this.saving !== null) await this.saving.catch(() => {});
       for (let tries = 0; tries < 3 && !isLate; tries += 1) {
-        this.begin(key, name, message);
+        beginAgain();
         const save = isTooLarge(this.cached(key)) ? null : this.saveOf(key);
         if (save === null) return;
         const { saved } = await api.patchDrafts({ browser: this.browser, saves: [save] });
@@ -518,7 +535,7 @@ export class DraftSync {
         this.change(key, name, { id });
         noteAccountApplied();
       }
-      if (!isLate) this.begin(key, name, message);
+      if (!isLate) beginAgain();
     };
     const waited = new Promise((resolve) => setTimeout(resolve, SAVE_WAIT_MS));
     const saved = Promise.race([work().catch(() => {}), waited]).then(() => {
@@ -556,12 +573,11 @@ const boxOf = (key: string, draft: unknown): unknown =>
   isParked(key) ? fieldsOf(draft).draft : draft;
 const idIn = (key: string, draft: unknown): unknown => fieldsOf(boxOf(key, draft)).id;
 
-/** `draft` without the message, when it is the one that was written in; `held`: what the account left. */
-function leftOf(key: string, draft: unknown, { id, text }: Message, held?: unknown): unknown {
+/** `draft` without the message, when it is the one that was written in: what is left is the next one. */
+function leftOf(key: string, draft: unknown, { id, text }: Message): unknown {
   if (draft === undefined || idIn(key, draft) !== id) return draft;
   const own = fieldsOf(boxOf(key, draft));
-  const isOther = keepsLastWord(textOf(boxOf(key, held)), text);
-  const box = { ...own, text: withoutMessage(textOf(own), text, isOther).text };
+  const box = { ...own, id: nextId(id), text: withoutMessage(textOf(own), text).text };
   return joinDraft(key, null, null, isParked(key) ? { ...fieldsOf(draft), draft: box } : box);
 }
 

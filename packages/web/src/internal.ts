@@ -22,6 +22,7 @@
 export * from "./lib/account-sync/cache";
 export { BoxDraft, type ShowText } from "./lib/account-sync/box-draft";
 export { joinText, withoutMessage } from "@prismshadow/penguin-server/api";
+export { nextId } from "./lib/account-sync/join-drafts";
 export type { Leaving } from "./lib/account-sync/draft-sync";
 export { documentGrammar, renderDocumentFence } from "./lib/document-grammar";
 export { AppCrashBoundary } from "./lib/app-crash-boundary";

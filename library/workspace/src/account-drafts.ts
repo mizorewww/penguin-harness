@@ -33,6 +33,7 @@ import type {
   DraftsChanged,
   UserDraftsStore,
 } from "@prismshadow/penguin-library-auth";
+import { idAfter } from "./drafts.js";
 import type { DraftAt, DraftSave, DraftSaved, DraftSend, DraftState } from "./drafts.js";
 import { joinUnknown, withoutMessage } from "./join-text.js";
 import {
@@ -114,7 +115,8 @@ function restOf(key: string, value: unknown, text: string): unknown {
   // Another draft from here on: the same message, sent again, is a second one (`messageKey`).
   const { skills: _s, steeringSkills: _t, goal: _g, handoffAgentId: _h, ...left } = box;
   const { switchModelRef: _m, ...rest } = left;
-  return withBox(key, value, { ...rest, ...kept, id: newName(), text });
+  const id = typeof box.id === "string" ? idAfter(box.id) : newName();
+  return withBox(key, value, { ...rest, ...kept, id, text });
 }
 
 const triesOf = ({ triesJson }: DraftStateRow): Tries => {
@@ -252,10 +254,9 @@ class AccountDrafts {
     if (message !== undefined && message.text === undefined) return;
     // Another draft can say the same words again, and is none of the message's business.
     const isThere = message !== undefined && message.id === boxOf(key, now.value).id;
-    // Whose letters stand right behind it: the last save says who wrote last.
-    const isOther = isThere && triesOf(now.row!)[browser]?.number !== now.row!.number;
-    const left = (text: string) => withoutMessage(text, message!.text!, isOther).text.trim();
-    const value = isThere ? restOf(key, now.value, left(textOf(key, now.value))) : now.value;
+    const value = isThere
+      ? restOf(key, now.value, withoutMessage(textOf(key, now.value), message.text!).text.trim())
+      : now.value;
     // The state counts up in any case. Is the save not here yet, the page takes the words out, and
     // what it saved before must not bring them back.
     const { id: to } = boxOf(key, value);

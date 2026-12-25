@@ -12,9 +12,9 @@
  */
 import {
   holdsMessage,
+  idAfter,
   joinText,
   joinUnknown,
-  keepsLastWord,
   withoutMessage,
   type JoinedText,
 } from "@prismshadow/penguin-server/api";
@@ -58,23 +58,29 @@ const isGone = (stored: unknown, mark: unknown): boolean => {
   return text === "" && sentAt === fieldsOf(mark).sentAt;
 };
 
+/** What is left of the draft `id` after a message, or a draft that nobody has named yet. */
+export const nextId = (id: unknown): string =>
+  typeof id === "string" ? idAfter(id) : randomHex(16);
+
 const isAnother = (was: Fields, mine: Fields): boolean =>
   was.id !== undefined && mine.id !== undefined && mine.id !== was.id;
+
+/** Whether the message that was going out of `was` has left `theirs`, in which another one can have written. */
+export function hasLeft({ id, sending }: Fields, theirs: Fields): boolean {
+  if (textOf(sending) === "" || theirs.id === id) return false;
+  // Its name tells. Another name still can stand for both drafts, joined before the message went.
+  return theirs.id === nextId(id) || !holdsMessage(textOf(theirs), textOf(sending));
+}
 
 /** The words of a box, by what both sides did since `was`. */
 function joinWords(was: Fields | undefined, theirs: Fields, mine: Fields): JoinedText {
   if (was === undefined) return joinUnknown(textOf(theirs), textOf(mine));
   // Its message has gone since, from a box that still holds it too.
   const message = textOf(was.sending);
-  if (message !== "" && !holdsMessage(textOf(theirs), message, theirs.id !== was.id)) {
-    const isOther = keepsLastWord(textOf(theirs), message);
-    const before = {
-      ...was,
-      text: withoutMessage(textOf(was), message, isOther).text,
-      sending: null,
-    };
+  if (hasLeft(was, theirs)) {
+    const before = { ...was, text: withoutMessage(textOf(was), message).text, sending: null };
     if (isAnother(was, mine)) return joinWords(before, theirs, mine);
-    const own = withoutMessage(textOf(mine), message, isOther);
+    const own = withoutMessage(textOf(mine), message);
     const { text, place } = joinWords(before, theirs, { ...mine, text: own.text });
     return { text, place: (at) => place(own.place(at)) };
   }
@@ -87,14 +93,14 @@ function joinWords(was: Fields | undefined, theirs: Fields, mine: Fields): Joine
 
 /**
  * A draft is named as it is there by now, for both send it under one name. Is none there any more,
- * what the box began since keeps its id, and what is left of the one that went gets a new one.
+ * what the box began since keeps its id, and what is left of the one that went gets the next one.
  * Words without an id would be compared with a message that has gone.
  */
 function idOf(was: Fields, theirs: Fields, mine: Fields, text: string): unknown {
   if (isSame(theirs.id, was.id)) return mine.id;
   if (theirs.id !== undefined || text === "") return theirs.id;
   const isNew = isAnother(was, mine) || textOf(was) === "";
-  return (isNew ? mine.id : undefined) ?? randomHex(16);
+  return (isNew ? mine.id : undefined) ?? nextId(was.id);
 }
 
 /** A message box's draft. `was` is undefined when nobody can say where the two began. */
