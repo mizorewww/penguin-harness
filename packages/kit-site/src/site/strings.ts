@@ -50,7 +50,6 @@ const en = {
   },
   notLoaded: { title: "This page didn’t load", body: "Check the connection, then load it again.", again: "Load again" },
   part: {
-    app: { coming: "The app is on its way", failed: "This app didn’t load" },
     code: { coming: "The code is on its way", failed: "The code didn’t load" },
     page: { coming: "The page is on its way", failed: "This page didn’t load" },
     still: "It still didn’t load.",
@@ -114,7 +113,6 @@ const zh: Strings = {
   },
   notLoaded: { title: "页面没有加载出来", body: "检查网络后再试一次。", again: "重新加载" },
   part: {
-    app: { coming: "正在加载应用", failed: "应用没有加载出来" },
     code: { coming: "正在加载代码", failed: "代码没有加载出来" },
     page: { coming: "正在加载页面", failed: "页面没有加载出来" },
     still: "还是没有加载出来。",
