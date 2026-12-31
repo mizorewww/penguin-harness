@@ -20,7 +20,7 @@
  * Given the line drops,
  * Then the code says so in its sheet, and comes when the line is back.
  *
- * Given somebody closes the code, or their window changes its size,
+ * Given somebody closes the code, their window changes its size, or they come Back or load the page anew,
  * Then they are where they were.
  *
  * And the numbers on the page are the ones counted from the apps' files.
@@ -360,6 +360,38 @@ test("a window that changes its layout keeps the state", async (t) => {
   await page.waitForTimeout(300)
   assert.equal(await onTop(page), 3)
 })
+
+for (const [width, height] of [[1024, 768], [1440, 900], [390, 844]])
+  test(`Back from another page, and a reload, come to where the reader was: ${width} by ${height}`, async (t) => {
+    const { page } = await open(t, "/?lang=en", { viewport: { width, height } })
+    const errors = []
+    page.on("pageerror", (error) => errors.push(String(error)))
+    const down = () => page.evaluate(() => document.querySelector("#site-page").scrollTop)
+    // From the middle, and from the end.
+    for (const state of [4, 6]) {
+      if (state === 6) await page.evaluate(() => (document.querySelector("#site-page").scrollTop = 1e6))
+      else await goTo(page, state)
+      await page.waitForTimeout(300)
+      const before = await down()
+      assert.ok(before > 500)
+      const same = async (how) => {
+        await page.locator("[data-page=home] [data-sheet]").first().waitFor()
+        // The side bar folds, and the page takes its room: until all of that is over.
+        await page.waitForTimeout(1000)
+        const now = await down()
+        assert.ok(Math.abs(now - before) <= 2, `${how}, state ${state}: ${before} became ${now}`)
+      }
+      // The page's own link: pressing it is no scroll, wherever the page is.
+      await page.locator("[data-page=home] a[href*='/docs/components']").first().dispatchEvent("click")
+      await page.locator("[data-page=home]").waitFor({ state: "detached" })
+      await page.waitForTimeout(500)
+      await page.goBack()
+      await same("Back")
+      await page.reload()
+      await same("Reload")
+    }
+    assert.deepEqual(errors, [])
+  })
 
 /** The site answers as a new version does: another entry script, and no file of the old one. */
 const NEW = { contentType: "text/html", body: "<!doctype html><script type=module src=/assets/another.js></script>" }

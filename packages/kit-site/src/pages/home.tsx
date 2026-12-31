@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Link } from "react-router"
+import { Link, useLocation } from "react-router"
 import { buttonVariants, cn } from "@prismshadow/penguin-kit"
 import { ArrowDown } from "lucide-react"
 
@@ -44,6 +44,11 @@ const Phrases = ({ children }: { children: string }) =>
     </React.Fragment>
   ))
 
+/** How far down the reader is, and where each sheet starts in the layout that this is true of. */
+type Place = { at: number; starts: number[]; end: number }
+/** Where each visit was left, by its entry in the browser's history. */
+const visits = new Map<string, Place>()
+
 /**
  * Which sheet lies on top, by how far down the page is: a sheet counts once three quarters of its way are behind it.
  * A window that changes its size, or its layout, keeps the reader at the same place of the same sheet. The second
@@ -51,41 +56,50 @@ const Phrases = ({ children }: { children: string }) =>
  */
 function useStage(track: React.RefObject<HTMLElement | null>) {
   const [now, setNow] = React.useState(0)
-  const stage = React.useRef({ sheets: [] as Element[], starts: [] as number[], way: 0, end: 0 })
+  const { key } = useLocation()
+  const stage = React.useRef({ sheets: [] as Element[], starts: [] as number[], way: 0 })
   const tabbed = React.useRef(false)
 
-  React.useEffect(() => {
+  // In step with the page's change, so that nothing is measured of a page that is gone.
+  React.useLayoutEffect(() => {
     const page = pageScroller()!
-    let [at, size] = [page.scrollTop, ""]
+    // Back from a page with a wide side bar, the first layout still has its room: the place that the site
+    // gives back is of the layout it was left in, and goes with it from there.
+    let place = visits.get(key)
+    let size = ""
     const sizeNow = () => `${page.clientWidth} ${page.clientHeight}`
-    const look = () => {
-      const { starts, way } = stage.current
-      const lead = Math.min(way * 0.25, starts[1] * 0.8)
+    const look = ({ at, starts }: Place) => {
+      const lead = Math.min(stage.current.way * 0.25, starts[1] * 0.8)
       setNow(starts.findLastIndex((start) => start - lead <= at))
     }
     const measure = () => {
-      const was = stage.current
-      const sheets = [...track.current!.querySelectorAll("[data-sheet]")]
-      const head = parseFloat(getComputedStyle(sheets[1]).top) || 0
-      const above = page.getBoundingClientRect().top - page.scrollTop + head
-      const starts = sheets.map((sheet, i) => (i ? sheet.previousElementSibling!.getBoundingClientRect().top - above : 0))
+      const was = place
+      const sheets = [...track.current!.querySelectorAll<HTMLElement>("[data-sheet]")]
+      const sticks = getComputedStyle(sheets[0]).position === "sticky"
+      const head = sticks ? parseFloat(getComputedStyle(sheets[1]).top) : 0
+      // By the heights of what stands before each: a sheet that sticks doesn't tell where it comes from, and in
+      // the frame of a new layout the browser still gives some of the others their old place.
+      const tall = (el: Element | null) => el?.getBoundingClientRect().height ?? 0
+      const starts = [0, tall(sheets[0]) + (sticks ? 0 : tall(sheets[0].previousElementSibling))]
+      for (const sheet of sheets.slice(1, -1)) starts.push(starts.at(-1)! + (sticks ? tall(sheet) + tall(sheet.nextElementSibling) : tall(sheet.parentElement)))
       const end = page.scrollHeight - page.clientHeight
-      stage.current = { sheets, starts, way: page.clientHeight - head, end }
-      if (was.sheets.length) {
-        const i = was.starts.findLastIndex((start) => start <= at + 1)
-        const part = (at - was.starts[i]) / ((was.starts[i + 1] ?? was.end) - was.starts[i] || 1)
-        const to = at >= was.end - 1 ? end : starts[i] + part * ((starts[i + 1] ?? end) - starts[i])
+      let to = page.scrollTop
+      if (was) {
+        const i = was.starts.findLastIndex((start) => start <= was.at + 1)
+        const part = (was.at - was.starts[i]) / ((was.starts[i + 1] ?? was.end) - was.starts[i] || 1)
+        to = was.at >= was.end - 1 ? end : starts[i] + part * ((starts[i + 1] ?? end) - starts[i])
         if (Math.abs(to - page.scrollTop) > 1) page.scrollTop = to
       }
-      at = page.scrollTop
+      stage.current = { sheets, starts, way: page.clientHeight - head }
+      place = { at: Math.abs(to - page.scrollTop) > 1 ? page.scrollTop : to, starts, end }
       size = sizeNow()
-      look()
+      look(place)
     }
     // Smaller or larger, the box moves by itself: that isn't where the reader went.
     const scrolled = () => {
-      if (size !== sizeNow()) return
-      at = page.scrollTop
-      look()
+      if (!place || size !== sizeNow() || Math.abs(page.scrollTop - place.at) < 1) return
+      place.at = page.scrollTop
+      look(place)
     }
     const grown = new ResizeObserver(measure)
     grown.observe(page)
@@ -94,11 +108,12 @@ function useStage(track: React.RefObject<HTMLElement | null>) {
     const note = (event: Event) => (tabbed.current = event instanceof KeyboardEvent && event.key === "Tab")
     for (const type of ["keydown", "pointerdown"]) addEventListener(type, note, true)
     return () => {
+      if (place) visits.set(key, place)
       grown.disconnect()
       page.removeEventListener("scroll", scrolled)
       for (const type of ["keydown", "pointerdown"]) removeEventListener(type, note, true)
     }
-  }, [track])
+  }, [track, key])
 
   const bring = React.useCallback((event: React.FocusEvent) => {
     const { sheets, starts, way } = stage.current
