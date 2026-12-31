@@ -118,8 +118,8 @@ function branchOf(slot: number) {
 
 export type Stem = { id: number; kind: Kind; slot: number }
 
-/** The bunch as it is now. A press on a flower takes its kind out. */
-export const Bouquet = React.memo(function Bouquet({ stems, onTake, className }: { stems: Stem[]; onTake: (kind: Kind) => void; className?: string }) {
+/** The bunch. */
+export const Bouquet = React.memo(function Bouquet({ stems, className }: { stems: Stem[]; className?: string }) {
   const flowers = stems.filter((s) => s.kind !== "eucalyptus").sort((a, b) => b.slot - a.slot)
   const branches = stems.filter((s) => s.kind === "eucalyptus")
   return (
@@ -135,13 +135,13 @@ export const Bouquet = React.memo(function Bouquet({ stems, onTake, className }:
       <path d="M330 622L570 208L592 392Z" fill={fold} />
       {branches.map((s) => {
         const at = branchOf(s.slot)
-        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={at.turn} onTake={onTake} />
+        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={at.turn} />
       })}
       {/* Leaves close the dome, so no paper shows between two flowers. */}
       {turnedLeaves}
       {flowers.map((s) => {
         const at = placeOf(s.slot)
-        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={s.kind === "tulip" ? (at.x - MIDDLE.x) * 0.22 : s.slot * 47} onTake={onTake} />
+        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={s.kind === "tulip" ? (at.x - MIDDLE.x) * 0.22 : s.slot * 47} />
       })}
       <path d="M330 640L70 392L176 452L300 520Z" fill={front} />
       <path d="M330 640L592 392L470 446L262 508Z" fill={fold} />
@@ -172,13 +172,11 @@ const turnedLeaves = Array.from({ length: 13 }, (_, i) => {
   )
 })
 
-const Put = React.memo(function Put({ kind, x, y, turned, onTake }: { kind: Kind; x: number; y: number; turned: number; onTake: (kind: Kind) => void }) {
+const Put = React.memo(function Put({ kind, x, y, turned }: { kind: Kind; x: number; y: number; turned: number }) {
   const s = size[kind]
   return (
-    // ui-allow clickable-box: a second way; the keyboard has a button for each kind
-    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} onClick={() => onTake(kind)} className="cursor-pointer">
-      {/* It grows into its place, and nods under the pointer. */}
-      <g className="transition-[scale,rotate] duration-(--duration-spring-expressive-default) ease-(--ease-spring-expressive-default) hover:scale-108 hover:rotate-8 motion-reduce:transition-none starting:scale-0">
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}>
+      <g>
         <g transform={`scale(${s}) rotate(${turned.toFixed(1)})`}>
           {kind === "eucalyptus" ? null : <circle cx={0} cy={0} r={43} transform={`rotate(${-turned.toFixed(1)}) translate(3 7)`} fill="#1c1400" opacity={0.16} />}
           {heads[kind]}

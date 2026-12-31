@@ -1,224 +1,149 @@
 import * as React from "react"
-import { Link, useLocation } from "react-router"
-import { buttonVariants, cn } from "@prismshadow/penguin-kit"
+import { Link } from "react-router"
+import { Bubble, BubbleContent, Card, CardContent, buttonVariants, cn } from "@prismshadow/penguin-kit"
 import { ArrowDown } from "lucide-react"
+import counted from "virtual:app-lines"
 
-import { Already } from "../home/already"
-import { Alarm } from "../home/apps/alarm/app"
 import { Bouquet } from "../home/apps/bouquet/app"
-import { Climb } from "../home/apps/climb/app"
-import { Lease } from "../home/apps/lease/app"
-import { pageScroller } from "../site/page-scroller"
+import { Cafe, useCafe } from "../home/apps/cafe/app"
 import { type Lang, usePrefs } from "../site/prefs"
+import { components } from "../site/registry"
 import { DOWNLOAD } from "../site/repository"
 
-/** What the sentence ends in, state by state. "|" is where a line breaks on a phone. */
 const copy = {
   en: {
-    say: "One sentence,",
-    ends: ["one page|for an Agent.", "one alarm|explained.", "one bouquet.", "one lease|put right.", "one way up.", "and fewer tokens.", "the next page|is yours."],
-    lead: "Agents build it with Penguin Kit.",
+    title: ["The UI library", "for Agents."],
+    lead: `${components.length} React components. Every page is made of them.`,
     start: "Download PenguinHarness",
     browse: "Browse components",
+    apart: "A page, taken apart",
+    say: ["Say one sentence,", "the Agent puts it together."],
+    ask: "Build me a page: which coffee sold best? Ask me before you order.",
+    cafe: "A page for a café: a question, the Agent’s answer, a chart and an approval",
+    life: "For a florist, too.",
+    bouquet: "A florist’s order: a bouquet, its flowers, a card and a price",
+    tokens: ["Fewer tokens:", "it is written already."],
+    ready: "lines from the library",
+    wrote: "lines by the Agent",
   },
   zh: {
-    say: "说一句话，",
-    ends: ["搓一个|Agent 页面。", "查清一次报警。", "配好一束花。", "改好一份合同。", "看谁爬得上去。", "token 也省了。", "下一页是你的。"],
-    lead: "Agent 用 Penguin Kit 来写。",
+    title: ["给 Agent 的", "UI 组件库。"],
+    lead: `${components.length} 个 React 组件，拼出每一页。`,
     start: "下载 PenguinHarness",
     browse: "浏览组件",
+    apart: "一个页面，拆开来看",
+    say: ["说一句话，", "Agent 就拼好一页。"],
+    ask: "搓一个页面：看看哪款咖啡卖得最好，订货之前先问我。",
+    cafe: "给咖啡店的页面：一个问题、Agent 的回答、一张图表和一次确认",
+    life: "花店也用得上。",
+    bouquet: "花店的订单：一束花、用了哪些花、卡片和价格",
+    tokens: ["省 token，", "省在不用写。"],
+    ready: "行，组件库里现成的",
+    wrote: "行，Agent 写的",
   },
 } satisfies Record<Lang, unknown>
 
-/** Drawn again only when they come to lie on top, or go under. */
-const APPS = [React.memo(Alarm), React.memo(Bouquet), React.memo(Lease), React.memo(Climb)]
-const LINE = "font-heading leading-[1.1] font-semibold tracking-tighter wrap-anywhere break-keep @2xl/page:text-6xl @4xl/page:text-7xl stage-large:text-8xl stage-huge:text-9xl"
-/** How far Page Down goes: all but 40px of the page's box on a Mac, seven eighths of it elsewhere. */
-const PAGE = /Mac/.test(navigator.platform) ? "[--page:calc(var(--stage)-40px)]" : "[--page:calc(var(--stage)*0.875)]"
-/** Its ground hides the sheet it is drawn over. */
-const SHEET = "bg-background stage:sticky stage:top-(--head) stage:h-[calc(var(--stage)-var(--head))]"
+const TITLE = "font-heading text-4xl leading-[1.1] font-semibold tracking-tighter @md/page:text-5xl @3xl/page:text-6xl @6xl/page:text-7xl"
+const Lines = ({ children }: { children: string[] }) => children.map((line) => <span key={line} className="block break-keep">{line}</span>)
 
-const Phrases = ({ children }: { children: string }) =>
-  children.split("|").map((part, i) => (
-    <React.Fragment key={part}>
-      {i ? " " : null}
-      <span className="inline-block">{part}</span>
-    </React.Fragment>
-  ))
+type Name = keyof ReturnType<typeof useCafe>
+/** The page's two columns, as in the page itself, and how far each part has come from its place in it. */
+const APART: { name: Name; page: string; from: string }[][] = [
+  [
+    { name: "Message", page: "message", from: "starting:translate-y-32" },
+    { name: "Trace", page: "trace", from: "starting:translate-y-12" },
+    { name: "Confirmation", page: "confirmation", from: "starting:-translate-y-8" },
+    { name: "PromptInput", page: "prompt-input", from: "starting:-translate-y-28" },
+  ],
+  [
+    { name: "Stat", page: "stat", from: "starting:translate-y-28" },
+    { name: "Chart", page: "chart", from: "starting:translate-y-4" },
+    { name: "Switch", page: "switch", from: "starting:-translate-y-28" },
+  ],
+]
+/** These two have a shape of their own. */
+const BARE: Name[] = ["Message", "Confirmation"]
+/** The parts as they are, seen from a little nearer. */
+const NEAR = "@4xl/page:[zoom:1.3]"
 
-/** How far down the reader is, and where each sheet starts in the layout that this is true of. */
-type Place = { at: number; starts: number[]; end: number }
-/** Where each visit was left, by its entry in the browser's history. */
-const visits = new Map<string, Place>()
-
-/**
- * Which sheet lies on top, by how far down the page is: a sheet counts once three quarters of its way are behind it.
- * A window that changes its size, or its layout, keeps the reader at the same place of the same sheet. The second
- * value brings a sheet to the top for whoever comes to it with Tab: under another one, the browser counts it as in sight.
- */
-function useStage(track: React.RefObject<HTMLElement | null>) {
-  const [now, setNow] = React.useState(0)
-  const { key } = useLocation()
-  const stage = React.useRef({ sheets: [] as Element[], starts: [] as number[], way: 0 })
-  const tabbed = React.useRef(false)
-
-  // In step with the page's change, so that nothing is measured of a page that is gone.
-  React.useLayoutEffect(() => {
-    const page = pageScroller()!
-    // Back from a page with a wide side bar, the first layout still has its room: the place that the site
-    // gives back is of the layout it was left in, and goes with it from there.
-    let place = visits.get(key)
-    let size = ""
-    const sizeNow = () => `${page.clientWidth} ${page.clientHeight}`
-    const look = ({ at, starts }: Place) => {
-      const lead = Math.min(stage.current.way * 0.25, starts[1] * 0.8)
-      setNow(starts.findLastIndex((start) => start - lead <= at))
-    }
-    const measure = () => {
-      const was = place
-      const sheets = [...track.current!.querySelectorAll<HTMLElement>("[data-sheet]")]
-      const sticks = getComputedStyle(sheets[0]).position === "sticky"
-      const head = sticks ? parseFloat(getComputedStyle(sheets[1]).top) : 0
-      // By the heights of what stands before each: a sheet that sticks doesn't tell where it comes from, and in
-      // the frame of a new layout the browser still gives some of the others their old place.
-      const tall = (el: Element | null) => el?.getBoundingClientRect().height ?? 0
-      const starts = [0, tall(sheets[0]) + (sticks ? 0 : tall(sheets[0].previousElementSibling))]
-      for (const sheet of sheets.slice(1, -1)) starts.push(starts.at(-1)! + (sticks ? tall(sheet) + tall(sheet.nextElementSibling) : tall(sheet.parentElement)))
-      const end = page.scrollHeight - page.clientHeight
-      let to = page.scrollTop
-      if (was) {
-        const i = was.starts.findLastIndex((start) => start <= was.at + 1)
-        const part = (was.at - was.starts[i]) / ((was.starts[i + 1] ?? was.end) - was.starts[i] || 1)
-        to = was.at >= was.end - 1 ? end : starts[i] + part * ((starts[i + 1] ?? end) - starts[i])
-        if (Math.abs(to - page.scrollTop) > 1) page.scrollTop = to
-      }
-      stage.current = { sheets, starts, way: page.clientHeight - head }
-      place = { at: Math.abs(to - page.scrollTop) > 1 ? page.scrollTop : to, starts, end }
-      size = sizeNow()
-      look(place)
-    }
-    // Smaller or larger, the box moves by itself: that isn't where the reader went.
-    const scrolled = () => {
-      if (!place || size !== sizeNow() || Math.abs(page.scrollTop - place.at) < 1) return
-      place.at = page.scrollTop
-      look(place)
-    }
-    const grown = new ResizeObserver(measure)
-    grown.observe(page)
-    grown.observe(track.current!)
-    page.addEventListener("scroll", scrolled, { passive: true })
-    const note = (event: Event) => (tabbed.current = event instanceof KeyboardEvent && event.key === "Tab")
-    for (const type of ["keydown", "pointerdown"]) addEventListener(type, note, true)
-    return () => {
-      if (place) visits.set(key, place)
-      grown.disconnect()
-      page.removeEventListener("scroll", scrolled)
-      for (const type of ["keydown", "pointerdown"]) removeEventListener(type, note, true)
-    }
-  }, [track, key])
-
-  const bring = React.useCallback((event: React.FocusEvent) => {
-    const { sheets, starts, way } = stage.current
-    if (!tabbed.current || getComputedStyle(event.currentTarget).position !== "sticky") return
-    const i = sheets.indexOf(event.currentTarget)
-    const page = pageScroller()!
-    if (page.scrollTop < starts[i] || page.scrollTop > (starts[i + 1] ?? Infinity) - way) page.scrollTop = i && starts[i] + 1
-  }, [])
-  return [now, bring] as const
+function Apart() {
+  const part = useCafe()
+  return (
+    <div className="grid grid-cols-1 gap-x-8 gap-y-7 @4xl/page:grid-cols-2">
+      {APART.map((column, i) => (
+        <ul key={i} className={cn("flex min-w-0 flex-col gap-7 transition-[translate] delay-500 duration-(--duration-spring-expressive-slow) ease-(--ease-spring-expressive-slow) motion-reduce:transition-none", i ? "@4xl/page:starting:-translate-x-6" : "@4xl/page:starting:translate-x-6")}>
+          {column.map(({ name, page, from }) => (
+            <li key={name} className={cn("flex flex-col gap-2 transition-[translate] delay-500 duration-(--duration-spring-expressive-slow) ease-(--ease-spring-expressive-slow) motion-reduce:transition-none", from, name === "Chart" && "flex-1")}>
+              <Link to={`/docs/components/${page}`} className="w-fit font-mono text-lg font-medium text-white [font-variant-ligatures:none] underline-offset-4 hover:underline">
+                {`<${name} />`}
+              </Link>
+              <div inert className={cn("flex flex-1 flex-col", NEAR)}>
+                {BARE.includes(name) ? part[name] : <Card className={cn("flex-1", name === "PromptInput" && "p-0")}><CardContent className={cn("flex flex-1 flex-col justify-center", name === "PromptInput" && "p-0")}>{part[name]}</CardContent></Card>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ))}
+    </div>
+  )
 }
 
-/**
- * One sentence stands still, and what it ends in becomes the page under it. The pages are sheets that the
- * reader's own scrolling draws one over the other (`position: sticky`); a script only looks which one lies
- * on top. In a narrow or low window, and for whoever wants no motion, they are plain sections.
- *
- * The states are one Page Down apart (`--page`). `--rest` is what that leaves for a sheet to stay on top, and a
- * press lands in the middle of it.
- */
+/** What the kit is, what it looks like, what is made of it, what it saves, and where to get it. */
 export function HomePage() {
   const { lang } = usePrefs()
   const t = copy[lang]
-  const track = React.useRef<HTMLDivElement>(null)
-  const [now, bring] = useStage(track)
-  const heading = (i: number) => (
-    <h2 className={cn("text-4xl @max-xs/page:text-2xl", LINE, "px-(--site-page-px) pt-24 pb-8 stage:sr-only")}>
-      <Phrases>{t.ends[i]}</Phrases>
-    </h2>
-  )
+  const { lines, kit } = counted
+  const side = `${Math.sqrt(lines / (lines + kit)) * 100}%`
   return (
     <div className="@container/page" data-page="home">
-      <div
-        ref={track}
-        className={cn("relative stage:-mb-20 [--head:--spacing(56)] stage-large:[--head:--spacing(68)] stage-huge:[--head:--spacing(86)] [@media(height<44rem)]:[--head:--spacing(48)] [--stage:calc(100svh-var(--shell-row))] [--first:clamp(--spacing(32),calc(var(--stage)-var(--head)-var(--spacing)*48),--spacing(62))] [--rest:max(--spacing(16),calc(var(--page)-var(--stage)+var(--head)))]", PAGE)}
-      >
-        <header className="px-(--site-page-px) pt-16 stage:sticky stage:top-0 stage:h-(--head) stage:pt-8 [@media(height<44rem)]:stage:pt-5">
-          <h1 className={cn("text-5xl @max-xs/page:text-3xl", LINE)}>
-            <span className={cn("block transition-colors duration-(--duration-spring-effects-slow)", now > 0 && "stage:text-muted-foreground")}>{t.say}</span>
-            <span className="grid">
-              {t.ends.map((line, i) => (
-                <span
-                  key={line}
-                  aria-hidden={i > 0}
-                  data-line
-                  className={cn(
-                    "col-start-1 row-start-1 transition-[opacity,translate] motion-reduce:transition-none stage:whitespace-nowrap",
-                    i > 0 && "hidden stage:block",
-                    // What goes is gone before what comes can be read.
-                    i === now ? "duration-(--duration-spring-effects-slow) ease-(--ease-spring-effects-slow)" : "duration-(--duration-spring-effects-through) ease-(--ease-spring-effects-through) stage:opacity-0",
-                    i < now && "stage:-translate-y-[0.35em]",
-                    i > now && "stage:translate-y-[0.35em]"
-                  )}
-                >
-                  <Phrases>{line}</Phrases>
-                </span>
-              ))}
-            </span>
-          </h1>
+      <section className="grid @6xl/page:min-h-[calc(100svh-var(--shell-row))] @6xl/page:grid-cols-[29rem_minmax(0,1fr)]">
+        <header className="flex flex-col items-start px-(--site-page-px) pt-12 pb-12 @6xl/page:pt-16">
+          <h1 className={cn(TITLE, "text-5xl leading-[1.1]")}><Lines>{t.title}</Lines></h1>
+          <p className="mt-6 text-xl text-pretty @3xl/page:text-2xl">{t.lead}</p>
+          <div className="mt-10 flex flex-wrap items-center gap-2">
+            <a href={DOWNLOAD} className={buttonVariants({ size: "lg" })}>{t.start}</a>
+            <Link to="/docs/components" className={buttonVariants({ variant: "ghost", size: "lg" })}>{t.browse}</Link>
+          </div>
         </header>
-        <div data-sheet onFocus={bring} className="px-(--site-page-px) pt-6 stage:sticky stage:top-(--head) stage:h-(--first)">
-          <p className="mb-6 text-xl @6xl/page:text-2xl">{t.lead}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <a href={DOWNLOAD} className={buttonVariants({ size: "lg" })}>
-              {t.start}
-            </a>
-            <Link to="/docs/components" className={buttonVariants({ variant: "ghost", size: "lg" })}>
-              {t.browse}
-            </Link>
-          </div>
+        <div role="group" aria-label={t.apart} className="flex flex-col justify-center bg-kind-1 px-(--site-page-px) py-10">
+          <Apart />
         </div>
-        {APPS.map((App, i) => (
-          <section key={i} className="stage:contents">
-            {heading(i + 1)}
-            <div data-sheet onFocus={bring} className={cn("h-136", SHEET)}>
-              <App playing={now === i + 1} />
-            </div>
-            {/* The first screen's sheet is low, so that the next page shows its number: the way this leaves over is added here. */}
-            <div className={cn("hidden stage:block", i ? "h-(--rest)" : "h-[calc(var(--page)+var(--rest)/2-var(--first))]")} />
-          </section>
-        ))}
-        <section className="stage:contents">
-          {heading(5)}
-          <div data-sheet onFocus={bring} className={cn("h-136", SHEET)}>
-            <Already />
-          </div>
-          <div className="hidden h-(--rest) stage:block" />
-        </section>
-        <section className="stage:contents">
-          {heading(6)}
-          {/* The corner that the Agent wrote is the whole field now, and all of it is the button. The footer has the strip under it. */}
-          <div data-sheet onFocus={bring} className={cn("relative h-96", SHEET)}>
-            <div className="absolute inset-0 bg-kind-2 stage:bottom-20">
-              <a href={DOWNLOAD} className="group absolute inset-0 flex flex-col justify-between px-(--site-page-px) py-6 outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-inset">
-                <span className="font-heading text-4xl font-semibold tracking-tighter wrap-anywhere @max-xs/page:text-2xl @2xl/page:text-6xl @6xl/page:text-8xl">{t.start}</span>
-                <ArrowDown aria-hidden className="size-20 self-end transition-[translate] duration-(--duration-spring-spatial-default) ease-(--ease-spring-spatial-default) group-hover:translate-y-2 motion-reduce:transition-none @6xl/page:size-32" />
-              </a>
-              <Link to="/docs/components" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "absolute start-(--site-page-px) bottom-6")}>
-                {t.browse}
-              </Link>
-            </div>
-          </div>
-        </section>
-      </div>
+      </section>
+
+      <section className="pt-32 @4xl/page:pt-48">
+        <div className="px-(--site-page-px)">
+          <h2 className={TITLE}><Lines>{t.say}</Lines></h2>
+          <Bubble className="mt-10"><BubbleContent className="text-2xl">{t.ask}</BubbleContent></Bubble>
+        </div>
+        <div className="mt-12 bg-kind-1 px-(--site-page-px) py-10 @4xl/page:px-28 @4xl/page:py-20">
+          <div inert role="img" aria-label={t.cafe} className={NEAR}><Cafe /></div>
+        </div>
+      </section>
+
+      <section className="px-(--site-page-px) pt-32 @4xl/page:pt-48">
+        <h2 className={TITLE}>{t.life}</h2>
+        <div inert role="img" aria-label={t.bouquet} className={cn("mt-10", NEAR)}><Bouquet /></div>
+      </section>
+
+      <section className="pt-32 @4xl/page:pt-48">
+        <h2 className={cn(TITLE, "px-(--site-page-px)")}><Lines>{t.tokens}</Lines></h2>
+        <div className="relative mt-12 h-136 overflow-hidden bg-kind-3/45">
+          <p className="px-(--site-page-px) pt-8 text-2xl font-medium @4xl/page:text-3xl">
+            <span className="mb-2 block text-7xl leading-none tracking-tighter @4xl/page:text-9xl">{kit.toLocaleString("en")}</span>
+            {t.ready}
+          </p>
+          <div aria-hidden className="absolute start-0 bottom-0 bg-kind-2" style={{ width: side, height: side }} />
+          <p className="absolute start-(--written) bottom-6 text-2xl font-medium" style={{ "--written": `calc(${side} + 1.5rem)` } as React.CSSProperties}>
+            <span className="block text-5xl leading-none tracking-tighter @4xl/page:text-7xl">{lines.toLocaleString("en")}</span>
+            {t.wrote}
+          </p>
+        </div>
+      </section>
+
+      <a href={DOWNLOAD} className="group mt-32 flex min-h-96 flex-col justify-between bg-kind-1 px-(--site-page-px) py-10 text-white outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-inset @4xl/page:mt-48">
+        <span className={cn(TITLE, "@6xl/page:text-8xl")}>{t.start}</span>
+        <ArrowDown aria-hidden className="size-20 self-end transition-[translate] duration-(--duration-spring-spatial-default) ease-(--ease-spring-spatial-default) group-hover:translate-y-2 motion-reduce:transition-none @4xl/page:size-32" />
+      </a>
     </div>
   )
 }
