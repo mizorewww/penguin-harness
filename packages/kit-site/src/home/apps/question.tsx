@@ -11,7 +11,7 @@ export function Question({ work, onSkip, ask, why, no, yes, onAnswer, answered }
   work?: string
   /** Somebody came to the question before the work was over. */
   onSkip: () => void
-  ask: React.ReactNode
+  ask: string
   why?: string
   no: string
   yes: string
@@ -46,7 +46,7 @@ export function Question({ work, onSkip, ask, why, no, yes, onAnswer, answered }
       ) : (
         // It is there from the start, for the keyboard and a screen reader; it is seen once the work is done.
         <Confirmation state="approval-requested" className={cn(PLACE, "transition-opacity duration-(--duration-spring-effects-default)", work && "pointer-events-none opacity-0")}>
-          <ConfirmationTitle className="text-3xl">{ask}</ConfirmationTitle>
+          <ConfirmationTitle className="text-3xl break-keep">{ask}</ConfirmationTitle>
           {why ? <ConfirmationDescription className="text-lg">{why}</ConfirmationDescription> : null}
           <ConfirmationActions>
             <ConfirmationAction data-next size="lg" decision="deny" onClick={then(() => onAnswer(false))}>{no}</ConfirmationAction>

@@ -1,6 +1,6 @@
 // A florist's bouquet: which flowers go into it, and what it costs.
 import * as React from "react"
-import { AnimatedNumber, ToggleGroup, ToggleGroupItem, cn, useKitLocale, type KitLocale } from "@prismshadow/penguin-kit"
+import { AnimatedNumber, Toggle, cn, useKitLocale, type KitLocale } from "@prismshadow/penguin-kit"
 
 import { Bouquet as Drawing, Flower, type Kind, type Stem } from "./art"
 
@@ -37,20 +37,21 @@ export function Bouquet({ playing }: { playing: boolean }) {
   // The page is drawn again when it comes and goes; its flowers aren't.
   const choice = React.useMemo(
     () => (
-      <ToggleGroup multiple aria-label={t.flowers} value={kinds} onValueChange={(to) => setKinds(to as Kind[])} spacing={0.5} className="absolute inset-x-(--site-page-px) bottom-6 flex-wrap">
+      // The page is light in the dark theme too.
+      <div role="group" aria-label={t.flowers} className="absolute start-(--site-page-px) bottom-6 grid w-1/2 max-w-xl grid-cols-7 gap-1 @max-xs/page:grid-cols-4 [--accent:#ffffff99] @max-4xl/page:end-(--site-page-px) @max-4xl/page:w-auto">
         {KINDS.map((kind) => (
-          <ToggleGroupItem key={kind} value={kind} size="lg" aria-label={t.names[kind]}>
-            <Flower kind={kind} className={cn("size-5 @4xl/page:size-7", !kinds.includes(kind) && "opacity-40 grayscale")} />
-          </ToggleGroupItem>
+          <Toggle key={kind} align="start" size="lg" aria-label={t.names[kind]} pressed={kinds.includes(kind)} onPressedChange={(on) => setKinds((was) => KINDS.filter((k) => (k === kind ? on : was.includes(k))))}>
+            <Flower kind={kind} className={cn("h-auto w-full", !kinds.includes(kind) && "opacity-40 grayscale")} />
+          </Toggle>
         ))}
-      </ToggleGroup>
+      </div>
     ),
     [t, kinds]
   )
   return (
     <div className="relative h-full overflow-x-clip bg-[#ffcf3f] text-[#2a1d00]">
       {/* It stands higher than its page, and goes back into it when the next page comes. */}
-      <div className="absolute inset-0 stage:[clip-path:inset(-100svh_0_1px_0)]">
+      <div className="absolute inset-0 [clip-path:inset(-100svh_0_1px_0)]">
         <div className={cn("absolute inset-x-0 top-32 bottom-24 @4xl/page:start-7/12 @4xl/page:top-6 @4xl/page:-bottom-4 stage:-top-44 stage:transition-[translate] stage:duration-(--duration-spring-expressive-slow) stage:ease-(--ease-spring-expressive-slow) [@media(height<44rem)]:stage:-top-24", !playing && "stage:translate-y-80")}>
           <Drawing stems={stems} onTake={take} className="size-full" />
         </div>

@@ -30,7 +30,7 @@ const TEXT: Record<KitLocale, typeof en> = {
 }
 
 /** The share of failed checkouts over the night, in a box of 100 by 100: quiet, then the deploy. */
-const NIGHT = Array.from({ length: 175 }, (_, i) => i / 2).map((x) => `${x},${(90 - 72 * Math.max(0, 1 - Math.exp((48 - x) / 4)) + Math.sin(x * 0.9) * (x > 48 ? 1.4 : 0.3)).toFixed(1)}`).join(" ")
+const NIGHT = Array.from({ length: 175 }, (_, i) => i / 2).map((x) => `${x},${(90 - 72 * Math.max(0, 1 - Math.exp((34 - x) / 3)) + Math.sin(x * 0.9) * (x > 34 ? 1.4 : 0.3)).toFixed(1)}`).join(" ")
 
 export function Alarm({ playing }: { playing: boolean }) {
   const t = TEXT[useKitLocale()]
@@ -38,7 +38,7 @@ export function Alarm({ playing }: { playing: boolean }) {
   const [back, setBack] = React.useState<boolean>()
   return (
     <div className={cn("relative h-full overflow-hidden transition-colors duration-(--duration-spring-effects-slow)", back ? "bg-[#3ecf8e] text-[#00281a]" : "bg-[#ff5436] text-[#260400]")}>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" stroke="currentColor" strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="absolute inset-x-0 top-40 h-48 w-full @4xl/page:top-0 @4xl/page:h-full">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" stroke="currentColor" strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="absolute inset-x-0 top-40 h-48 w-full @max-xs/page:h-40 @4xl/page:top-0 @4xl/page:h-full">
         <polyline points={NIGHT} vectorEffect="non-scaling-stroke" />
         <path d={`M${NIGHT.split(" ").at(-1)}C90 19 89 90 93 90H101`} vectorEffect="non-scaling-stroke" className={cn("transition-opacity duration-(--duration-spring-effects-slow)", !back && "opacity-0")} />
       </svg>

@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Link } from "react-router"
 import { buttonVariants, cn } from "@prismshadow/penguin-kit"
+import { ArrowDown } from "lucide-react"
 
 import { Already } from "../home/already"
 import { Alarm } from "../home/apps/alarm/app"
@@ -43,33 +44,70 @@ const Phrases = ({ children }: { children: string }) =>
     </React.Fragment>
   ))
 
-/** Which sheet lies on top: the last one that has come most of its way up the window. */
-function useOnTop(track: React.RefObject<HTMLElement | null>) {
+/**
+ * Which sheet lies on top, by how far down the page is: a sheet counts once three quarters of its way are behind it.
+ * A window that changes its size, or its layout, keeps the reader at the same place of the same sheet. The second
+ * value brings a sheet to the top for whoever comes to it with Tab: under another one, the browser counts it as in sight.
+ */
+function useStage(track: React.RefObject<HTMLElement | null>) {
   const [now, setNow] = React.useState(0)
-  React.useEffect(() => {
-    const sheets = [...track.current!.querySelectorAll("[data-sheet]")]
-    const inSight = new Set<number>()
-    const eye = new IntersectionObserver(
-      (entries) => {
-        for (const { target, isIntersecting } of entries) inSight[isIntersecting ? "add" : "delete"](sheets.indexOf(target))
-        if (inSight.size) setNow(Math.max(...inSight))
-      },
-      { root: pageScroller(), rootMargin: "0px 0px -40% 0px" }
-    )
-    sheets.forEach((sheet) => eye.observe(sheet))
-    return () => eye.disconnect()
-  }, [track])
-  return now
-}
+  const stage = React.useRef({ sheets: [] as Element[], starts: [] as number[], way: 0, end: 0 })
+  const tabbed = React.useRef(false)
 
-/** A sheet under another counts as in sight for the browser: whoever comes to it with Tab is brought to where it lies on top. */
-function bring(event: React.FocusEvent<HTMLElement>) {
-  const sheet = event.currentTarget
-  if (!event.target.matches(":focus-visible") || getComputedStyle(sheet).position !== "sticky") return
-  const page = pageScroller()!
-  const before = sheet.previousElementSibling!
-  if (before.matches("header")) return void (page.scrollTop = 0)
-  page.scrollTop += before.getBoundingClientRect().top - page.getBoundingClientRect().top - parseFloat(getComputedStyle(sheet).top) + 1
+  React.useEffect(() => {
+    const page = pageScroller()!
+    let [at, size] = [page.scrollTop, ""]
+    const sizeNow = () => `${page.clientWidth} ${page.clientHeight}`
+    const look = () => {
+      const { starts, way } = stage.current
+      const lead = Math.min(way * 0.25, starts[1] * 0.8)
+      setNow(starts.findLastIndex((start) => start - lead <= at))
+    }
+    const measure = () => {
+      const was = stage.current
+      const sheets = [...track.current!.querySelectorAll("[data-sheet]")]
+      const head = parseFloat(getComputedStyle(sheets[1]).top) || 0
+      const above = page.getBoundingClientRect().top - page.scrollTop + head
+      const starts = sheets.map((sheet, i) => (i ? sheet.previousElementSibling!.getBoundingClientRect().top - above : 0))
+      const end = page.scrollHeight - page.clientHeight
+      stage.current = { sheets, starts, way: page.clientHeight - head, end }
+      if (was.sheets.length) {
+        const i = was.starts.findLastIndex((start) => start <= at + 1)
+        const part = (at - was.starts[i]) / ((was.starts[i + 1] ?? was.end) - was.starts[i] || 1)
+        const to = at >= was.end - 1 ? end : starts[i] + part * ((starts[i + 1] ?? end) - starts[i])
+        if (Math.abs(to - page.scrollTop) > 1) page.scrollTop = to
+      }
+      at = page.scrollTop
+      size = sizeNow()
+      look()
+    }
+    // Smaller or larger, the box moves by itself: that isn't where the reader went.
+    const scrolled = () => {
+      if (size !== sizeNow()) return
+      at = page.scrollTop
+      look()
+    }
+    const grown = new ResizeObserver(measure)
+    grown.observe(page)
+    grown.observe(track.current!)
+    page.addEventListener("scroll", scrolled, { passive: true })
+    const note = (event: Event) => (tabbed.current = event instanceof KeyboardEvent && event.key === "Tab")
+    for (const type of ["keydown", "pointerdown"]) addEventListener(type, note, true)
+    return () => {
+      grown.disconnect()
+      page.removeEventListener("scroll", scrolled)
+      for (const type of ["keydown", "pointerdown"]) removeEventListener(type, note, true)
+    }
+  }, [track])
+
+  const bring = React.useCallback((event: React.FocusEvent) => {
+    const { sheets, starts, way } = stage.current
+    if (!tabbed.current || getComputedStyle(event.currentTarget).position !== "sticky") return
+    const i = sheets.indexOf(event.currentTarget)
+    const page = pageScroller()!
+    if (page.scrollTop < starts[i] || page.scrollTop > (starts[i + 1] ?? Infinity) - way) page.scrollTop = i && starts[i] + 1
+  }, [])
+  return [now, bring] as const
 }
 
 /**
@@ -84,20 +122,7 @@ export function HomePage() {
   const { lang } = usePrefs()
   const t = copy[lang]
   const track = React.useRef<HTMLDivElement>(null)
-  const now = useOnTop(track)
-  const buttons = React.useMemo(
-    () => (
-      <div className="flex flex-wrap items-center gap-2">
-        <a href={DOWNLOAD} className={buttonVariants({ size: "lg" })}>
-          {t.start}
-        </a>
-        <Link to="/docs/components" className={buttonVariants({ variant: "ghost", size: "lg" })}>
-          {t.browse}
-        </Link>
-      </div>
-    ),
-    [t]
-  )
+  const [now, bring] = useStage(track)
   const heading = (i: number) => (
     <h2 className={cn("text-4xl @max-xs/page:text-2xl", LINE, "px-(--site-page-px) pt-24 pb-8 stage:sr-only")}>
       <Phrases>{t.ends[i]}</Phrases>
@@ -107,7 +132,7 @@ export function HomePage() {
     <div className="@container/page" data-page="home">
       <div
         ref={track}
-        className="relative stage:-mb-20 [--head:--spacing(56)] stage-large:[--head:--spacing(68)] stage-huge:[--head:--spacing(86)] [@media(height<44rem)]:[--head:--spacing(48)] [--stage:calc(100svh-var(--shell-row))] [--first:max(--spacing(32),calc(var(--stage)-var(--head)-var(--spacing)*48))] [--rest:max(--spacing(16),calc(var(--head)-var(--stage)*0.13))]"
+        className="relative stage:-mb-20 [--head:--spacing(56)] stage-large:[--head:--spacing(68)] stage-huge:[--head:--spacing(86)] [@media(height<44rem)]:[--head:--spacing(48)] [--stage:calc(100svh-var(--shell-row))] [--first:clamp(--spacing(32),calc(var(--stage)-var(--head)-var(--spacing)*48),--spacing(62))] [--rest:max(--spacing(16),calc(var(--head)-var(--stage)*0.13))]"
       >
         <header className="px-(--site-page-px) pt-16 stage:sticky stage:top-0 stage:h-(--head) stage:pt-8 [@media(height<44rem)]:stage:pt-5">
           <h1 className={cn("text-5xl @max-xs/page:text-3xl", LINE)}>
@@ -135,7 +160,14 @@ export function HomePage() {
         </header>
         <div data-sheet onFocus={bring} className="px-(--site-page-px) pt-6 stage:sticky stage:top-(--head) stage:h-(--first)">
           <p className="mb-6 text-xl @6xl/page:text-2xl">{t.lead}</p>
-          {buttons}
+          <div className="flex flex-wrap items-center gap-2">
+            <a href={DOWNLOAD} className={buttonVariants({ size: "lg" })}>
+              {t.start}
+            </a>
+            <Link to="/docs/components" className={buttonVariants({ variant: "ghost", size: "lg" })}>
+              {t.browse}
+            </Link>
+          </div>
         </div>
         {APPS.map((App, i) => (
           <section key={i} className="stage:contents">
@@ -156,8 +188,17 @@ export function HomePage() {
         </section>
         <section className="stage:contents">
           {heading(6)}
-          <div data-sheet onFocus={bring} className={cn("px-(--site-page-px) pb-16 stage:pt-6", SHEET)}>
-            {buttons}
+          {/* The corner that the Agent wrote is the whole field now, and all of it is the button. The footer has the strip under it. */}
+          <div data-sheet onFocus={bring} className={cn("relative h-96", SHEET)}>
+            <div className="absolute inset-0 bg-kind-2 stage:bottom-20">
+              <a href={DOWNLOAD} className="group absolute inset-0 flex flex-col justify-between px-(--site-page-px) py-6 outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-inset">
+                <span className="font-heading text-4xl font-semibold tracking-tighter wrap-anywhere @max-xs/page:text-2xl @2xl/page:text-6xl @6xl/page:text-8xl">{t.start}</span>
+                <ArrowDown aria-hidden className="size-20 self-end transition-[translate] duration-(--duration-spring-spatial-default) ease-(--ease-spring-spatial-default) group-hover:translate-y-2 motion-reduce:transition-none @6xl/page:size-32" />
+              </a>
+              <Link to="/docs/components" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "absolute start-(--site-page-px) bottom-6")}>
+                {t.browse}
+              </Link>
+            </div>
           </div>
         </section>
       </div>

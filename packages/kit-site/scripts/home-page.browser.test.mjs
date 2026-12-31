@@ -20,6 +20,9 @@
  * Given the line drops,
  * Then the code says so in its sheet, and comes when the line is back.
  *
+ * Given somebody closes the code, or their window changes its size,
+ * Then they are where they were.
+ *
  * And the numbers on the page are the ones counted from the apps' files.
  *
  * Of the rest of the site: a page that doesn't come starts the site again only if a new version is out, and
@@ -120,7 +123,7 @@ for (const [lang, width, height] of [["zh", 1440, 900], ["en", 1280, 640]])
 
 test("whoever goes by keyboard sees every control they are on, down and up again", async (t) => {
   const { page } = await open(t)
-  const all = await page.locator("[data-page=home] :is(a[href], button, input):not([tabindex='-1'], [data-slot=toggle-group-item])").count()
+  const all = await page.locator("[data-page=home] :is(a[href], button, input):not([tabindex='-1'])").count()
   await page.locator("[data-sheet] a").first().focus()
   const stop = () =>
     page.evaluate(async () => {
@@ -142,8 +145,7 @@ test("whoever goes by keyboard sees every control they are on, down and up again
       if (stops > 40) break
       await page.keyboard.press(key)
     }
-    // The flowers are one stop.
-    assert.equal(stops, all + 1, `${key} came by ${stops} controls`)
+    assert.equal(stops, all, `${key} came by ${stops} controls`)
     // Out at the end: back in from the other side.
     if (key === "Tab") await page.keyboard.press("Shift+Tab")
   }
@@ -160,13 +162,17 @@ test("an answer changes what it is about, and the focus goes on", async (t) => {
 
   await goTo(page, 3)
   const lease = sheet(page, 3)
-  const words = () => lease.locator("article").evaluate((el) => [...el.querySelectorAll("del, ins")].filter((word) => getComputedStyle(word).opacity === "1").map((word) => word.textContent).join())
+  const words = () => lease.locator("article").evaluate((el) => [...el.querySelectorAll("[data-word]")].filter((word) => getComputedStyle(word).opacity === "1").map((word) => word.textContent).join())
+  // A screen reader hears one of the two, before the answer and after it.
+  const heard = () => lease.locator("[data-word]:not([aria-hidden=true])").allTextContents()
+  assert.deepEqual(await heard(), ["tenant."])
   // Until the Agent has read it, its question isn't there for a mouse.
   await page.waitForFunction((el) => getComputedStyle(el).opacity === "1", await lease.locator("[data-slot=confirmation]").elementHandle())
   await lease.locator("[data-decision=allow]").click()
   await lease.getByText("Changed.").waitFor()
   await page.waitForTimeout(700)
   assert.equal(await words(), "landlord.")
+  assert.deepEqual(await heard(), ["landlord."])
   await lease.getByRole("button", { name: "Look again" }).click()
   await lease.locator("[data-decision=deny]").click()
   await lease.getByText("Left as it was.").waitFor()
@@ -215,9 +221,31 @@ test("the climber comes as far as their height lets them", async (t) => {
   await climb.getByText("Gets to the top.").waitFor()
   const top = await rests()
   assert.ok(top < (await climb.boundingBox()).y, "the top is over the page's edge")
-  await climb.getByRole("slider").press("Home")
-  await climb.getByText("cm too short.").waitFor()
+  const slider = climb.getByRole("slider")
+  for (let cm = 168; cm > 159; cm--) await slider.press("ArrowLeft")
+  await climb.getByText("159 cm").waitFor()
+  await climb.getByText("Gets to the top.").waitFor()
+  await slider.press("ArrowLeft")
+  await climb.getByText("158 cm").waitFor()
+  await climb.getByText("Can’t get to the top.").waitFor()
+  await slider.press("Home")
   assert.ok((await rests()) > top + 50, "somebody of 120 cm is still at the top")
+})
+
+test("a finger that scrolls the page from the slider leaves the height as it was", async (t) => {
+  const { context, page } = await open(t, "/?lang=en", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const slider = sheet(page, 4).getByRole("slider")
+  await slider.scrollIntoViewIfNeeded()
+  const { x, y } = await sheet(page, 4).locator("[data-slot=slider]").boundingBox()
+  const down = () => page.evaluate(() => document.querySelector("#site-page").scrollTop)
+  const before = await down()
+  const cdp = await context.newCDPSession(page)
+  const finger = (type, up) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: x + 60, y: y + 4 - up }] })
+  await finger("touchStart", 0)
+  for (let up = 20; up <= 200; up += 20) await finger("touchMove", up)
+  await finger("touchEnd")
+  await page.waitForFunction((before) => document.querySelector("#site-page").scrollTop > before + 100, before)
+  assert.equal(await slider.inputValue(), "168")
 })
 
 test("the headings are the sentence's states, each before its page", async (t) => {
@@ -285,8 +313,52 @@ test("without a line, the code says so in its sheet and comes when the line is b
   await page.getByText("It still didn’t load.").waitFor()
   await stays(page)
   await context.setOffline(false)
-  await page.locator("[data-slot=sheet-content]").getByText("AnimatedNumber").first().waitFor()
+  const sheetContent = page.locator("[data-slot=sheet-content]")
+  await sheetContent.getByText("AnimatedNumber").first().waitFor()
+  // All that is counted can be read there.
+  let lines = 0
+  const inApp = { Alarm: 3, Bouquet: 2, Lease: 1, Climb: 2 }
+  for (const tab of await sheetContent.getByRole("tab").all()) {
+    await tab.click()
+    const files = sheetContent.getByRole("tabpanel", { name: await tab.textContent() }).getByText(/^\d+ lines$/)
+    await files.nth(inApp[await tab.textContent()] - 1).waitFor()
+    for (const text of await files.allTextContents()) lines += parseInt(text)
+  }
+  assert.equal(lines, countApps().lines)
   await stays(page)
+})
+
+test("closing the code gives the focus back to its button, and the page stays", async (t) => {
+  const { page } = await open(t)
+  const down = () => page.evaluate(() => document.querySelector("#site-page").scrollTop)
+  await goTo(page, 4)
+  await sheet(page, 4).locator("[data-slot=slider-track]").click()
+  await goTo(page, 5)
+  const code = page.getByRole("button", { name: "See the code" })
+  for (const close of [() => page.keyboard.press("Escape"), () => page.mouse.click(200, 500)]) {
+    const before = await down()
+    await code.click()
+    await page.locator("[data-slot=sheet-content]").waitFor()
+    await close()
+    await page.locator("[data-slot=sheet-content]").waitFor({ state: "detached" })
+    assert.equal(await code.evaluate((el) => el === document.activeElement), true)
+    assert.equal(await down(), before)
+  }
+})
+
+test("a window that changes its layout keeps the state", async (t) => {
+  const { page } = await open(t)
+  await goTo(page, 3)
+  await ends(page, 3)
+  await page.setViewportSize({ width: 800, height: 900 })
+  await page.waitForFunction(() => {
+    const { top } = document.querySelectorAll("[data-sheet]")[3].getBoundingClientRect()
+    return top > 0 && top < innerHeight / 2
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await ends(page, 3)
+  await page.waitForTimeout(300)
+  assert.equal(await onTop(page), 3)
 })
 
 /** The site answers as a new version does: another entry script, and no file of the old one. */
