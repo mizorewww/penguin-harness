@@ -1,57 +1,32 @@
 /**
- * The home page in a real browser, as it was built (`dist/`), when something doesn't come.
+ * The home page in a real browser, as it was built (`dist/`).
  *
- * Given the page is open and the line drops,
- * When the reader asks for an app's code, or comes to an app that isn't loaded yet,
- * Then its own place says so and the page stays; and with the line back, it comes.
+ * Given a window with room, wide or low, in either language,
+ * When the reader scrolls, or presses Page Down,
+ * Then the sentence stands still and ends, one after the other, in each of its states, with that state's page on top.
  *
- * Given a file that several apps share fails,
- * Then "Try again" brings it too, though a browser doesn't ask twice for one it was told to import.
+ * Given somebody goes through the page with Tab, down and up again,
+ * Then every control lies open to the eye when it has the focus, the ones of a page that was under another too.
  *
- * Given the line drops just as an app's files, already fetched, are imported,
- * Then no second try can help in this page, and the button loads the page again.
+ * Given somebody answers the Agent, takes a flower out, or sets the climber's height, by mouse, key or finger,
+ * Then the page shows what came of it, and the focus stays in it.
  *
- * Given the first app isn't loaded yet,
- * Then the first words and buttons are there without it, and no chart came with the page.
+ * Given a screen reader,
+ * Then the headings are the sentence's states in their order, each before the page it names.
  *
- * Given a slow line,
- * Then the first app's files stand before the fonts, which a Chinese page has by the dozen.
+ * Given a phone, or somebody who wants no motion,
+ * Then the states are plain sections, their pages are finished, and nothing goes sideways.
  *
- * Given one app's file fails alone,
- * Then only its place says so, and "Try again" really asks for it again.
+ * Given the line drops,
+ * Then the code says so in its sheet, and comes when the line is back.
  *
- * Given a new version of the site went out while the page was open,
- * Then an app that isn't loaded yet says that the site was updated, and its button loads the page again.
+ * Given somebody closes the code, their window changes its size, or they come Back or load the page anew,
+ * Then they are where they were.
  *
- * Given a page of the site doesn't come,
- * Then the site starts again only if a new version is out.
+ * And the numbers on the page are the ones counted from the apps' files.
  *
- * Given the Gallery frames the Web App, which is no page of this site,
- * Then the app is shown once it has drawn something.
- *
- * Given somebody wants no motion,
- * Then the roast's curve is drawn, and falls once the flame is out.
- *
- * Given the reader jumps away from an Agent's page and straight back,
- * Then it goes on with its work.
- *
- * Given somebody uses the keyboard,
- * When a button they press goes away in the lease,
- * Then the focus goes on in the box.
- *
- * Given the pointer or a finger is over an Agent's talk that is at its end,
- * When the reader scrolls on, down or up,
- * Then the page goes on.
- *
- * Given the pointer rests on something that scrolls inside an app,
- * When the wheel goes on turning,
- * Then the page goes on after it.
- *
- * Given any width and the largest texts,
- * Then the lease's page is no higher than the window, however long its talk gets.
- *
- * Given an app isn't there yet, or doesn't come,
- * Then its place is already as high as the app will be, and nothing below it moves.
+ * Of the rest of the site: a page that doesn't come starts the site again only if a new version is out, and
+ * the Gallery's frame shows the Web App once it has drawn something.
  *
  *   node --test scripts/home-page.browser.test.mjs
  *   SLOWER=12 node --test scripts/home-page.browser.test.mjs   as on a machine 12 times slower
@@ -64,37 +39,14 @@ import { after, before, test } from "node:test"
 import { chromium } from "@playwright/test"
 import { preview } from "vite"
 
+import { countApps } from "./lib/app-lines.mjs"
+
 const SLOWER = Number(process.env.SLOWER ?? 1)
 const site = path.resolve(import.meta.dirname, "..")
-const assets = path.join(site, "dist/assets")
-/** The built app with a text that only one app has; the sheet's copy of its code has the text too, and needs no other file. */
-const fileWith = (text) => fs.readdirSync(assets).find((f) => /^app-.*\.js$/.test(f) && fs.readFileSync(path.join(assets, f), "utf8").includes(text) && needs(f).size > 1)
-
-/** The files a built file can't do without. */
-const needs = (file, all = new Set()) => {
-  if (all.has(file)) return all
-  all.add(file)
-  for (const [, next] of fs.readFileSync(path.join(assets, file), "utf8").matchAll(/(?:from|import)\s?"\.\/([^"]+\.js)"/g)) needs(next, all)
-  return all
-}
-
-/**
- * The built files are kept by the browser, as public/_headers has it on the site; Vite's own server says otherwise.
- * Not the entry: without a line a frame's page fails as a whole, but Playwright still lets its document through.
- */
-const kept = {
-  name: "kept",
-  configurePreviewServer: ({ middlewares }) =>
-    void middlewares.use((req, res, next) => {
-      const write = res.writeHead
-      if (/^\/assets\/(?!index-)/.test(req.url)) res.writeHead = (code, headers) => write.call(res, code, { ...headers, "Cache-Control": "public, max-age=31536000, immutable" })
-      next()
-    }),
-}
 
 let server, browser, origin
 before(async () => {
-  server = await preview({ root: site, logLevel: "silent", plugins: [kept], preview: { port: 0, host: "127.0.0.1" } })
+  server = await preview({ root: site, logLevel: "silent", preview: { port: 0, host: "127.0.0.1" } })
   origin = `http://127.0.0.1:${server.httpServer.address().port}`
   browser = await chromium.launch({ channel: "chromium" })
 })
@@ -104,161 +56,345 @@ after(async () => {
 })
 
 async function open(t, at = "/?lang=en", options = {}) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...options })
   t.after(() => context.close())
   const page = await context.newPage()
   if (SLOWER > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: SLOWER })
   await page.goto(origin + at)
   await page.locator("[data-page]").first().waitFor()
+  // The browser says "load" before the page has drawn itself, and the page is hidden until its letters are there.
+  await page.waitForFunction(() => document.querySelector("#root").style.visibility === "")
   await page.evaluate(() => (window.first = true))
   return { context, page }
 }
 const stays = async (page) => assert.ok(await page.evaluate(() => window.first === true), "the page was loaded anew")
-/** Scrolls as a hand does, until the place is on screen. */
-const goTo = (page, selector) =>
-  page.evaluate(async (selector) => {
+
+/** What the sentence ends in now, once it has come to rest. */
+const ends = (page, state) =>
+  page.waitForFunction(
+    (state) => {
+      const lines = [...document.querySelectorAll("[data-line]")]
+      const strength = lines.map((line) => Number(getComputedStyle(line).opacity))
+      return strength.every((it, i) => it === (i === state ? 1 : 0)) && lines[state].textContent
+    },
+    state,
+    { timeout: 10_000 * SLOWER }
+  )
+const sheet = (page, state) => page.locator("[data-sheet]").nth(state)
+/** The sheet that lies on top in the middle of the stage. */
+const onTop = (page) =>
+  page.evaluate(() => {
+    const box = document.querySelector("header:has(h1)").getBoundingClientRect()
+    const at = document.elementFromPoint(box.left + box.width / 2, box.bottom + 40).closest("[data-sheet]")
+    return [...document.querySelectorAll("[data-sheet]")].indexOf(at)
+  })
+/** Scrolls to where a state's sheet has just come to lie on top. */
+const goTo = async (page, state) => {
+  await sheet(page, state).evaluate((el) => {
     const box = document.querySelector("#site-page")
-    for (let i = 0; i < 80; i++) {
-      const away = document.querySelector(selector).getBoundingClientRect().top - 80
-      if (Math.abs(away) < 4) break
-      box.scrollTop += Math.min(500, away)
-      await new Promise((done) => setTimeout(done, 40))
+    box.scrollTop += el.previousElementSibling.getBoundingClientRect().top - box.getBoundingClientRect().top - (parseFloat(getComputedStyle(el).top) || 0) + 10
+  })
+}
+
+for (const [lang, width, height] of [["zh", 1440, 900], ["en", 1280, 640]])
+  test(`scrolling and Page Down come to every state in turn: ${lang}, ${width} by ${height}`, async (t) => {
+    const { page } = await open(t, `/?lang=${lang}`, { viewport: { width, height } })
+    const count = await page.locator("[data-sheet]").count()
+    assert.equal(count, 7)
+    const place = await page.locator("h1").boundingBox()
+    for (const way of ["wheel", "keys"]) {
+      await page.evaluate(() => (document.querySelector("#site-page").scrollTop = 0))
+      await page.locator("#site-page").focus()
+      await page.mouse.move(width / 2, height / 2)
+      await ends(page, 0)
+      const seen = [0]
+      for (let state = 1; state < count; state++) {
+        if (way === "keys") await page.keyboard.press("PageDown")
+        else await page.mouse.wheel(0, height * 0.84)
+        await ends(page, state)
+        await page.waitForTimeout(300)
+        assert.equal(await onTop(page), state, `${way}: another page lies under the words of state ${state}`)
+        seen.push(state)
+        if (state < count - 1) assert.deepEqual(await page.locator("h1").boundingBox(), place, `${way}: the sentence moved at state ${state}`)
+      }
+      assert.equal(seen.length, count)
     }
-  }, selector)
+  })
+
+test("whoever goes by keyboard sees every control they are on, down and up again", async (t) => {
+  const { page } = await open(t)
+  const all = await page.locator("[data-page=home] :is(a[href], button, input):not([tabindex='-1'])").count()
+  await page.locator("[data-sheet] a").first().focus()
+  const stop = () =>
+    page.evaluate(async () => {
+      const el = document.activeElement
+      if (!el.closest("[data-page=home]")) return null
+      // Until the page has come to rest where the focus is.
+      await new Promise((done) => setTimeout(done, 700))
+      const box = (el.matches("input") ? el.closest("[data-slot=slider]") : el).getBoundingClientRect()
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      const own = el.closest("[data-sheet]")
+      const strength = (node) => (node && node !== own ? Number(getComputedStyle(node).opacity) * strength(node.parentElement) : 1)
+      return { name: el.getAttribute("aria-label") ?? el.textContent, open: own.contains(top) && strength(el.parentElement) === 1 }
+    })
+  for (const key of ["Tab", "Shift+Tab"]) {
+    let stops = 0
+    for (let one = await stop(); one; one = await stop()) {
+      assert.ok(one.open, `${key}: “${one.name}” has the focus and can't be seen`)
+      stops++
+      if (stops > 40) break
+      await page.keyboard.press(key)
+    }
+    assert.equal(stops, all, `${key} came by ${stops} controls`)
+    // Out at the end: back in from the other side.
+    if (key === "Tab") await page.keyboard.press("Shift+Tab")
+  }
+})
+
+test("an answer changes what it is about, and the focus goes on", async (t) => {
+  const { page } = await open(t)
+  await goTo(page, 1)
+  const alarm = sheet(page, 1)
+  await alarm.getByRole("button", { name: "Roll back" }).press("Enter")
+  await alarm.getByText("Checkouts work again.").waitFor()
+  await alarm.getByText("0.3%").first().waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Start over")
+
+  await goTo(page, 3)
+  const lease = sheet(page, 3)
+  const words = () => lease.locator("article").evaluate((el) => [...el.querySelectorAll("[data-word]")].filter((word) => getComputedStyle(word).opacity === "1").map((word) => word.textContent).join())
+  // A screen reader hears one of the two, before the answer and after it.
+  const heard = () => lease.locator("[data-word]:not([aria-hidden=true])").allTextContents()
+  assert.deepEqual(await heard(), ["tenant."])
+  // Until the Agent has read it, its question isn't there for a mouse.
+  await page.waitForFunction((el) => getComputedStyle(el).opacity === "1", await lease.locator("[data-slot=confirmation]").elementHandle())
+  await lease.locator("[data-decision=allow]").click()
+  await lease.getByText("Changed.").waitFor()
+  await page.waitForTimeout(700)
+  assert.equal(await words(), "landlord.")
+  assert.deepEqual(await heard(), ["landlord."])
+  await lease.getByRole("button", { name: "Look again" }).click()
+  await lease.locator("[data-decision=deny]").click()
+  await lease.getByText("Left as it was.").waitFor()
+  await page.waitForTimeout(700)
+  assert.equal(await words(), "tenant.")
+})
+
+/** A finger goes down and up by itself: on Linux the browser's own made-up finger never moves, on any page. */
+async function tap(cdp, { x, y, width, height }) {
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] })
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+}
+
+test("a kind of flower is taken out and put back, by key and by finger", async (t) => {
+  for (const hasTouch of [false, true]) {
+    const { context, page } = await open(t, "/?lang=en", hasTouch ? { viewport: { width: 390, height: 844 }, hasTouch } : {})
+    await goTo(page, 2)
+    const bouquet = sheet(page, 2)
+    const peony = bouquet.getByRole("button", { name: "Peony" })
+    const cost = async (text) => bouquet.getByText(text, { exact: true }).first().waitFor()
+    await cost("$286")
+    if (hasTouch) await peony.scrollIntoViewIfNeeded()
+    const cdp = await context.newCDPSession(page)
+    const press = async () => (hasTouch ? tap(cdp, await peony.boundingBox()) : peony.press("Space"))
+    await press()
+    await cost("$198")
+    assert.equal(await peony.getAttribute("aria-pressed"), "false")
+    await press()
+    await cost("$286")
+  }
+})
+
+test("the climber comes as far as their height lets them", async (t) => {
+  const { page } = await open(t)
+  await goTo(page, 4)
+  const climb = sheet(page, 4)
+  /** Where the head is once the climber rests. */
+  const rests = () =>
+    climb.locator("svg > g:last-child > g").evaluate(async (el) => {
+      for (let was, now; ; was = now) {
+        now = el.getBoundingClientRect().top
+        if (now === was) return now
+        await new Promise((done) => setTimeout(done, 1000))
+      }
+    })
+  await climb.getByText("Gets to the top.").waitFor()
+  const top = await rests()
+  assert.ok(top < (await climb.boundingBox()).y, "the top is over the page's edge")
+  const slider = climb.getByRole("slider")
+  for (let cm = 168; cm > 159; cm--) await slider.press("ArrowLeft")
+  await climb.getByText("159 cm").waitFor()
+  await climb.getByText("Gets to the top.").waitFor()
+  await slider.press("ArrowLeft")
+  await climb.getByText("158 cm").waitFor()
+  await climb.getByText("Can’t get to the top.").waitFor()
+  await slider.press("Home")
+  assert.ok((await rests()) > top + 50, "somebody of 120 cm is still at the top")
+})
+
+test("a finger that scrolls the page from the slider leaves the height as it was", async (t) => {
+  const { context, page } = await open(t, "/?lang=en", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const slider = sheet(page, 4).getByRole("slider")
+  await slider.scrollIntoViewIfNeeded()
+  const { x, y } = await sheet(page, 4).locator("[data-slot=slider]").boundingBox()
+  const down = () => page.evaluate(() => document.querySelector("#site-page").scrollTop)
+  const before = await down()
+  const cdp = await context.newCDPSession(page)
+  const finger = (type, up) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: x + 60, y: y + 4 - up }] })
+  await finger("touchStart", 0)
+  for (let up = 20; up <= 200; up += 20) await finger("touchMove", up)
+  await finger("touchEnd")
+  await page.waitForFunction((before) => document.querySelector("#site-page").scrollTop > before + 100, before)
+  assert.equal(await slider.inputValue(), "168")
+})
+
+test("the headings are the sentence's states, each before its page", async (t) => {
+  for (const [lang, first, last] of [["zh", "说一句话，搓一个 Agent 页面。", "下一页是你的。"], ["en", "One sentence,one page for an Agent.", "the next page is yours."]]) {
+    const { page } = await open(t, `/?lang=${lang}`)
+    const order = await page.locator("[data-page=home]").evaluate((home) =>
+      [...home.querySelectorAll("h1, h2, [data-sheet]")].map((el) => {
+        if (el.matches("[data-sheet]")) return "page"
+        const said = el.cloneNode(true)
+        said.querySelectorAll("[aria-hidden=true]").forEach((part) => part.remove())
+        return said.textContent
+      })
+    )
+    assert.equal(order.length, 14)
+    assert.ok(order.every((it, i) => (it === "page") === (i % 2 === 1)), order.join(" / "))
+    assert.deepEqual([order[0], order.at(-2)], [first, last])
+  }
+})
+
+for (const [name, options] of [["a phone", { viewport: { width: 390, height: 844 } }], ["a phone with the largest text", { viewport: { width: 390, height: 844 }, font: 24 }], ["no motion", { reducedMotion: "reduce" }]])
+  test(`plain sections, one under the other: ${name}`, async (t) => {
+    const { font, ...rest } = options
+    const { context, page } = await open(t, "/?lang=en", rest)
+    if (font) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: font } })
+    const boxes = await page.locator("[data-page=home]").evaluate((home) =>
+      [...home.querySelectorAll("h2, [data-sheet]")].map((el) => {
+        const { top, bottom, height } = el.getBoundingClientRect()
+        return { top, bottom, height, position: getComputedStyle(el).position }
+      })
+    )
+    assert.ok(boxes.every((box, i) => box.position !== "sticky" && box.height > 30 && (!i || box.top >= boxes[i - 1].bottom - 1)), JSON.stringify(boxes))
+    const [wide, room] = await page.evaluate(() => [document.querySelector("#site-page").scrollWidth, document.querySelector("#site-page").clientWidth])
+    assert.equal(wide, room, "the page goes sideways")
+    // Nothing in a page runs over what stands under it.
+    for (const state of [1, 2, 3, 4, 5]) {
+      const over = await sheet(page, state).evaluate((el) => {
+        const own = el.getBoundingClientRect()
+        return [...el.querySelectorAll("p, button, article")].filter((part) => part.getBoundingClientRect().right > own.right + 1 || part.getBoundingClientRect().bottom > own.bottom + 1).map((part) => part.textContent)
+      })
+      assert.deepEqual(over, [], `state ${state}`)
+    }
+    if (rest.reducedMotion) for (const ask of ["Roll back to v481?", "Repairs are the landlord’s"]) assert.equal(await page.getByText(ask).evaluate((el) => getComputedStyle(el.closest("[data-slot=confirmation]")).opacity), "1")
+  })
+
+test("the numbers are the counted ones", async (t) => {
+  const { page } = await open(t)
+  const { lines, kit } = countApps()
+  await goTo(page, 5)
+  for (const n of [lines, kit]) await sheet(page, 5).getByText(n.toLocaleString("en"), { exact: true }).waitFor()
+  const share = await sheet(page, 5).evaluate((el) => {
+    const corner = el.querySelector("[data-corner]").getBoundingClientRect()
+    const field = el.getBoundingClientRect()
+    return (corner.width * corner.height) / (field.width * field.height)
+  })
+  assert.ok(Math.abs(share - lines / (lines + kit)) < 0.002, `the corner is ${share} of the field`)
+})
 
 test("without a line, the code says so in its sheet and comes when the line is back", async (t) => {
   const { context, page } = await open(t)
+  await goTo(page, 5)
   await context.setOffline(true)
-  await page.getByRole("button", { name: "See the code" }).first().click()
+  await page.getByRole("button", { name: "See the code" }).click()
   await page.getByRole("alert").getByText("The code didn’t load").waitFor()
   await page.getByRole("button", { name: "Try again" }).click()
   await page.getByText("It still didn’t load.").waitFor()
   await stays(page)
   await context.setOffline(false)
-  await page.locator("[data-slot=sheet-content]").getByText("AppTitleRow").first().waitFor()
-  await stays(page)
-})
-
-test("without a line, an app further down says so in its place", async (t) => {
-  const { context, page } = await open(t)
-  await page.locator("[data-first] [data-slot=message-scroller]").waitFor()
-  await context.setOffline(true)
-  await goTo(page, "[data-without-saying]")
-  await page.locator("[data-without-saying] [data-not-here=app]").waitFor()
-  assert.ok((await page.locator("[data-not-here=app]").count()) > 1)
-  for (const words of await page.locator("[data-not-here=app]").all()) {
-    const [top, title] = await words.evaluate((el) => [el, el.querySelector("[data-slot=empty-title]")].map((e) => e.getBoundingClientRect().top))
-    assert.ok(title - top < 120, `what is said stands ${title - top} px down in its place`)
+  const sheetContent = page.locator("[data-slot=sheet-content]")
+  await sheetContent.getByText("AnimatedNumber").first().waitFor()
+  // All that is counted can be read there.
+  let lines = 0
+  const inApp = { Alarm: 3, Bouquet: 2, Lease: 1, Climb: 2 }
+  for (const tab of await sheetContent.getByRole("tab").all()) {
+    await tab.click()
+    const files = sheetContent.getByRole("tabpanel", { name: await tab.textContent() }).getByText(/^\d+ lines$/)
+    await files.nth(inApp[await tab.textContent()] - 1).waitFor()
+    for (const text of await files.allTextContents()) lines += parseInt(text)
   }
-  await stays(page)
-  await context.setOffline(false)
-  await page.frameLocator("[data-without-saying] iframe").getByText("Yirgacheffe").waitFor()
-  // Each place asks for its own app, and they come one after the other.
-  await page.waitForFunction(() => !document.querySelector("[data-not-here]"))
+  assert.equal(lines, countApps().lines)
   await stays(page)
 })
 
-test("a file that several apps share can fail and be asked for again", async (t) => {
+test("closing the code gives the focus back to its button, and the page stays", async (t) => {
   const { page } = await open(t)
-  await page.locator("[data-first] [data-slot=message-scroller]").waitFor()
-  const own = fileWith("Return notes")
-  const home = needs(fs.readdirSync(assets).find((f) => /^home-.*\.js$/.test(f) && fs.readFileSync(path.join(assets, f), "utf8").includes("data-without-saying")))
-  const shared = [...needs(own)].filter((f) => f !== own && !home.has(f))
-  assert.ok(shared.some((f) => /^chart/.test(f)), "the page brought the charts along, before anybody comes near one")
-  const names = new RegExp(`/assets/(${shared.join("|").replaceAll(".", "\\.")})`)
-  const refuse = (route) => route.abort()
-  await page.route(names, refuse)
-  await goTo(page, "[data-app=returns]")
-  await page.locator("[data-app=returns] [data-not-here=app]").waitFor()
-  await page.unroute(names, refuse)
-  await page.locator("[data-app=returns]").getByRole("button", { name: "Try again" }).click()
-  await page.locator("[data-app=returns]").getByText("Why did returns go up?").waitFor()
-  await stays(page)
+  const down = () => page.evaluate(() => document.querySelector("#site-page").scrollTop)
+  await goTo(page, 4)
+  await sheet(page, 4).locator("[data-slot=slider-track]").click()
+  await goTo(page, 5)
+  const code = page.getByRole("button", { name: "See the code" })
+  for (const close of [() => page.keyboard.press("Escape"), () => page.mouse.click(200, 500)]) {
+    const before = await down()
+    await code.click()
+    await page.locator("[data-slot=sheet-content]").waitFor()
+    await close()
+    await page.locator("[data-slot=sheet-content]").waitFor({ state: "detached" })
+    assert.equal(await code.evaluate((el) => el === document.activeElement), true)
+    assert.equal(await down(), before)
+  }
 })
 
-test("an app the browser won't import any more comes with the page loaded anew", async (t) => {
+test("a window that changes its layout keeps the state", async (t) => {
   const { page } = await open(t)
-  await page.locator("[data-first] [data-slot=message-scroller]").waitFor()
-  // The line drops for a moment after the files were fetched, just as they are imported.
-  const refuse = (route) => (route.request().resourceType() === "script" ? route.abort() : route.continue())
-  await page.route("**/assets/chart*", refuse)
-  await goTo(page, "[data-app=returns]")
-  const again = page.waitForEvent("load")
-  await page.locator("[data-app=returns]").getByRole("button", { name: "Load the page" }).click()
-  await page.unroute("**/assets/chart*", refuse)
-  await again
-  // The browser says "load" before the page has drawn itself.
-  await page.locator("[data-app=returns]").waitFor({ state: "attached" })
-  await goTo(page, "[data-app=returns]")
-  await page.locator("[data-app=returns]").getByText("Why did returns go up?").waitFor()
+  await goTo(page, 3)
+  await ends(page, 3)
+  await page.setViewportSize({ width: 800, height: 900 })
+  await page.waitForFunction(() => {
+    const { top } = document.querySelectorAll("[data-sheet]")[3].getBoundingClientRect()
+    return top > 0 && top < innerHeight / 2
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await ends(page, 3)
+  await page.waitForTimeout(300)
+  assert.equal(await onTop(page), 3)
 })
 
-test("the first words and buttons don't wait for the app beside them", async (t) => {
-  const page = await browser.newPage()
-  t.after(() => page.close())
-  let come
-  const held = new Promise((done) => (come = done))
-  await page.route(`**/${fileWith("Checkout alarm")}*`, async (route) => (await held, route.continue()))
-  await page.goto(`${origin}/?lang=en`)
-  await page.getByRole("link", { name: "Download PenguinHarness" }).first().waitFor()
-  assert.equal(await page.locator("[data-first] [data-slot=message-scroller]").count(), 0)
-  come()
-  await page.locator("[data-first] [data-slot=message-scroller]").waitFor()
-})
-
-test("the first app's files are asked for before the fonts", async (t) => {
-  const page = await browser.newPage()
-  t.after(() => page.close())
-  const asked = []
-  page.on("request", (request) => asked.push(request.url().split("/").at(-1)))
-  await page.goto(`${origin}/?lang=zh`)
-  await page.locator("[data-first] [data-slot=message-scroller]").waitFor()
-  const font = asked.findIndex((name) => /^misans.*woff2$/.test(name))
-  const late = [...needs(fileWith("Checkout alarm"))].filter((name) => asked.indexOf(name) > font)
-  assert.ok(font > 0, "no font was asked for")
-  assert.deepEqual(late, [], "these wait behind the fonts of a Chinese page")
-})
-
-test("one file that fails takes only its own place, and is asked for again", async (t) => {
-  const { page } = await open(t)
-  const file = fileWith("Climb it again")
-  let asked = 0
-  const refuse = (route) => (asked++, route.abort())
-  await page.route(`**/${file}*`, refuse)
-  await goTo(page, "[data-app=wall]")
-  await page.locator("[data-not-here=app]").waitFor()
-  await page.getByRole("button", { name: "Try again" }).click()
-  await page.getByText("It still didn’t load.").waitFor()
-  assert.ok(asked > 1, "the second try asked for nothing")
-  await page.unroute(`**/${file}*`, refuse)
-  await page.getByRole("button", { name: "Try again" }).click()
-  await page.getByRole("button", { name: "Climb it again" }).waitFor()
-  await stays(page)
-})
+for (const [width, height] of [[1024, 768], [1440, 900], [390, 844]])
+  test(`Back from another page, and a reload, come to where the reader was: ${width} by ${height}`, async (t) => {
+    const { page } = await open(t, "/?lang=en", { viewport: { width, height } })
+    const errors = []
+    page.on("pageerror", (error) => errors.push(String(error)))
+    const down = () => page.evaluate(() => document.querySelector("#site-page").scrollTop)
+    // From the middle, and from the end.
+    for (const state of [4, 6]) {
+      if (state === 6) await page.evaluate(() => (document.querySelector("#site-page").scrollTop = 1e6))
+      else await goTo(page, state)
+      await page.waitForTimeout(300)
+      const before = await down()
+      assert.ok(before > 500)
+      const same = async (how) => {
+        await page.locator("[data-page=home] [data-sheet]").first().waitFor()
+        // The side bar folds, and the page takes its room: until all of that is over.
+        await page.waitForTimeout(1000)
+        const now = await down()
+        assert.ok(Math.abs(now - before) <= 2, `${how}, state ${state}: ${before} became ${now}`)
+      }
+      // The page's own link: pressing it is no scroll, wherever the page is.
+      await page.locator("[data-page=home] a[href*='/docs/components']").first().dispatchEvent("click")
+      await page.locator("[data-page=home]").waitFor({ state: "detached" })
+      await page.waitForTimeout(500)
+      await page.goBack()
+      await same("Back")
+      await page.reload()
+      await same("Reload")
+    }
+    assert.deepEqual(errors, [])
+  })
 
 /** The site answers as a new version does: another entry script, and no file of the old one. */
 const NEW = { contentType: "text/html", body: "<!doctype html><script type=module src=/assets/another.js></script>" }
-
-test("after a new version, an app that isn't loaded yet says so and loads the page again", async (t) => {
-  const { page } = await open(t)
-  await page.route(`**/${fileWith("Climb it again")}*`, (route) => route.fulfill({ status: 404 }))
-  await page.route(`${origin}/`, (route) => route.fulfill(NEW))
-  await goTo(page, "[data-app=wall]")
-  await page.getByText("The site was updated").waitFor()
-  const again = page.waitForEvent("load")
-  await page.getByRole("button", { name: "Load the page" }).click()
-  await again
-})
-
-test("the Gallery shows the Web App in its frame", async (t) => {
-  assert.ok(fs.existsSync(path.join(site, "dist/app/index.html")), "the framed app isn't built: node scripts/build-app.mjs")
-  const { page } = await open(t, "/gallery/chat?lang=en", { viewport: { width: 1440, height: 900 } })
-  await page.frameLocator("[data-gallery-frame]").locator("#root textarea, #root [contenteditable]").first().waitFor()
-  const frame = page.locator("[data-gallery-frame]")
-  await page.waitForFunction((el) => getComputedStyle(el).opacity === "1", await frame.elementHandle())
-  // Each place asks for its own app, and they come one after the other.
-  await page.waitForFunction(() => !document.querySelector("[data-not-here]"))
-})
 
 test("a page of the site that doesn't come starts the site again only after a new version", async (t) => {
   for (const isNew of [false, true]) {
@@ -276,153 +412,11 @@ test("a page of the site that doesn't come starts the site again only after a ne
   }
 })
 
-test("without motion the roast's curve is drawn, and falls when the flame is out", async (t) => {
-  const { page } = await open(t, "/?lang=en", { reducedMotion: "reduce" })
-  await goTo(page, "[data-without-saying]")
-  const app = page.frameLocator("[data-without-saying] iframe")
-  await app.locator("[data-batch]").waitFor()
-  const height = () => app.locator("[data-batch]").evaluate((path) => path.getBoundingClientRect().height)
-  assert.ok((await height()) > 50)
-  await goTo(page, "[data-step=error]")
-  await app.getByText("The flame is out").waitFor()
-  assert.match(await app.getByText("° a minute").textContent(), /^−/)
-  assert.ok((await height()) > 50)
-})
-
-test("an Agent's page that was out of sight for a moment goes on", async (t) => {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
-  t.after(() => context.close())
-  const page = await context.newPage()
-  // On a busy machine the browser tells both in one call: what was, then what is.
-  await page.addInitScript(() => {
-    const Real = window.IntersectionObserver
-    window.IntersectionObserver = class extends Real {
-      constructor(tell, options) {
-        super((entries, eye) => tell(entries.flatMap((e) => [{ target: e.target, isIntersecting: !e.isIntersecting, intersectionRatio: 1 - e.intersectionRatio, intersectionRect: e.intersectionRect, rootBounds: e.rootBounds }, e]), eye), options)
-      }
-    }
-  })
-  await page.goto(`${origin}/?lang=en`)
-  await page.locator("[data-first] [data-slot=tool]").nth(1).waitFor({ timeout: 15_000 })
-})
-
-test("whoever looks at the lease's letter again by keyboard goes on in the box under it", async (t) => {
-  const { page } = await open(t, "/?lang=en", { reducedMotion: "reduce" })
-  await goTo(page, "[data-app=lease] > :last-child")
-  const lease = page.locator("[data-app=lease]")
-  await lease.locator("[data-decision=deny]").press("Enter")
-  await lease.getByRole("button", { name: "Look at the letter again" }).press("Enter")
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Add a line to the letter")
-})
-
-/** A finger is moved point by point: on Linux the browser's own made-up finger goes down and never moves, on any page. */
-async function scrollAt(cdp, how, x, y, far) {
-  if (how === "mouse") return cdp.send("Input.synthesizeScrollGesture", { x, y, yDistance: far, gestureSourceType: how, speed: 1200 })
-  const touch = (type, ...touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints })
-  await touch("touchStart", { x, y })
-  for (let part = 1; part <= 25; part++) {
-    await touch("touchMove", { x, y: y + (far * part) / 25 })
-    await new Promise((done) => setTimeout(done, 12))
-  }
-  await touch("touchEnd")
-}
-
-const TALKS = ["[data-first] > :last-child", "[data-app=lease] > :last-child", "[data-app=returns] > :last-child"]
-const TALK = "[data-slot=message-scroller-viewport]"
-
-for (const [how, viewport] of [["mouse", { width: 1440, height: 900 }], ["touch", { width: 390, height: 844 }], ["mouse", { width: 1280, height: 640 }]])
-  test(`the page scrolls on over an Agent's talk: ${how}, ${viewport.width}`, async (t) => {
-    const { context, page } = await open(t, "/?lang=en", { viewport, reducedMotion: "reduce", hasTouch: how === "touch" })
-    const cdp = await context.newCDPSession(page)
-    const top = () => page.evaluate(() => document.querySelector("#site-page").scrollTop)
-    for (const app of TALKS) {
-      await goTo(page, app)
-      const talk = page.locator(app).locator(TALK)
-      await talk.waitFor()
-      for (const way of [-1, 1]) {
-        await goTo(page, app)
-        // At its end, or at its beginning.
-        await talk.evaluate((el, way) => (el.scrollTop = way < 0 ? el.scrollHeight : 0), way)
-        await page.waitForTimeout(300)
-        const box = await talk.boundingBox()
-        const before = await top()
-        if (way > 0 && before < 100) continue
-        await scrollAt(cdp, how, box.x + box.width / 2, Math.min(viewport.height - 60, box.y + box.height / 2), way * 250)
-        await page.waitForTimeout(200)
-        const moved = (await top()) - before
-        assert.ok(moved * -way > 150, `${app}, ${way < 0 ? "down" : "up"}: the page moved ${moved} px`)
-      }
-    }
-  })
-
-for (const [width, height, text] of [[768, 1024, 16], [1440, 900, 16], [1280, 720, 20], [390, 844, 24]])
-  test(`the wheel gets past whatever scrolls in an app: ${width}, text ${text}`, async (t) => {
-    const { page } = await open(t, "/?lang=en", { viewport: { width, height } })
-    // With motion: a list that is a fraction of a pixel too long then keeps the wheel for good.
-    await page.evaluate((text) => (document.documentElement.style.fontSize = `${text}px`), text)
-    const top = () => page.evaluate(() => document.querySelector("#site-page").scrollTop)
-    for (const place of ["[data-first] > :last-child", ...["florist", "lease", "wall", "returns"].map((app) => `[data-app=${app}] > :last-child`)]) {
-      await goTo(page, place)
-      await page.locator(place).getByRole("button").first().waitFor()
-      await page.waitForTimeout(500)
-      const inner = await page.locator(place).evaluateHandle((el) => [...el.querySelectorAll("*")].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight))
-      for (const [, box] of await inner.getProperties()) {
-        const scroller = box.asElement()
-        await scroller.evaluate((e) => e.scrollIntoView({ block: "center" }))
-        const at = await scroller.boundingBox()
-        await page.mouse.move(at.x + at.width / 2, Math.min(at.y + at.height / 2, height - 20))
-        await page.waitForTimeout(700)
-        const before = await top()
-        let turns = 0
-        while ((await top()) < before + 40 && turns++ < 20) (await page.mouse.wheel(0, 400), await page.waitForTimeout(150))
-        assert.ok(turns < 20, `${place}: the page stands still over ${await scroller.evaluate((e) => `${e.tagName} ${e.className}`.slice(0, 80))}`)
-      }
-    }
-  })
-
-test("the lease's page has a height at every width and text size", async (t) => {
-  for (const [width, text] of [[390, 16], [800, 16], [943, 16], [1000, 16], [1071, 16], [1152, 16], [1280, 20], [1440, 24], [1440, 16]]) {
-    const { context, page } = await open(t, "/?lang=en", { viewport: { width, height: 900 }, reducedMotion: "reduce" })
-    await page.evaluate((text) => (document.documentElement.style.fontSize = `${text}px`), text)
-    const place = page.locator(TALKS[1])
-    await goTo(page, TALKS[1])
-    await place.locator(TALK).waitFor()
-    // On a phone and in a tablet the paper stands over the talk, each with its own height.
-    const { height } = await place.boundingBox()
-    assert.ok(height < 66 * text, `${width} px, text ${text}: ${height} px high`)
-    await context.close()
-  }
-})
-
-test("an app's place is as high before the app is there as after", async (t) => {
-  for (const [width, lang] of [[390, "zh"], [390, "en"], [600, "en"], [768, "zh"], [1000, "en"], [1440, "zh"]]) {
-    const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: "reduce" })
-    t.after(() => context.close())
-    const page = await context.newPage()
-    let come
-    const held = new Promise((done) => (come = done))
-    await page.route(/\/assets\/app-[\w-]{8}\.js/, async (route) => (await held, route.continue()))
-    await page.goto(`${origin}/?lang=${lang}`)
-    await page.locator("[data-page=home]").waitFor()
-    const places = ["[data-first] > :last-child", ...["florist", "lease", "wall", "returns"].map((app) => `[data-app=${app}] > :last-child`), "[data-without-saying] > :nth-child(2)"]
-    const measure = async () => {
-      const all = []
-      for (const place of places) {
-        await goTo(page, place)
-        await page.waitForTimeout(150)
-        // An app that needs more than its place would run into what follows.
-        all.push(await page.locator(place).evaluate((el) => Math.max(el.offsetHeight, el.scrollHeight)))
-      }
-      return all
-    }
-    const before = await measure()
-    come()
-    for (const place of places.slice(0, 5)) {
-      await goTo(page, place)
-      await page.locator(place).getByRole("button").first().waitFor()
-    }
-    const after = await measure()
-    assert.ok(before.every((height, i) => height > 400 && Math.abs(height - after[i]) <= 1), `${width} ${lang}: ${before.join(" ")} before, ${after.join(" ")} after`)
-    await context.close()
-  }
+test("the Gallery shows the Web App in its frame", async (t) => {
+  assert.ok(fs.existsSync(path.join(site, "dist/app/index.html")), "the framed app isn't built: node scripts/build-app.mjs")
+  const { page } = await open(t, "/gallery/chat?lang=en")
+  await page.frameLocator("[data-gallery-frame]").locator("#root textarea, #root [contenteditable]").first().waitFor()
+  const frame = page.locator("[data-gallery-frame]")
+  await page.waitForFunction((el) => getComputedStyle(el).opacity === "1", await frame.elementHandle())
+  await page.waitForFunction(() => !document.querySelector("[data-not-here]"))
 })

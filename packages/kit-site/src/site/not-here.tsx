@@ -5,10 +5,7 @@ import type { Failed } from "./ask-again"
 import { usePrefs } from "./prefs"
 import { strings } from "./strings"
 
-export type Part = "app" | "code" | "page"
-
-/** An app is taller than a phone's window, and its middle can be out of sight: what is said of it stands near its top. */
-const TOP = "justify-start pt-20"
+export type Part = "code" | "page"
 
 /**
  * Stands where a part of a page will be: it is on its way, or it didn't come and can be asked for
@@ -34,14 +31,14 @@ export function NotHere({ part, failed, again, className }: { part: Part; failed
   }, [failed, retry])
   if (!failed)
     return (
-      <div role="status" className={cn("flex size-full items-center justify-center gap-2 bg-muted/50 text-muted-foreground", part === "app" && "items-start pt-20", className)}>
+      <div role="status" className={cn("flex size-full items-center justify-center gap-2 bg-muted/50 text-muted-foreground", className)}>
         <Spinner aria-hidden role={undefined} />
         {t.coming}
       </div>
     )
   const isNew = failed === "new"
   return (
-    <Empty variant="muted" role="alert" className={cn("size-full", part === "app" && TOP, className)} data-not-here={part}>
+    <Empty variant="muted" role="alert" className={cn("size-full", className)} data-not-here={part}>
       <EmptyHeader>
         <EmptyTitle>{isNew ? words.updated : t.failed}</EmptyTitle>
         <EmptyDescription>{isNew ? words.old : (tries && !asking) || failed === "stuck" ? words.still : strings[lang].notLoaded.body}</EmptyDescription>

@@ -51,11 +51,6 @@ async function bring(address: string, asked = new Set<string>()): Promise<void> 
 /** The file a built `() => import("./file.js")` asks for; in development there is no such file. */
 const fileOf = (load: Load<unknown>) => (import.meta.env.PROD ? /import\("(\.\/[^"]+\.js)"\)/.exec(String(load))?.[1] : undefined)
 
-/** Fetches built files before they are asked for: `names`, with a space between them. Whether they came is found out later. */
-export function fetchEarly(names: string) {
-  if (import.meta.env.PROD) for (const name of names.split(" ")) needsOf(new URL(name, import.meta.url).href).catch(() => {})
-}
-
 /**
  * An `import()` that can be tried again. Where one fails after all, the next try goes to the file by
  * another address, since the same one isn't asked for again.
