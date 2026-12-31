@@ -88,7 +88,7 @@ const heads = { peony, ranunculus, tulip, cornflower, anemone, scabiosa, eucalyp
 export type Kind = keyof typeof heads
 const size: Record<Kind, number> = { peony: 1.42, ranunculus: 1.12, tulip: 1.12, cornflower: 0.98, anemone: 1.16, scabiosa: 1.02, eucalyptus: 1.75 }
 
-/** One flower by itself, for the list. */
+/** One flower by itself, for the buttons. */
 export function Flower({ kind, className }: { kind: Kind; className?: string }) {
   return (
     <svg viewBox="-54 -54 108 108" className={className} aria-hidden>
@@ -99,13 +99,7 @@ export function Flower({ kind, className }: { kind: Kind; className?: string }) 
   )
 }
 
-export type Paper = "cream" | "navy" | "brick" | "moss"
-export const papers: Record<Paper, [front: string, fold: string, back: string]> = {
-  cream: ["#fffaf0", "#ebe0cd", "#dccfb8"],
-  navy: ["#2c4a8a", "#213a70", "#1a2e5a"],
-  brick: ["#cf5a43", "#b24833", "#963a28"],
-  moss: ["#6f8f5a", "#5a7747", "#486138"],
-}
+const [front, fold, back] = ["#2c4a8a", "#213a70", "#1a2e5a"]
 
 const MIDDLE = { x: 330, y: 286 }
 const TIE = { x: 330, y: 606 }
@@ -124,40 +118,38 @@ function branchOf(slot: number) {
 
 export type Stem = { id: number; kind: Kind; slot: number }
 
-/** The bunch as it is now. A press on a flower takes it out. */
-export const Bouquet = React.memo(function Bouquet({ stems, paper, tied, onTake, className }: { stems: Stem[]; paper: Paper; tied: boolean; onTake: (id: number) => void; className?: string }) {
-  const [front, fold, back] = papers[paper]
+/** The bunch as it is now. A press on a flower takes its kind out. */
+export const Bouquet = React.memo(function Bouquet({ stems, onTake, className }: { stems: Stem[]; onTake: (kind: Kind) => void; className?: string }) {
   const flowers = stems.filter((s) => s.kind !== "eucalyptus").sort((a, b) => b.slot - a.slot)
   const branches = stems.filter((s) => s.kind === "eucalyptus")
-  const fill = "transition-[fill] duration-(--duration-spring-effects-slow)"
   return (
-    <svg viewBox="50 30 560 712" className={cn("overflow-visible", className)} aria-hidden>
+    <svg viewBox="50 30 560 712" preserveAspectRatio="xMidYMax" className={cn("overflow-visible", className)} aria-hidden>
       {/* The foot of the stems, under the ribbon. */}
       <g strokeWidth={9} strokeLinecap="round">
         {[-58, -34, -12, 12, 36, 60].map((x, i) => (
           <path key={x} d={`M${TIE.x} ${TIE.y}L${TIE.x + x} ${730 - Math.abs(x) * 0.25}`} stroke={i % 2 ? "#4f7d3a" : "#3f6a2e"} />
         ))}
       </g>
-      <path className={fill} d="M330 622L108 372L92 214L196 262L330 176L470 258L570 208L552 372Z" fill={back} />
-      <path className={fill} d="M330 622L92 214L70 392Z" fill={fold} />
-      <path className={fill} d="M330 622L570 208L592 392Z" fill={fold} />
+      <path d="M330 622L108 372L92 214L196 262L330 176L470 258L570 208L552 372Z" fill={back} />
+      <path d="M330 622L92 214L70 392Z" fill={fold} />
+      <path d="M330 622L570 208L592 392Z" fill={fold} />
       {branches.map((s) => {
         const at = branchOf(s.slot)
-        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={at.turn} id={s.id} onTake={onTake} />
+        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={at.turn} onTake={onTake} />
       })}
       {/* Leaves close the dome, so no paper shows between two flowers. */}
       {turnedLeaves}
       {flowers.map((s) => {
         const at = placeOf(s.slot)
-        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={s.kind === "tulip" ? (at.x - MIDDLE.x) * 0.22 : s.slot * 47} id={s.id} onTake={onTake} />
+        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={s.kind === "tulip" ? (at.x - MIDDLE.x) * 0.22 : s.slot * 47} onTake={onTake} />
       })}
-      <path className={fill} d="M330 640L70 392L176 452L300 520Z" fill={front} />
-      <path className={fill} d="M330 640L592 392L470 446L262 508Z" fill={fold} />
-      <path className={fill} d="M330 640L592 392L486 430L286 516Z" fill={front} />
-      <path className={fill} d="M330 606L276 706L330 688L386 706Z" fill={front} />
-      <path className={fill} d="M330 606L330 688L386 706Z" fill={fold} />
+      <path d="M330 640L70 392L176 452L300 520Z" fill={front} />
+      <path d="M330 640L592 392L470 446L262 508Z" fill={fold} />
+      <path d="M330 640L592 392L486 430L286 516Z" fill={front} />
+      <path d="M330 606L276 706L330 688L386 706Z" fill={front} />
+      <path d="M330 606L330 688L386 706Z" fill={fold} />
       <rect x={308} y={594} width={44} height={22} rx={7} fill="#d92b3f" />
-      <g className="origin-[330px_605px] transition-[scale,opacity] duration-(--duration-spring-expressive-default) ease-(--ease-spring-expressive-default) motion-reduce:transition-none" style={{ scale: tied ? 1 : 0, opacity: tied ? 1 : 0 }}>
+      <g>
         <path d="M330 606L300 690L316 684L324 698Z" fill="#b81f32" />
         <path d="M330 606L366 684L350 680L343 695Z" fill="#b81f32" />
         <path d="M330 604C300 560 250 566 252 600C254 634 304 632 330 606Z" fill="#e23a4e" />
@@ -180,11 +172,11 @@ const turnedLeaves = Array.from({ length: 13 }, (_, i) => {
   )
 })
 
-const Put = React.memo(function Put({ id, kind, x, y, turned, onTake }: { id: number; kind: Kind; x: number; y: number; turned: number; onTake: (id: number) => void }) {
+const Put = React.memo(function Put({ kind, x, y, turned, onTake }: { kind: Kind; x: number; y: number; turned: number; onTake: (kind: Kind) => void }) {
   const s = size[kind]
   return (
-    // ui-allow clickable-box: a second way; the keyboard has the number beside each flower
-    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} onClick={() => onTake(id)} className="cursor-pointer">
+    // ui-allow clickable-box: a second way; the keyboard has a button for each kind
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} onClick={() => onTake(kind)} className="cursor-pointer">
       {/* It grows into its place, and nods under the pointer. */}
       <g className="transition-[scale,rotate] duration-(--duration-spring-expressive-default) ease-(--ease-spring-expressive-default) hover:scale-108 hover:rotate-8 motion-reduce:transition-none starting:scale-0">
         <g transform={`scale(${s}) rotate(${turned.toFixed(1)})`}>

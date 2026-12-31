@@ -1,4 +1,4 @@
-# The kit's site opens with pages that Agents built
+# The kit's site opens with one sentence and four pages that work
 
 - **Date:** 2026-12-30
 - **Type:** feat
@@ -6,8 +6,10 @@
 
 [中文版](2026-12-30-kit-site-home-apps.zh.md)
 
-The home page of the kit's site shows three pages for an Agent, each under the sentence it was made with. One looks for the cause of an alarm at night and asks before it rolls back, one reads a lease before it is signed, and one sends three helpers to find out why returns went up. Between them stand apps for a florist, a climbing gym and a coffee roastery. All six work, say how many lines the Agent wrote and how many parts it took from the kit, and open their code beside them.
+The home page of the kit's site is one sentence that stands still while its end changes. As the reader scrolls, one page after the other comes to lie under it. In the first an Agent has found why the checkout fails, and asks before it rolls back. In the second flowers are taken out of a bouquet, and its price follows. In the third the Agent has found a clause in a lease that is bad for the tenant, and puts it right if told to. In the fourth a slider sets how tall a climber is, and how far they get. All four work, by mouse, keyboard and finger.
 
-A new part shows why the kit saves tokens: the lines the Agent wrote for each stand beside the lines of the kit it only had to import. When the connection drops, only the app that has not loaded says so, and it can be loaded again in its place. At the end you write what you want, and copy it for the Agent in PenguinHarness, which the page links to.
+After them the page shows how tokens are saved: the lines that the Agent wrote for the four pages, as a corner of all the lines of the kit that were ready for them. Both numbers are counted from the code whenever the site is built, and the code can be opened there.
+
+On a phone, in a low window, and for readers who have asked for less motion, the pages stand one under the other.
 
 The Gallery shows the live app alone. The comparison with how it looked before the kit is gone.

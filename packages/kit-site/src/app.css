@@ -26,6 +26,21 @@
     }
   }
 }
+/* The sentence is as large as the window lets it be, one size in all its states. */
+@custom-variant stage-large {
+  @media (height >= 44rem) {
+    @container page (width >= 68rem) {
+      @slot;
+    }
+  }
+}
+@custom-variant stage-huge {
+  @media (height >= 52rem) {
+    @container page (width >= 84rem) {
+      @slot;
+    }
+  }
+}
 
 /* As in the app: the two small text sizes stay Tailwind's, which the kit is drawn on. */
 @theme inline {

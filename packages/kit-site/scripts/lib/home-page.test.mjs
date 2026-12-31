@@ -2,11 +2,9 @@
  * What the home page says and shows (src/pages/home.tsx, src/home/).
  *
  * Given the apps' files,
- * Then what the page says of each is counted from them: the lines of the app with its drawings, and
- *   the kit's names without the types. The notes for our own checks are no line of the Agent's.
- *
- * Given the kit's names an app imports,
- * Then the kit's lines are those of the files behind them, each file once, without notes and empty lines.
+ * Then the page's numbers are counted from them: the lines of all of them, with the drawings and what they
+ *   share, and the code behind the kit's names they import, each of its files once. The notes for our own
+ *   checks are no line of the Agent's.
  *
  * And no penguin of the app is on the page but the logo.
  */
@@ -15,17 +13,16 @@ import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
 
-import { count, countAll } from "./app-lines.mjs"
+import { count, countApps } from "./app-lines.mjs"
 import { codeLines, kitLines, reached } from "./kit-lines.mjs"
 
 const src = path.join(import.meta.dirname, "../../src")
 
-test("what is said of an app is counted from its files", () => {
+test("the apps are counted together, a part that two of them take once", () => {
   const app = 'import * as React from "react"\nimport { Button, type Color } from "@prismshadow/penguin-kit"\n\n// ui-allow raw-color: a note\nexport default () => <Button />\n'
-  const { kit, ...own } = count(app, "// a leaf\nexport const Leaf = null\n")
-  assert.deepEqual(own, { lines: 6, names: ["Button"] })
-  assert.equal(kit, kitLines(["Button"]))
-  assert.deepEqual(Object.keys(countAll()), ["alarm", "florist", "lease", "returns", "roast", "wall"])
+  assert.deepEqual(count([app, app, "// a leaf\nexport const Leaf = null\n"]), { lines: 10, kit: kitLines(["Button"]) })
+  const { lines, kit } = countApps()
+  assert.ok(lines > 100 && kit > lines, `${lines} and ${kit}`)
 })
 
 test("the kit's lines are the code behind the names", () => {
