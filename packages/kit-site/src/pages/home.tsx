@@ -33,6 +33,8 @@ const copy = {
 /** Drawn again only when they come to lie on top, or go under. */
 const APPS = [React.memo(Alarm), React.memo(Bouquet), React.memo(Lease), React.memo(Climb)]
 const LINE = "font-heading leading-[1.1] font-semibold tracking-tighter wrap-anywhere break-keep @2xl/page:text-6xl @4xl/page:text-7xl stage-large:text-8xl stage-huge:text-9xl"
+/** How far Page Down goes: all but 40px of the page's box on a Mac, seven eighths of it elsewhere. */
+const PAGE = /Mac/.test(navigator.platform) ? "[--page:calc(var(--stage)-40px)]" : "[--page:calc(var(--stage)*0.875)]"
 /** Its ground hides the sheet it is drawn over. */
 const SHEET = "bg-background stage:sticky stage:top-(--head) stage:h-[calc(var(--stage)-var(--head))]"
 
@@ -130,8 +132,8 @@ function useStage(track: React.RefObject<HTMLElement | null>) {
  * reader's own scrolling draws one over the other (`position: sticky`); a script only looks which one lies
  * on top. In a narrow or low window, and for whoever wants no motion, they are plain sections.
  *
- * `--rest` is how long a sheet stays on top. With it, Page Down comes to one state after the other: it moves
- * by seven eighths of the window, and so far are they apart.
+ * The states are one Page Down apart (`--page`). `--rest` is what that leaves for a sheet to stay on top, and a
+ * press lands in the middle of it.
  */
 export function HomePage() {
   const { lang } = usePrefs()
@@ -147,7 +149,7 @@ export function HomePage() {
     <div className="@container/page" data-page="home">
       <div
         ref={track}
-        className="relative stage:-mb-20 [--head:--spacing(56)] stage-large:[--head:--spacing(68)] stage-huge:[--head:--spacing(86)] [@media(height<44rem)]:[--head:--spacing(48)] [--stage:calc(100svh-var(--shell-row))] [--first:clamp(--spacing(32),calc(var(--stage)-var(--head)-var(--spacing)*48),--spacing(62))] [--rest:max(--spacing(16),calc(var(--head)-var(--stage)*0.13))]"
+        className={cn("relative stage:-mb-20 [--head:--spacing(56)] stage-large:[--head:--spacing(68)] stage-huge:[--head:--spacing(86)] [@media(height<44rem)]:[--head:--spacing(48)] [--stage:calc(100svh-var(--shell-row))] [--first:clamp(--spacing(32),calc(var(--stage)-var(--head)-var(--spacing)*48),--spacing(62))] [--rest:max(--spacing(16),calc(var(--page)-var(--stage)+var(--head)))]", PAGE)}
       >
         <header className="px-(--site-page-px) pt-16 stage:sticky stage:top-0 stage:h-(--head) stage:pt-8 [@media(height<44rem)]:stage:pt-5">
           <h1 className={cn("text-5xl @max-xs/page:text-3xl", LINE)}>
@@ -191,7 +193,7 @@ export function HomePage() {
               <App playing={now === i + 1} />
             </div>
             {/* The first screen's sheet is low, so that the next page shows its number: the way this leaves over is added here. */}
-            <div className={cn("hidden stage:block", i ? "h-(--rest)" : "h-[calc(var(--stage)*0.88+var(--rest)/2-var(--first))]")} />
+            <div className={cn("hidden stage:block", i ? "h-(--rest)" : "h-[calc(var(--page)+var(--rest)/2-var(--first))]")} />
           </section>
         ))}
         <section className="stage:contents">

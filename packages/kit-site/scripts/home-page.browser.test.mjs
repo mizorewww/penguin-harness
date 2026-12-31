@@ -96,30 +96,49 @@ const goTo = async (page, state) => {
   })
 }
 
-for (const [lang, width, height] of [["zh", 1440, 900], ["en", 1280, 640]])
-  test(`scrolling and Page Down come to every state in turn: ${lang}, ${width} by ${height}`, async (t) => {
-    const { page } = await open(t, `/?lang=${lang}`, { viewport: { width, height } })
-    const count = await page.locator("[data-sheet]").count()
-    assert.equal(count, 7)
-    const place = await page.locator("h1").boundingBox()
-    for (const way of ["wheel", "keys"]) {
-      await page.evaluate(() => (document.querySelector("#site-page").scrollTop = 0))
-      await page.locator("#site-page").focus()
-      await page.mouse.move(width / 2, height / 2)
-      await ends(page, 0)
-      const seen = [0]
-      for (let state = 1; state < count; state++) {
-        if (way === "keys") await page.keyboard.press("PageDown")
-        else await page.mouse.wheel(0, height * 0.84)
-        await ends(page, state)
-        await page.waitForTimeout(300)
-        assert.equal(await onTop(page), state, `${way}: another page lies under the words of state ${state}`)
-        seen.push(state)
-        if (state < count - 1) assert.deepEqual(await page.locator("h1").boundingBox(), place, `${way}: the sentence moved at state ${state}`)
-      }
-      assert.equal(seen.length, count)
-    }
+/** How far Page Down goes in a box of this height. */
+const STEPS = { mac: (tall) => tall - 40, other: (tall) => tall * 0.875 }
+const HERE = process.platform === "darwin" ? "mac" : "other"
+/** Whether a state's sheet lies free down to its lower edge, and so does what can be pressed in it. */
+const lies = (page, state) =>
+  sheet(page, state).evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const free = (x, y) => el.contains(document.elementFromPoint(x, y))
+    const own = [...el.querySelectorAll("button, a[href], [data-slot=slider]")].map((it) => it.getBoundingClientRect())
+    return box.bottom <= innerHeight + 1 && [box.left + 4, box.right - 4].every((x) => free(x, box.bottom - 4)) && own.every((it) => free(it.left + it.width / 2, it.top + it.height / 2))
   })
+
+for (const [lang, width, height] of [["zh", 1440, 900], ["en", 1280, 640], ["zh", 1920, 1200], ["en", 1024, 768]])
+  for (const system of ["mac", "other"])
+    test(`scrolling and Page Down come to every state in turn: ${lang}, ${width} by ${height}, ${system}`, async (t) => {
+      const { context, page } = await open(t, "/?lang=" + lang, { viewport: { width, height } })
+      await context.addInitScript((name) => Object.defineProperty(navigator, "platform", { get: () => name }), system === "mac" ? "MacIntel" : "Linux x86_64")
+      await page.reload()
+      await page.locator("[data-page=home]").waitFor()
+      await page.waitForFunction(() => document.querySelector("#root").style.visibility === "")
+      const count = await page.locator("[data-sheet]").count()
+      assert.equal(count, 7)
+      const place = await page.locator("h1").boundingBox()
+      const step = STEPS[system](await page.evaluate(() => document.querySelector("#site-page").clientHeight))
+      // The keys go as far as the system of this machine lets them.
+      for (const way of system === HERE ? ["steps", "PageDown", "Space"] : ["steps"]) {
+        await page.evaluate(() => (document.querySelector("#site-page").scrollTop = 0))
+        await page.locator("#site-page").focus()
+        await ends(page, 0)
+        for (let state = 1; state < count; state++) {
+          if (way === "steps") await page.evaluate((to) => (document.querySelector("#site-page").scrollTop = to), state * step)
+          else await page.keyboard.press(way)
+          await ends(page, state)
+          await page.waitForTimeout(500)
+          assert.equal(await onTop(page), state, `${way}: another page lies under the words of state ${state}`)
+          // The footer lies over the lower edge of the last one.
+          if (state === count - 1) continue
+          const at = await page.evaluate(() => document.querySelector("#site-page").scrollTop)
+          assert.ok(await lies(page, state), `${way}: at ${at} something lies over the page of state ${state}`)
+          assert.deepEqual(await page.locator("h1").boundingBox(), place, `${way}: the sentence moved at state ${state}`)
+        }
+      }
+    })
 
 test("whoever goes by keyboard sees every control they are on, down and up again", async (t) => {
   const { page } = await open(t)
