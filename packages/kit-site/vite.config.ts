@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { createServer, defineConfig, type Connect, type Plugin, type ViteDevServer } from "vite";
 
 import { agentFiles } from "./scripts/lib/agent-docs.mjs";
-import { countAll } from "./scripts/lib/app-lines.mjs";
+import { countAll, countCalm } from "./scripts/lib/app-lines.mjs";
 import { hasCjk, smartQuotes, smartQuotesFrontmatter } from "./scripts/lib/smart-quotes.mjs";
 import { translateSource } from "./scripts/lib/demo-i18n.mjs";
 
@@ -363,7 +363,7 @@ function appLines(): Plugin {
   return {
     name: "kit-site-app-lines",
     resolveId: (source) => (source === id ? `\0${id}` : undefined),
-    load: (at) => (at === `\0${id}` ? `export default ${JSON.stringify(countAll())}` : undefined),
+    load: (at) => (at === `\0${id}` ? `export const calm = ${JSON.stringify(countCalm())}\nexport default ${JSON.stringify(countAll())}` : undefined),
   };
 }
 

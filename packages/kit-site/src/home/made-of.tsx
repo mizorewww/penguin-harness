@@ -9,7 +9,7 @@ import { agentCode } from "./agent-code"
 import { type AppName, linesOf } from "./app-lines"
 
 /** The apps' own files. One is loaded when somebody asks for it. */
-const files = import.meta.glob<{ default: string }>("./apps/*/*.tsx", { query: "?raw" })
+const files = import.meta.glob<{ default: string }>(["./apps/*/*.tsx", "./calm/*.tsx"], { query: "?raw" })
 
 const copy = {
   en: {
@@ -62,7 +62,7 @@ export function MadeOf({ app, className }: { app: AppName; className?: string })
   )
 }
 
-function Code({ file }: { file: string }) {
+export function Code({ file }: { file: string }) {
   const { value, failed, again } = useAsked(files[file])
   const lines = useHighlightedCode(value ? agentCode(value.default) : "", "tsx")
   if (value === undefined) return <NotHere part="code" failed={failed} again={again} className="h-64 rounded-lg" />

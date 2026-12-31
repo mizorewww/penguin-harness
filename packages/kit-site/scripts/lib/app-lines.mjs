@@ -29,3 +29,11 @@ export function countAll() {
   const names = fs.readdirSync(apps, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
   return Object.fromEntries(names.map((name) => [name, count(read(name, "app.tsx"), read(name, "art.tsx"))]))
 }
+
+/** The home page's three calm pages with the drawings they use, as one: a part that two of them take is there once. */
+export function countCalm() {
+  const home = path.join(apps, "..")
+  const texts = ["calm/alarm.tsx", "calm/lease.tsx", "calm/bunch.tsx", "calm/beats.ts", "apps/florist/art.tsx"].map((file) => fs.readFileSync(path.join(home, file), "utf8"))
+  const names = [...new Set(texts.flatMap(taken))].filter((name) => name && !name.startsWith("type "))
+  return { lines: texts.reduce((sum, text) => sum + linesOf(text), 0), kit: kitLines(names), names }
+}

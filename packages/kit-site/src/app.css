@@ -18,6 +18,15 @@
 /* The finished example apps, shown at /view/apps/<name>. */
 @source "../../../plugins/agent-development/skills/penguin-plugin/examples";
 
+/* The home page as one stage: where there is room for a sentence over a page, and motion is welcome. Anywhere else it is plain sections. */
+@custom-variant stage {
+  @media (prefers-reduced-motion: no-preference) and (height >= 34rem) {
+    @container page (width >= 56rem) {
+      @slot;
+    }
+  }
+}
+
 /* As in the app: the two small text sizes stay Tailwind's, which the kit is drawn on. */
 @theme inline {
   --text-xs: 0.75rem;
