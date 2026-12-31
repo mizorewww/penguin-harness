@@ -11,7 +11,10 @@ import { ADMIN_ID, ADMIN_PASSWORD, login } from "./auth.mjs";
 import { setAccountPrefs } from "./account-prefs.mjs";
 
 const BASE = process.env.BASE_URL;
-const FONT = readFileSync(new URL("../../ui/src/fonts/sora/sora-600-brand.woff2", import.meta.url));
+/** A whole small font with the Latin letters: the slice of MiSans that holds them. */
+const FONT = readFileSync(
+  new URL("../../ui/src/fonts/misans/misans-500-latin.woff2", import.meta.url),
+);
 
 async function open(page) {
   await page.setViewportSize({ width: 1440, height: 900 });
