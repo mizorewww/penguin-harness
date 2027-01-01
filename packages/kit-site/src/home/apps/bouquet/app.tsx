@@ -31,29 +31,31 @@ const LIST: Kind[] = ["peony", "ranunculus", "tulip", "anemone"]
 export function Bouquet() {
   const t = TEXT[useKitLocale()]
   return (
-    <Card className="grid gap-0 overflow-hidden p-0 @4xl/page:grid-cols-[3fr_2fr]">
-      <div className="bg-[#ffcf3f] px-6 pt-10">
-        <Drawing stems={STEMS} className="mx-auto h-96 w-full @4xl/page:h-120" />
-      </div>
-      <div className="flex flex-col gap-6 p-6 @4xl/page:p-8">
-        <h3 className="text-2xl font-semibold">{t.who}</h3>
-        <ItemGroup>
-          {LIST.map((kind) => (
-            <Item key={kind} size="sm">
-              <ItemMedia><Flower kind={kind} className="size-8" /></ItemMedia>
-              <ItemContent><ItemTitle>{t.names[kind]}</ItemTitle></ItemContent>
-              <ItemActions>{FLOWERS.filter((k) => k === kind).length}</ItemActions>
-            </Item>
-          ))}
-        </ItemGroup>
-        <Field>
-          <FieldLabel>{t.card}</FieldLabel>
-          <Input readOnly value={t.wish} />
-        </Field>
-        <Separator className="mt-auto" />
-        <div className="flex items-center justify-between">
-          <p className="text-4xl font-semibold tracking-tight">{t.cost}</p>
-          <Button size="lg">{t.send}</Button>
+    <Card flush>
+      <div className="grid @3xl/page:grid-cols-[3fr_2fr]">
+        <div className="grid items-center bg-[#ffcf3f] p-6">
+          <Drawing stems={STEMS} className="mx-auto h-80 w-full @3xl/page:h-112" />
+        </div>
+        <div className="flex flex-col gap-6 p-6 @5xl/page:p-8">
+          <h3 className="text-2xl font-semibold">{t.who}</h3>
+          <ItemGroup>
+            {LIST.map((kind) => (
+              <Item key={kind} size="sm">
+                <ItemMedia><Flower kind={kind} className="size-8" /></ItemMedia>
+                <ItemContent><ItemTitle>{t.names[kind]}</ItemTitle></ItemContent>
+                <ItemActions>{FLOWERS.filter((k) => k === kind).length}</ItemActions>
+              </Item>
+            ))}
+          </ItemGroup>
+          <Field>
+            <FieldLabel>{t.card}</FieldLabel>
+            <Input readOnly value={t.wish} />
+          </Field>
+          <Separator className="mt-auto" />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-4xl font-semibold tracking-tight">{t.cost}</p>
+            <Button size="lg">{t.send}</Button>
+          </div>
         </div>
       </div>
     </Card>
