@@ -36,22 +36,6 @@ const ranunculus = (
     <circle r={4} fill="#6d7a2b" />
   </>
 )
-const tulip = (
-  <>
-    <path d="M-25 -18C-32 12 -22 34 0 36C22 34 32 12 25 -18C20 -34 12 -40 9 -44C4 -36 2 -32 0 -28C-2 -32 -4 -36 -9 -44C-12 -40 -20 -34 -25 -18Z" fill="#c81f2f" />
-    <path d="M-25 -20C-34 10 -22 34 0 36C-12 14 -14 -8 -25 -20Z" fill="#e63946" />
-    <path d="M25 -20C34 10 22 34 0 36C12 14 14 -8 25 -20Z" fill="#e63946" />
-    <path d="M0 -36C-17 -12 -15 24 0 36C15 24 17 -12 0 -36Z" fill="#f2545f" />
-  </>
-)
-const cornflower = (
-  <>
-    <path d={petals(11, "M-3 0L-12 -34L-6 -39L-3 -34L0 -46L3 -34L6 -39L12 -34L3 0Z")} fill="#3558d4" />
-    <path d={petals(9, "M-3 0L-6 -24L0 -29L6 -24L3 0Z", 17)} fill="#1f3aa6" />
-    <path d={rounds(8, 9, 3, 3, 8)} fill="#8e5bd6" />
-    <circle r={6} fill="#5a2fa0" />
-  </>
-)
 const anemone = (
   <>
     <path d={petals(7, "M0 4C-25 -10 -23 -46 -4 -48L0 -45L5 -49C24 -44 24 -10 0 4Z")} fill="#fff" />
@@ -59,15 +43,6 @@ const anemone = (
     <path d={rounds(18, 17, 2.2, 2.2)} fill="#2b2440" />
     <circle r={10} fill="#2b2440" />
     <circle r={5} fill="#4c4270" />
-  </>
-)
-const scabiosa = (
-  <>
-    <path d={petals(13, "M0 0L-10 -40L-5 -45L0 -40L5 -45L10 -40Z")} fill="#a987ea" />
-    <path d={petals(11, "M0 0L-8 -30L0 -34L8 -30Z", 14)} fill="#8a62d8" />
-    <circle r={17} fill="#6f47c0" />
-    <path d={rounds(9, 11, 2.6, 2.6)} fill="#e4d7fb" />
-    <path d={rounds(5, 5, 2.4, 2.4, 20)} fill="#e4d7fb" />
   </>
 )
 /** A branch, drawn upward from its foot at the middle of the bunch. */
@@ -84,11 +59,11 @@ const eucalyptus = (
   </>
 )
 
-const heads = { peony, ranunculus, tulip, cornflower, anemone, scabiosa, eucalyptus }
+const heads = { peony, ranunculus, anemone, eucalyptus }
 export type Kind = keyof typeof heads
-const size: Record<Kind, number> = { peony: 1.42, ranunculus: 1.12, tulip: 1.12, cornflower: 0.98, anemone: 1.16, scabiosa: 1.02, eucalyptus: 1.75 }
+const size: Record<Kind, number> = { peony: 1.42, ranunculus: 1.2, anemone: 1.16, eucalyptus: 1.75 }
 
-/** One flower by itself, for the buttons. */
+/** One flower by itself, for the list. */
 export function Flower({ kind, className }: { kind: Kind; className?: string }) {
   return (
     <svg viewBox="-54 -54 108 108" className={className} aria-hidden>
@@ -141,7 +116,7 @@ export const Bouquet = React.memo(function Bouquet({ stems, className }: { stems
       {turnedLeaves}
       {flowers.map((s) => {
         const at = placeOf(s.slot)
-        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={s.kind === "tulip" ? (at.x - MIDDLE.x) * 0.22 : s.slot * 47} />
+        return <Put key={s.id} kind={s.kind} x={at.x} y={at.y} turned={s.slot * 47} />
       })}
       <path d="M330 640L70 392L176 452L300 520Z" fill={front} />
       <path d="M330 640L592 392L470 446L262 508Z" fill={fold} />

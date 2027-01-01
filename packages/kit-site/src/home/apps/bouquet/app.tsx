@@ -5,7 +5,7 @@ import { Bouquet as Drawing, Flower, type Kind, type Stem } from "./art"
 
 const en = {
   who: "For Lena’s birthday",
-  names: { peony: "Peony", ranunculus: "Ranunculus", tulip: "Tulip", anemone: "Anemone", cornflower: "Cornflower", scabiosa: "Scabious", eucalyptus: "Eucalyptus" } as Record<Kind, string>,
+  names: { peony: "Peony", ranunculus: "Ranunculus", anemone: "Anemone", eucalyptus: "Eucalyptus" } as Record<Kind, string>,
   card: "On the card",
   wish: "Happy birthday, Lena",
   cost: "$286",
@@ -15,18 +15,18 @@ const TEXT: Record<KitLocale, typeof en> = {
   en,
   zh: {
     who: "小满的生日花",
-    names: { peony: "芍药", ranunculus: "花毛茛", tulip: "郁金香", anemone: "银莲花", cornflower: "矢车菊", scabiosa: "蓝盆花", eucalyptus: "尤加利" },
+    names: { peony: "芍药", ranunculus: "花毛茛", anemone: "银莲花", eucalyptus: "尤加利" },
     card: "卡片上写",
     wish: "小满，生日快乐",
     cost: "¥286",
-    send: "16:30 送到",
+    send: "16:30 送出",
   },
 }
 
-/** From the middle outward; the branches have places of their own. */
-const FLOWERS: Kind[] = ["peony", "anemone", "ranunculus", "cornflower", "peony", "tulip", "scabiosa", "anemone", "ranunculus", "peony", "cornflower", "tulip", "scabiosa", "peony", "anemone", "ranunculus", "cornflower", "tulip", "scabiosa"]
+/** From the middle outward, so that no kind has all its flowers on one side; the branches have places of their own. */
+const FLOWERS: Kind[] = ["ranunculus", "anemone", "peony", "peony", "ranunculus", "anemone", "ranunculus", "ranunculus", "anemone", "peony", "ranunculus", "anemone", "peony", "peony", "peony", "anemone", "ranunculus", "anemone", "peony"]
 const STEMS: Stem[] = [...Array.from({ length: 6 }, (_, slot) => ({ id: 100 + slot, kind: "eucalyptus" as Kind, slot })), ...FLOWERS.map((kind, slot) => ({ id: slot, kind, slot }))]
-const LIST: Kind[] = ["peony", "ranunculus", "tulip", "anemone"]
+const LIST: Kind[] = ["peony", "ranunculus", "anemone", "eucalyptus"]
 
 export function Bouquet() {
   const t = TEXT[useKitLocale()]
@@ -43,7 +43,7 @@ export function Bouquet() {
               <Item key={kind} size="sm">
                 <ItemMedia><Flower kind={kind} className="size-8" /></ItemMedia>
                 <ItemContent><ItemTitle>{t.names[kind]}</ItemTitle></ItemContent>
-                <ItemActions>{FLOWERS.filter((k) => k === kind).length}</ItemActions>
+                <ItemActions>{STEMS.filter((stem) => stem.kind === kind).length}</ItemActions>
               </Item>
             ))}
           </ItemGroup>
