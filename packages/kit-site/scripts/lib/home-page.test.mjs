@@ -3,7 +3,8 @@
  *
  * Given the home page,
  * Then no penguin of the app is on it: the logo is the only one.
- * And each part that it names is a page of the docs, so that its name leads somewhere.
+ * And each part that it names can be imported from the kit by that very name, and its link leads to the page
+ *   of the file that it comes from.
  */
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -19,8 +20,16 @@ test("no penguin of the app is on the page", () => {
   for (const text of [home, ...files.map((file) => fs.readFileSync(file, "utf8"))]) assert.doesNotMatch(text, /AgentAvatar|avatars\/|penguin[-\w]*\.(svg|png|webp)/i)
 })
 
-test("each part that is named has its page", () => {
-  const pages = [...home.matchAll(/page: "([\w-]+)"/g)].map(([, page]) => page)
-  assert.equal(pages.length, 8)
-  for (const page of pages) assert.ok(fs.existsSync(path.join(src, `content/components/${page}.mdx`)), page)
+test("each part that is named can be imported by its name, and has its page", () => {
+  const named = [...home.matchAll(/name: "(\w+)", page: "([\w-]+)"/g)]
+  assert.equal(named.length, 8)
+  const kit = path.join(src, "../../kit/src")
+  const index = fs.readFileSync(path.join(kit, "index.ts"), "utf8")
+  for (const [, name, page] of named) {
+    assert.ok(index.includes(`export * from "./components/${page}"`), `the kit has no ${page}`)
+    const lists = [...fs.readFileSync(path.join(kit, `components/${page}.tsx`), "utf8").matchAll(/^export \{([^}]*)\}/gm)]
+    const names = lists.flatMap(([, list]) => list.split(",").map((one) => one.trim()))
+    assert.ok(names.includes(name), `<${name} /> can't be imported from the kit`)
+    assert.ok(fs.existsSync(path.join(src, `content/components/${page}.mdx`)), `${page} has no page`)
+  }
 })

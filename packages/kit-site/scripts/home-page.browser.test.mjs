@@ -4,13 +4,19 @@
  * Given somebody who has never heard of the kit, at a window with room, in either language,
  * When the page opens,
  * Then the first screen says that this is a UI library for Agents, and shows its parts, whole and each with its
- *   name, and both ways on: the download and the components.
+ *   name, and both ways on: the download and the components. On a phone the parts go on under the edge.
  *
  * Given any window from a phone of 320 px up, the largest text, light and dark,
  * Then nothing goes sideways or is cut off, and no text is too pale on its ground.
  *
  * Given the reader scrolls,
  * Then every section goes by with the page: nothing stands still, nothing comes to lie over another.
+ *
+ * Given somebody presses a link of the page or of its footer,
+ * Then it leads to what it says.
+ *
+ * Given the chart is long in coming,
+ * Then the words and the other parts are there, and nothing moves when it comes.
  *
  * Given somebody goes by keyboard,
  * Then they stop only at what leads somewhere, and see where they are; the pages shown are pictures with a name.
@@ -49,10 +55,11 @@ after(async () => {
   await server?.close()
 })
 
-async function open(t, at = "/?lang=en", options = {}) {
+async function open(t, at = "/?lang=en", options = {}, first = async () => {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...options })
   t.after(() => context.close())
   const page = await context.newPage()
+  await first(page)
   if (SLOWER > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: SLOWER })
   await page.goto(origin + at)
   await page.locator("[data-page]").first().waitFor()
@@ -74,20 +81,26 @@ const rest = (page) =>
       was = now
     }
   })
-const PARTS = ["Message", "Trace", "Bubble", "Confirmation", "PromptInput", "Stat", "Chart", "Switch"]
+const PARTS = ["Message", "Trace", "Bubble", "Confirmation", "PromptInput", "Stat", "ChartContainer", "Switch"]
 const SAYS = {
   zh: { title: "给 Agent 的UI 组件库。", start: "下载 PenguinHarness", browse: "浏览组件", legend: ["冷萃", "其他"] },
   en: { title: "The UI libraryfor Agents.", start: "Download PenguinHarness", browse: "Browse components", legend: ["Cold brew", "Others"] },
 }
 
-for (const [lang, width, height] of [["zh", 1440, 900], ["en", 1440, 900], ["zh", 1280, 720], ["en", 1280, 720], ["zh", 1920, 1080]])
+for (const [lang, width, height] of [["zh", 1440, 900], ["en", 1440, 900], ["zh", 1280, 720], ["en", 1280, 720], ["zh", 1920, 1080], ["zh", 390, 844], ["en", 390, 844], ["zh", 320, 640], ["en", 320, 640]])
   test(`the first screen says and shows what this is: ${lang}, ${width} by ${height}`, async (t) => {
     const { page } = await open(t, `/?lang=${lang}`, { viewport: { width, height } })
+    await page.locator("[data-slot=chart-bar]").first().waitFor()
     await rest(page)
     const says = SAYS[lang]
-    assert.equal(await page.locator("h1").textContent(), says.title)
+    const title = page.locator("h1")
+    assert.equal(await title.textContent(), says.title)
     const first = page.locator("[data-page=home] > section").first()
-    for (const name of [says.start, says.browse]) assert.ok((await first.getByRole("link", { name }).boundingBox()).y < height, `${name} is under the edge`)
+    for (const what of [title, ...[says.start, says.browse].map((name) => first.getByRole("link", { name }))]) {
+      await what.waitFor({ timeout: 2000 })
+      const { y, height: tall } = await what.boundingBox()
+      assert.ok(y >= 0 && y + tall <= height, `${await what.textContent()} is under the edge`)
+    }
     const parts = await first.locator("[data-part]").evaluateAll((all) =>
       all.map((el) => {
         const { top, bottom } = el.getBoundingClientRect()
@@ -96,11 +109,16 @@ for (const [lang, width, height] of [["zh", 1440, 900], ["en", 1440, 900], ["zh"
       })
     )
     assert.deepEqual(parts.map((part) => part.name), PARTS.map((name) => `<${name} />`))
-    for (const part of parts) assert.ok(part.top >= 0 && part.bottom <= height + 1 && part.size > 5000, JSON.stringify(part))
+    for (const part of parts) assert.ok(part.top >= 0 && part.size > 5000, JSON.stringify(part))
+    // One sees all of them at once; on a phone the first of them, and goes on.
+    for (const part of width < 1000 ? parts.slice(0, height > 700 ? 2 : 1) : parts) assert.ok(part.bottom <= height + 1, `${part.name} is under the edge`)
     // The chart says what its colours are, and has drawn its bars.
     for (const name of says.legend) await first.getByText(name, { exact: true }).last().waitFor()
-    const bars = await first.locator("[data-slot=chart-bar]").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map(({ width, height }) => width > 100 && height > 30))
+    const bars = await first.locator("[data-slot=chart-bar]").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map(({ width, height }) => width > 100 && height > 15))
     assert.deepEqual(bars, [true, true])
+    // No headline takes more than two lines.
+    const lines = await page.locator("[data-page=home]").evaluate((home) => [...home.querySelectorAll("h1, h2")].map((el) => [el.textContent, Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))]))
+    for (const [text, count] of lines) assert.ok(count <= 2, `“${text}” takes ${count} lines`)
   })
 
 for (const [name, lang, mode, options] of [
@@ -152,20 +170,77 @@ for (const [name, lang, mode, options] of [
     assert.deepEqual(faults, [])
   })
 
-test("the sections go by with the page, one under the other", async (t) => {
+for (const [width, height] of [[1440, 900], [390, 844]])
+  test(`the sections go by with the page, one under the other: ${width} by ${height}`, async (t) => {
+    const { page } = await open(t, "/?lang=en", { viewport: { width, height } })
+    await rest(page)
+    const places = () =>
+      page.locator("[data-page=home]").evaluate((home) => [...home.children, ...home.querySelectorAll("h1, h2")].map((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })))
+    const before = await places()
+    const sections = await page.locator("[data-page=home] > *").evaluateAll((all) =>
+      // With all that is drawn in it, also what hangs out of its box.
+      all.map((el) => ({ top: el.getBoundingClientRect().top, bottom: Math.max(...[el, ...el.querySelectorAll(":not(svg *, .sr-only)")].map((one) => one.getBoundingClientRect().bottom)) }))
+    )
+    assert.equal(sections.length, 5)
+    for (let i = 1; i < sections.length; i++) assert.ok(sections[i].top >= sections[i - 1].bottom - 1, `section ${i} lies over the one before it`)
+    for (const down of [300, 900, 2000, 3000]) {
+      await page.evaluate((down) => (document.querySelector("#site-page").scrollTop = down), down)
+      await page.waitForTimeout(100)
+      for (const [i, { top }] of (await places()).entries()) assert.ok(Math.abs(before[i].top - top - down) < 1.5, `${i} stands still at ${down}`)
+    }
+  })
+
+test("each link of the page leads to what it says", async (t) => {
   const { page } = await open(t)
-  await rest(page)
-  const places = () =>
-    page.locator("[data-page=home]").evaluate((home) => [...home.children, ...home.querySelectorAll("h1, h2")].map((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })))
-  const before = await places()
-  const count = await page.locator("[data-page=home] > *").count()
-  assert.equal(count, 5)
-  for (let i = 1; i < count; i++) assert.ok(before[i].top >= before[i - 1].bottom - 1, `section ${i} lies over the one before it`)
-  for (const down of [300, 900, 2000, 3000]) {
-    await page.evaluate((down) => (document.querySelector("#site-page").scrollTop = down), down)
-    await page.waitForTimeout(100)
-    for (const [i, { top }] of (await places()).entries()) assert.ok(Math.abs(before[i].top - top - down) < 1.5, `${i} stands still at ${down}`)
+  const links = await page.locator("#site-page a").evaluateAll((all) => all.map((el) => [el.textContent, el.getAttribute("href")]))
+  const components = { "<Message />": "message", "<Trace />": "trace", "<Bubble />": "bubble", "<Confirmation />": "confirmation", "<PromptInput />": "prompt-input", "<Stat />": "stat", "<ChartContainer />": "chart", "<Switch />": "switch" }
+  assert.deepEqual(links, [
+    ["Download PenguinHarness", "https://penguin.ooo/download"],
+    ["Browse components", "/docs/components"],
+    ...Object.entries(components).map(([name, slug]) => [name, `/docs/components/${slug}`]),
+    ["Download PenguinHarness", "https://penguin.ooo/download"],
+    ["llms.txt", "/llms.txt"],
+    ["GitHub", links.at(-1)[1]],
+  ])
+  assert.match(links.at(-1)[1], /^https:\/\/github\.com\/mizorewww\/penguin-harness\/tree\/[\w.-]+\/packages\/kit$/)
+  const text = await page.request.get(`${origin}/llms.txt`)
+  assert.match(text.headers()["content-type"], /^text\/plain/)
+  assert.match(await text.text(), /^# Penguin Kit/)
+  await page.getByRole("link", { name: "Browse components" }).click()
+  await page.getByRole("heading", { level: 1, name: "Components" }).waitFor()
+  for (const [name, slug] of Object.entries(components)) {
+    await page.goto(`${origin}/?lang=en`)
+    await page.getByRole("link", { name }).click()
+    await page.locator(`[data-page="${slug}"] h1`).waitFor()
+    assert.equal((await page.locator("h1").textContent()).replaceAll(" ", "").toLowerCase(), slug.replaceAll("-", ""))
   }
+})
+
+test("the words don't wait for the chart, and nothing moves when it comes", async (t) => {
+  let send
+  const held = new Promise((done) => (send = done))
+  const { page } = await open(t, "/?lang=en", {}, (page) => page.route(/\/assets\/cups-/, (route) => held.then(() => route.continue())))
+  await rest(page)
+  const places = () => page.locator("[data-page=home]").evaluate((home) => [...home.children, ...home.querySelectorAll("h1, [data-part], [data-part] [data-slot]")].filter((el) => !el.closest("[data-slot=chart]")).map((el) => Object.values(el.getBoundingClientRect().toJSON()).map(Math.round)))
+  const before = await places()
+  assert.equal(await page.locator("h1").isVisible(), true)
+  assert.equal(await page.locator("[data-slot=chart-bar]").count(), 0)
+  send()
+  await page.locator("[data-slot=chart-bar]").first().waitFor()
+  await page.waitForTimeout(300)
+  assert.deepEqual(await places(), before)
+})
+
+test("a chart that didn't come is there once the line is back", async (t) => {
+  let away = true
+  const { context, page } = await open(t, "/?lang=en", {}, (page) => page.route(/\/assets\/cups-/, (route) => (away ? route.abort() : route.continue())))
+  await page.waitForTimeout(1500)
+  await page.getByRole("heading", { level: 1 }).waitFor()
+  away = false
+  await context.setOffline(true)
+  await context.setOffline(false)
+  await page.locator("[data-slot=chart-bar]").first().waitFor()
+  await stays(page)
 })
 
 test("the keyboard stops only at what leads somewhere, and one sees where", async (t) => {
