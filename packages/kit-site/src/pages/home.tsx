@@ -12,35 +12,35 @@ import { DOWNLOAD } from "../site/repository"
 const copy = {
   en: {
     title: ["The UI library", "for Agents."],
-    lead: `${components.length} React components to build every page from.`,
+    lead: [`${components.length} React components,`, "included with PenguinHarness."],
     start: "Download PenguinHarness",
     browse: "Browse components",
-    say: ["Say one sentence.", "The Agent builds the page."],
+    say: ["One sentence,", "one page."],
     ask: "Build me a page: which coffee sells best? Ask me before you order beans.",
     cafe: "The page for a café: a question, the Agent’s answer, a chart, and an order that waits for a yes",
     life: "For a florist, too.",
     bouquet: "A florist’s order: a bouquet, the flowers in it, a card and the price",
     tokens: ["Fewer tokens:", "it is already written."],
     none: ["0", "lines of CSS"],
-    apps: ["Agents built 14 apps with it,", "without a line of CSS."],
+    apps: "in 14 apps that Agents built with it.",
   },
   zh: {
     title: ["给 Agent 的", "UI 组件库。"],
-    lead: `${components.length} 个 React 组件，拼出每一页。`,
+    lead: [`${components.length} 个 React 组件，`, "装好 PenguinHarness 就能用。"],
     start: "下载 PenguinHarness",
     browse: "浏览组件",
-    say: ["说一句话，", "Agent 就拼好一页。"],
+    say: ["说一句话，", "Agent 拼好一页。"],
     ask: "搓一个页面：看看哪款咖啡卖得最好，订豆子之前先问我。",
     cafe: "给咖啡店的页面：一个问题、Agent 的回答、一张图表，和一张等人点头的订单",
     life: "花店也用得上。",
     bouquet: "花店的订单：一束花、用了哪些花、卡片和价格",
     tokens: ["省 token，", "省在不用写。"],
     none: ["0", "行 CSS"],
-    apps: ["Agent 用它做了 14 个应用，", "一行 CSS 都没写。"],
+    apps: "Agent 用它做了 14 个应用。",
   },
 } satisfies Record<Lang, unknown>
 
-const TITLE = "font-heading text-4xl leading-[1.1] font-semibold tracking-tighter @max-xs/page:text-3xl @md/page:text-5xl @3xl/page:text-6xl @6xl/page:text-7xl"
+const TITLE = "font-heading text-4xl leading-[1.1] font-semibold tracking-tighter @max-sm/page:text-3xl @md/page:text-5xl @3xl/page:text-6xl @6xl/page:text-7xl"
 const Lines = ({ children }: { children: string[] }) => children.map((line) => <span key={line} className="block break-keep">{line}</span>)
 /** The blue ground of the parts and the page, with the ink for it: deep in the dark too. */
 const GROUND = "bg-info dark:bg-chart-5"
@@ -60,7 +60,7 @@ const APART: { name: Name; page: string; from: string }[][] = [
   ],
   [
     { name: "Stat", page: "stat", from: "starting:translate-y-20" },
-    { name: "Chart", page: "chart", from: "" },
+    { name: "ChartContainer", page: "chart", from: "" },
     { name: "Switch", page: "switch", from: "starting:-translate-y-20" },
   ],
 ]
@@ -73,14 +73,14 @@ function Apart() {
   const on = (name: Name) => {
     if (BARE.includes(name)) return part[name]
     if (name === "PromptInput") return <Card flush>{part[name]}</Card>
-    return <Card className="flex-1 justify-center"><CardContent className={name === "Chart" ? "flex-1" : undefined}>{part[name]}</CardContent></Card>
+    return <Card className="flex-1 justify-center"><CardContent className={name === "ChartContainer" ? "flex-1" : undefined}>{part[name]}</CardContent></Card>
   }
   return (
     <div className="grid flex-1 grid-cols-1 gap-x-8 gap-y-4 @2xl/page:grid-cols-2">
       {APART.map((column, i) => (
         <ul key={i} className={cn("flex min-w-0 flex-col justify-between gap-4", COMES, i ? "@2xl/page:starting:-translate-x-6" : "@2xl/page:starting:translate-x-6")}>
           {column.map(({ name, page, from }) => (
-            <li key={name} data-part={name} className={cn("flex flex-col gap-1.5", COMES, from, name === "Chart" && "flex-1")}>
+            <li key={name} data-part={name} className={cn("flex flex-col gap-1.5", COMES, from, name === "ChartContainer" && "flex-1")}>
               <Link to={`/docs/components/${page}`} className={cn("w-fit font-mono text-base font-medium [font-variant-ligatures:none] underline-offset-4 outline-current hover:underline", INK)}>
                 {`<${name} />`}
               </Link>
@@ -108,9 +108,9 @@ export function HomePage() {
     <div className="@container/page" data-page="home">
       <section className="grid @6xl/page:min-h-[calc(100svh-var(--shell-row))] @6xl/page:grid-cols-[33rem_minmax(0,1fr)]">
         <header className="flex flex-col justify-between gap-8 px-(--site-page-px) py-8 @3xl/page:flex-row @3xl/page:items-end @6xl/page:flex-col @6xl/page:items-start @6xl/page:py-10">
-          <h1 className={cn(TITLE, "text-5xl leading-[1.1] @max-xs/page:text-3xl")}><Lines>{t.title}</Lines></h1>
+          <h1 className={cn(TITLE, "text-5xl leading-[1.1] @max-sm/page:text-5xl @max-xs/page:text-3xl")}><Lines>{t.title}</Lines></h1>
           <div>
-            <p className="text-xl text-balance break-keep @6xl/page:text-2xl">{t.lead}</p>
+            <p className="text-xl @6xl/page:text-2xl"><Lines>{t.lead}</Lines></p>
             <div className="mt-6 flex flex-wrap items-center gap-2">
               <a href={DOWNLOAD} className={buttonVariants({ size: "lg" })}>{t.start}</a>
               <Link to="/docs/components" className={buttonVariants({ variant: "ghost", size: "lg" })}>{t.browse}</Link>
@@ -144,7 +144,7 @@ export function HomePage() {
             <span className="text-9xl leading-none">{t.none[0]}</span>
             <span className="text-5xl @4xl/page:text-7xl">{t.none[1]}</span>
           </p>
-          <p className="text-2xl"><Lines>{t.apps}</Lines></p>
+          <p className="text-2xl text-balance break-keep">{t.apps}</p>
         </div>
       </section>
 

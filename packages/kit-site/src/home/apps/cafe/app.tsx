@@ -1,7 +1,9 @@
 // A café asks which coffee sold best. The Agent has looked, shows it, and asks before it orders more.
+import * as React from "react"
 import { Check } from "lucide-react"
-import { BarChart, XAxis } from "recharts"
-import { Bubble, BubbleContent, Card, ChartBar, ChartContainer, ChartKey, Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationTitle, Field, FieldLabel, Message, MessageContent, PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea, PromptInputTools, Stat, StatDescription, StatLabel, StatUnit, StatValue, Switch, Trace, TraceIcon, TraceLine, TraceTitle, useKitLocale, type KitLocale } from "@prismshadow/penguin-kit"
+import { Bubble, BubbleContent, Card, ChartKey, Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationTitle, Field, FieldLabel, Message, MessageContent, PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea, PromptInputTools, Stat, StatDescription, StatLabel, StatUnit, StatValue, Switch, Trace, TraceIcon, TraceLine, TraceTitle, useKitLocale, type ChartConfig, type KitLocale } from "@prismshadow/penguin-kit"
+
+import { useAsked } from "../../../site/ask-again"
 
 const en = {
   ask: "Which coffee sold best last week?",
@@ -34,7 +36,29 @@ const TEXT: Record<KitLocale, typeof en> = {
     more: "周末呢？",
   },
 }
-const CUPS = [[41, 96], [44, 102], [52, 99], [55, 118], [68, 131], [84, 172], [68, 154]]
+const cups = () => import("./cups")
+
+/** The chart in its room, which is kept from the start: the words, their letters and the other parts come first. */
+function Chart(props: { series: ChartConfig; days: string[] }) {
+  const [now, setNow] = React.useState(false)
+  const { value, failed, again } = useAsked(now ? cups : undefined)
+  React.useEffect(() => {
+    let gone = false
+    // Once the page is laid out, it is known which letters it waits for.
+    const frame = requestAnimationFrame(() => void document.fonts.ready.then(() => gone || setNow(true)))
+    return () => {
+      gone = true
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+  React.useEffect(() => {
+    if (!failed) return
+    const back = () => void again()
+    window.addEventListener("online", back)
+    return () => window.removeEventListener("online", back)
+  }, [failed, again])
+  return <div className="relative min-h-36 flex-1">{value ? <div className="absolute inset-0"><value.Cups {...props} /></div> : null}</div>
+}
 
 /** The page's parts, one by one: the kit's own site shows them apart, and together. */
 export function useCafe() {
@@ -59,15 +83,9 @@ export function useCafe() {
         <StatDescription>{t.sold[2]}</StatDescription>
       </Stat>
     ),
-    Chart: (
+    ChartContainer: (
       <div className="flex h-full flex-col gap-3">
-        <ChartContainer config={series} className="aspect-auto min-h-36 w-full flex-1">
-          <BarChart data={CUPS.map(([cold, rest], i) => ({ day: t.days[i], cold, rest }))} margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-            <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} />
-            <ChartBar dataKey="cold" stackId="cups" maxBarSize={28} fill="var(--color-cold)" isAnimationActive={false} />
-            <ChartBar dataKey="rest" stackId="cups" maxBarSize={28} fill="var(--color-rest)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-          </BarChart>
-        </ChartContainer>
+        <Chart series={series} days={t.days} />
         <ChartKey items={Object.entries(series).map(([key, one]) => ({ key, ...one }))} />
       </div>
     ),
@@ -109,7 +127,7 @@ export function Cafe() {
         </div>
         <div className="flex flex-col gap-5 border-t p-6 @3xl/page:border-s @3xl/page:border-t-0">
           {part.Stat}
-          <div className="flex-1">{part.Chart}</div>
+          <div className="flex-1">{part.ChartContainer}</div>
           {part.Switch}
         </div>
       </div>
