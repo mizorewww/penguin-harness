@@ -22,7 +22,7 @@ const copy = {
     bouquet: "A florist’s order: a bouquet, the flowers in it, a card and the price",
     tokens: ["Fewer tokens:", "it is already written."],
     none: ["0", "lines of CSS"],
-    apps: ["Agents built 15 apps with it,", "without a line of CSS."],
+    apps: ["Agents built 14 apps with it,", "without a line of CSS."],
   },
   zh: {
     title: ["给 Agent 的", "UI 组件库。"],
@@ -36,7 +36,7 @@ const copy = {
     bouquet: "花店的订单：一束花、用了哪些花、卡片和价格",
     tokens: ["省 token，", "省在不用写。"],
     none: ["0", "行 CSS"],
-    apps: ["Agent 用它做了 15 个应用，", "一行 CSS 都没写。"],
+    apps: ["Agent 用它做了 14 个应用，", "一行 CSS 都没写。"],
   },
 } satisfies Record<Lang, unknown>
 

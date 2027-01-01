@@ -8,7 +8,7 @@
 
 The home page of the kit's site says what the kit is: the UI library for Agents. Beside the sentence stands a page in its parts, a message, the Agent's steps, an approval, a chart, a switch, each with its name in code, which leads to its documentation.
 
-Below, one after the other: the same page whole, under the sentence that asks for it; a florist's order; how the kit saves tokens, in 15 apps that Agents built without a line of CSS; and the download of PenguinHarness, which the kit comes with.
+Below, one after the other: the same page whole, under the sentence that asks for it; a florist's order; how the kit saves tokens, in 14 apps that Agents built without a line of CSS; and the download of PenguinHarness, which the kit comes with.
 
 The page scrolls like any other, and nothing in it has to be operated. It stands in Chinese and English, light and dark, on a phone as on a wide window.
 
